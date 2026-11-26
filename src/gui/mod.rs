@@ -7,6 +7,7 @@ mod logcolor;
 mod logs;
 mod logs_view;
 mod notify_view;
+mod web_view;
 #[cfg(target_os = "linux")]
 mod desktop;
 mod posts;
@@ -122,6 +123,7 @@ pub enum SettingsTab {
     Priority,
     Notifications,
     General,
+    WebUi,
 }
 
 /// Sub-pages of the Settings > Notifications tab.
@@ -844,6 +846,11 @@ pub enum Msg {
     ClearWarnings,
     DismissWarning(StreamerId, WarningChip),
     CopyText(String),
+    WebToggle(bool),
+    WebPortEdit(String),
+    WebUserEdit(String),
+    WebPassEdit(String),
+    WebApply,
     ToggleProc(RecorderId),
     SetWrapOutput(bool),
     CopyOutput(RecorderId),
@@ -1030,6 +1037,13 @@ pub struct App {
     log_tab: LogTab,
     logs: logs::LogsState,
     global_out: String,
+    web_status: crate::web::WebStatus,
+    /// This PC's local-network address, looked up when the Web UI tab opens or the server status changes.
+    web_ip: Option<String>,
+    web_port: String,
+    web_user: String,
+    /// A new web UI password being typed; never filled from the saved hash.
+    web_pass: String,
     phase: f32,
     /// True while the window has no visible size, so the pulse animation is paused.
     minimized: bool,
@@ -1127,6 +1141,11 @@ impl App {
             log_tab: LogTab::Engine,
             logs: logs::LogsState::new(),
             global_out: String::new(),
+            web_status: crate::web::WebStatus::Off,
+            web_ip: None,
+            web_port: String::new(),
+            web_user: String::new(),
+            web_pass: String::new(),
             phase: 0.0,
             minimized: false,
             now: now_secs(),
@@ -1469,7 +1488,12 @@ impl App {
             Msg::Logs(m) => return self.logs_update(m),
             Msg::Posts(m) => return self.posts_update(m),
             Msg::Priority(m) => return self.priority_update(m),
-            Msg::SetSettingsTab(w) => self.settings_tab = w,
+            Msg::SetSettingsTab(w) => {
+                self.settings_tab = w;
+                if w == SettingsTab::WebUi {
+                    self.web_ip = crate::web::local_ip();
+                }
+            }
             Msg::SetNotifyTab(w) => self.notify_tab = w,
             Msg::PickNotifySite(id) => self.notify_site = Some(id),
             Msg::PickNotifyPostSite(id) => self.notify_post_site = Some(id),
@@ -1745,6 +1769,11 @@ impl App {
             Msg::ClearWarnings => self.client.send(PolicyCommand::ClearWarnings),
             Msg::DismissWarning(id, chip) => self.client.send(PolicyCommand::DismissWarning(id, chip)),
             Msg::CopyText(text) => return iced::clipboard::write(text),
+            Msg::WebToggle(on) => self.send_web_config(on),
+            Msg::WebPortEdit(v) => self.web_port = v.chars().filter(char::is_ascii_digit).take(5).collect(),
+            Msg::WebUserEdit(v) => self.web_user = v,
+            Msg::WebPassEdit(v) => self.web_pass = v,
+            Msg::WebApply => self.send_web_config(self.settings.web.enabled),
             Msg::SetSortItem(item) => {
                 match item {
                     prefs::SortItem::LiveFirst(_) => self.live_first = !self.live_first,
@@ -1944,6 +1973,10 @@ impl App {
     fn on_event(&mut self, ev: PolicyEvent) {
         match ev {
             PolicyEvent::Settings(s) => self.on_settings(s),
+            PolicyEvent::Web(status) => {
+                self.web_status = status;
+                self.web_ip = crate::web::local_ip();
+            }
             PolicyEvent::Posts(e) => self.posts_on_event(e),
             PolicyEvent::Log(line) => self.push_log(line),
             PolicyEvent::LogHistory(lines) => {
@@ -2023,8 +2056,26 @@ impl App {
         }
     }
 
+    /// Sends the typed web UI settings; a blank password keeps the saved one.
+    fn send_web_config(&mut self, enabled: bool) {
+        let port = self.web_port.trim().parse::<u16>().ok().filter(|p| *p > 0).unwrap_or(self.settings.web.port);
+        let password = std::mem::take(&mut self.web_pass);
+        self.client.send(PolicyCommand::SetWebConfig {
+            enabled,
+            port,
+            user: self.web_user.trim().to_string(),
+            new_password: (!password.is_empty()).then_some(password),
+        });
+    }
+
     fn on_settings(&mut self, s: Settings) {
         self.disks_dirty = true;
+        if self.web_port.is_empty() || self.web_port == self.settings.web.port.to_string() {
+            self.web_port = s.web.port.to_string();
+        }
+        if self.web_user == self.settings.web.user {
+            self.web_user = s.web.user.clone();
+        }
         if self.global_out.is_empty() || self.global_out == self.settings.default_output_dir {
             self.global_out = s.default_output_dir.clone();
         }

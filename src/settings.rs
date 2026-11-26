@@ -1,6 +1,6 @@
 //! Locating, loading and saving the config files in the OS-recommended config directory.
 
-use crate::api::{GlobalNotify, Settings, Site, Streamer};
+use crate::api::{DEFAULT_WEB_PORT, GlobalNotify, Settings, Site, Streamer, WebConfig};
 use directories::{ProjectDirs, UserDirs};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -59,6 +59,19 @@ struct Globals {
     max_recordings: Option<u32>,
     #[serde(default)]
     notifications: GlobalNotify,
+    #[serde(default)]
+    web_ui: bool,
+    #[serde(default = "default_web_port")]
+    web_ui_port: u16,
+    #[serde(default)]
+    web_ui_user: String,
+    /// Salted password hash, never the password itself.
+    #[serde(default)]
+    web_ui_pass: String,
+}
+
+fn default_web_port() -> u16 {
+    DEFAULT_WEB_PORT
 }
 
 /// Contents of state.json.
@@ -113,6 +126,7 @@ pub fn default_settings() -> Settings {
         default_output_dir: default_output_dir(),
         max_recordings: None,
         notifications: GlobalNotify::default(),
+        web: WebConfig::default(),
         sites: Vec::new(),
         streamers: Vec::new(),
     }
@@ -135,6 +149,12 @@ pub fn try_load() -> Result<Settings, String> {
         default_output_dir: globals.default_output_dir,
         max_recordings: globals.max_recordings,
         notifications: globals.notifications,
+        web: WebConfig {
+            enabled: globals.web_ui,
+            port: globals.web_ui_port,
+            user: globals.web_ui_user,
+            pass_hash: globals.web_ui_pass,
+        },
         sites,
         streamers,
     })
@@ -189,6 +209,10 @@ pub fn save(settings: &Settings) -> std::io::Result<()> {
         default_output_dir: settings.default_output_dir.clone(),
         max_recordings: settings.max_recordings,
         notifications: settings.notifications.clone(),
+        web_ui: settings.web.enabled,
+        web_ui_port: settings.web.port,
+        web_ui_user: settings.web.user.clone(),
+        web_ui_pass: settings.web.pass_hash.clone(),
     };
     write_json(&settings_path(), &globals)?;
     write_json(&sites_path(), &settings.sites)?;

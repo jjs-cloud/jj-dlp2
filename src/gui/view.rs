@@ -2049,6 +2049,7 @@ impl App {
             switch("Priority", SettingsTab::Priority),
             switch("Notifications", SettingsTab::Notifications),
             switch("General", SettingsTab::General),
+            switch("Web UI", SettingsTab::WebUi),
             Space::new().width(Length::Fill),
             button(t(&s, "Open settings folder").size(13))
                 .on_press(Msg::OpenConfigDir)
@@ -2063,6 +2064,7 @@ impl App {
             SettingsTab::Priority => self.priority_settings(s),
             SettingsTab::Notifications => self.notifications_settings(s),
             SettingsTab::General => self.settings_general(s),
+            SettingsTab::WebUi => self.web_settings(s),
         };
         column![switcher, body].spacing(12).height(Length::Fill).into()
     }

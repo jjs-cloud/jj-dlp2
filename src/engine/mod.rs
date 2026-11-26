@@ -850,6 +850,7 @@ mod e2e {
             default_output_dir: dir.join("out").to_string_lossy().into(),
             max_recordings: None,
             notifications: Default::default(),
+            web: Default::default(),
             sites: vec![Site {
                 id: 1,
                 name: "Fake".into(),
@@ -1070,6 +1071,7 @@ mod e2e {
             default_output_dir: sb.dir.join("out").to_string_lossy().into(),
             max_recordings: None,
             notifications: Default::default(),
+            web: Default::default(),
             sites: vec![Site {
                 id: 1,
                 name: "Fake".into(),

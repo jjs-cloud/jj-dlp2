@@ -1,4 +1,7 @@
-## 2.0.4
+## v2.0.5
+- Added a Web UI. You can now add/remove streamers from a mobile device on the same wifi.
+
+## v2.0.4
 - Added this changelog
 - yt-dlp checker calls are now batched for streamers with the same "Check every". (only applies when "Check every" is set on the streamer settings)
 - Added the "Youtube Videos" template in the Posts tab.

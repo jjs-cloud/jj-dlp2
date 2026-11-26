@@ -124,7 +124,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Idle animation - The pulsing in the title and on the status dots only runs while something is live, recording or needs attention, so jj-dlp uses very little CPU while it is idle. It also pauses while the window is minimized
 - Row colors - Turns a streamer's row red while a recording is stalled and yellow while `STALLED N×` is still shown after the recording has recovered, or while `RESTARTED N×`, `INTERRUPT N×` or `ERROR N×` is shown, in both the streamer row and Compact view, unless **Flash** is turned off for the kind of the chip (see [Livestreams tab](#livestreams-tab) and [Compact view](#compact-view))
 - Flash switches - Turn the pulsing of the **Livestreams** tab button and the coloring of a streamer's row off for one kind of warning (**Stalled**, **Restarts**, **Interrupts** or **Errors**) of a site, while its warning chips and the **Clear warnings** button still work as normal, set per site on the Notifications page (see [Settings tab](#settings-tab))
-- Settings sub-tabs - Switches the Settings tab between **Livestreams**, **Posts**, **Priority**, **Notifications** and **General** (see [Settings tab](#settings-tab))
+- Settings sub-tabs - Switches the Settings tab between **Livestreams**, **Posts**, **Priority**, **Notifications**, **General** and **Web UI** (see [Settings tab](#settings-tab))
+- Web UI - A web page served by jj-dlp for watching and managing streamers from a phone or another PC on the local network, in GUI mode and in `--no-gui` mode, protected by a username and password and turned on from the **Web UI** page of the Settings tab (see [Web UI](#web-ui))
 - Site templates - Every site template is always available in the site list when adding a streamer or a Posts account, so no site needs to be set up first (see [Livestreams tab](#livestreams-tab), [Posts](#posts) and [Settings tab](#settings-tab))
 - Settings are saved automatically, and the settings folder can be opened from the GUI
 - Config problem banner - Warns when a settings file cannot be loaded, keeps a `.bad` copy of the broken files and does not save until you choose **Start fresh** (see [Config problems](#config-problems))
@@ -1407,9 +1408,18 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 ## Settings tab
 
-- Page switch - **Livestreams**, **Posts**, **Priority**, **Notifications** and **General** buttons at the top of the tab, with the **Open settings folder** button at the far right of the same row, shown on every page (see [Settings](#settings)).
+- Page switch - **Livestreams**, **Posts**, **Priority**, **Notifications**, **General** and **Web UI** buttons at the top of the tab, with the **Open settings folder** button at the far right of the same row, shown on every page (see [Settings](#settings)).
 
 - Posts page - Holds the settings of the Posts sites (see [Posts site settings](#posts-site-settings))
+
+- Web UI page - Holds the settings of the web page that jj-dlp can serve (see [Web UI](#web-ui))
+    - A note at the top says **The Web UI is intended to be used on your local network only.**
+    - **Enable Web UI** switch - Turns the server on or off at once, using the values typed in the boxes below
+    - Status - A dot and a line of text. Gray is **Off**, amber is **On, waiting for a username and password**, green is **Running on port N** and red is **Could not start** followed by the reason, such as a port that another program already uses
+    - Address - Shown while the server is running, for example `http://192.168.1.77:8765`, with a **Copy** button. It is this PC's address on the local network, looked up when the page opens and when the status changes
+    - **Port** box - Digits only. The default is 8765
+    - **Username** box and **Password** box - The password box is always empty and hides what is typed. A line under it says whether a password is saved. Leave it blank to keep the saved password
+    - **Apply** button - Saves the port, the username and a new password, and restarts the server at once. It is only available while one of them differs from what is saved
 
 - Priority page - Holds the recording limit and the priority list (see [Priority](#priority))
     - Recording limit card - The **Recording limit** box, with the **Revert** and **Save changes** buttons on the right. A blank box means no limit, and only digits can be typed. It stays in place while the priority list scrolls, and shows an unsaved changes message beside the buttons while there are edits (see [Priority](#priority))
@@ -1894,13 +1904,44 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - `gui.json` - An invalid file is kept as `gui.json.bad`, and jj-dlp carries on without its saved window, theme and Compact view values until a setting is saved again. It does not show the banner or pause saving
 - `--no-gui` - Also keeps the `.bad` copies and does not save over the broken files, but has no window to show the banner
 
+## Web UI
+
+- Web UI - A page served by jj-dlp, for watching and managing streamers from a phone or another PC. It is off by default and is set up on the **Web UI** page of the Settings tab (see [Settings tab](#settings-tab))
+    - Works in GUI mode and in `--no-gui` mode. `--engine-only` has no web UI (see [Command-line modes](#command-line-modes))
+    - It needs a username and a password. Until both are set, turning it on shows **On, waiting for a username and password** and no server runs
+- Address - `http://<address of this PC>:<port>`, with port 8765 unless it is changed
+    - The server listens on every network connection of the PC, so a phone on the same Wi-Fi can open it. The Web UI page of the Settings tab shows the address, and the Log tab or the terminal shows `Web UI running at <address>` each time the server starts
+    - Windows can ask whether to allow jj-dlp through the firewall the first time. Allow it on private networks only
+    - The page is plain HTTP, so the password and the login cookie are not encrypted. Use it on your local network only, and do not forward its port from the router
+- Signing in - The browser asks for the username and password
+    - The password is saved as a salted PBKDF2-SHA256 hash in `settings.json`, never as the password itself
+    - After the first sign in a login cookie keeps the browser signed in for 30 days after its last use. The logins are kept in `web_sessions.json`, so they survive a restart of jj-dlp
+    - Changing the username or the password signs every browser out
+- The page - Refreshes every 5 seconds and fits a phone screen. A phone can add it to the home screen
+    - Add row - A site list, a username box and an **Add** button at the top. The list holds the sites that have a URL template (see [Livestreams tab](#livestreams-tab)). A name that is already in the list is refused
+    - Names can only hold letters, digits and `_ - . @`, so a name cannot change the rest of the stream address
+    - One panel for each site, with a row for each streamer
+        - Dot - Red while recording, amber while live, gray otherwise
+        - Name - A streamer that is switched off shows `(disabled)` after the name, and is listed last
+        - Time - How long the streamer has been live (see [Live time](#live-time))
+        - **Disable** and **Enable** - Switches the streamer off or on, in the same way as the switch in the app
+        - **Remove** - Asks to confirm, then deletes the streamer from the list. It is not kept as blocked
+    - Log - The last 100 lines of the log, for all sites, at the bottom of the page. It stays at the newest line unless it is scrolled up
+    - A message under the add row shows the result of the last action, or why it was refused
+- Every action made on the page is added to the log as `[WebUI <address of the browser>] <what was done>`
+- Changing the port, the username or the password restarts the server at once. Switching it off closes the port
+- A request from another site's page is refused, and a request body over 4 KB is refused
+- Settings - `web_ui`, `web_ui_port`, `web_ui_user` and `web_ui_pass` in `settings.json`. `web_ui_pass` holds the hash, so set the password from the Web UI page and not by hand (see [Settings](#settings))
+
 ## Command-line modes
 
 - `jj-dlp` - Runs the app in GUI mode
 - Only one jj-dlp can run at a time. A second `jj-dlp`, `--no-gui` or `--engine-only` exits right away (see [Single instance](#single-instance))
 - `jj-dlp --no-gui` - Runs the app without a window. Log messages are printed to the terminal
+    - The web UI runs too when it is turned on in `settings.json`, with `web_ui` set to `true` and a username and password already saved from the GUI (see [Web UI](#web-ui))
     - Posts are checked and downloaded too, in the same way as in GUI mode (see [Posts](#posts))
 - `jj-dlp --engine-only` - Runs only the basic recording engine, without the settings layer or a window. Log messages are printed to the terminal
+    - The web UI is not available
     - Posts are not checked or downloaded
     - Every enabled streamer is recorded as soon as they are seen live. Behavior that the settings layer decides, such as the intro delay, schedules, splitting and suffixes, does not apply (see [Intro delay](#intro-delay), [Schedule](#schedule) and [Split recordings](#split-recordings))
 - `jj-dlp --config-dir=<path>` - Keeps the settings in `<path>` instead of the OS config folder, so more than one jj-dlp can run at the same time, each with its own settings (see [Settings](#settings))
@@ -1944,7 +1985,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - `--config-dir=<path>` - Uses `<path>` in place of the OS config folder (see [Command-line modes](#command-line-modes))
 - Open settings folder button - On the Settings tab, at the far right of the sub-tab row and shown on every sub-tab, opens the config folder
 - Files in the config folder
-    - `settings.json` - Holds the global output folder, the recording limit and the global notification settings
+    - `settings.json` - Holds the global output folder, the recording limit, the global notification settings and the web UI settings (see [Web UI](#web-ui))
     - `sites.json` - Holds the sites, including each site's **Stream ended after (minutes)** setting, restart warning settings, command output setting, interrupt and error warning switches, flash switches, interrupt and error patterns, site color, recording subfolder layout, recording file check times, split settings, upgrade quality setting, restart stalled recordings setting, quick check settings and notification settings. A field left blank is saved blank, and its default is applied when it is needed. Each site also has a `site_key` (see [Settings resets](#settings-resets))
     - `streamers.json` - Holds the streamers, including each streamer's log, subfolder, notification, split, auto-suffix, upgrade quality, quick check, intro delay, schedule and always record options, and the time each schedule last switched the streamer on and off. The order of the streamers in the file is the priority order (see [Priority](#priority))
     - `state.json` - Holds the number used for the next site or streamer you add
@@ -1954,6 +1995,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - `posts_library.json` - Holds the posts that have been found, with whether each is viewed, starred or downloaded and where its file is (see [Posts](#posts))
     - `post_thumbs` folder - Holds the thumbnail of each post (see [Posts](#posts))
     - `live.json` - Holds when each live streamer was first seen live, when each streamer was last seen live, when jj-dlp last looked up last live times on Twitch, which recording part each live streamer is on, and which live streamers have had their quality upgraded (see [Live time](#live-time), [Last live](#last-live), [Split recordings](#split-recordings) and [Upgrade quality](#upgrade-quality))
+    - `web_sessions.json` - Holds the browser logins of the web UI, as hashes of their login tokens and their expiry times (see [Web UI](#web-ui))
     - `update.json` - Holds the update settings (see [Updates](#updates))
     - `changelog_seen.json` - Holds the version whose changelog was last shown (see [Changelog](#changelog))
     - `config_rev.json` - Holds the number of the last settings resets that were applied. Deleting it while the other files exist makes every settings reset apply again at the next launch (see [Settings resets](#settings-resets))

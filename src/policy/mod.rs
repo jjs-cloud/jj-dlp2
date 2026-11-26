@@ -2,7 +2,7 @@
 
 use crate::api::{
     now_secs, Command, Control, EngineClient, Event, FolderLayout, GlobalNotify, ProcessInfo, Quality, RecorderId, RecorderState, Settings,
-    Site, SiteId, Streamer, StreamerId, StreamerOptions, StreamerStatus, LOG_HISTORY_MAX,
+    Site, SiteId, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, LOG_HISTORY_MAX,
 };
 use crate::engine::{logfile, EngineParts};
 use crate::settings;
@@ -199,6 +199,10 @@ pub enum PolicyCommand {
     SetGlobalOutputDir(String),
     /// Saves the global notification and warning settings.
     SetGlobalNotify(GlobalNotify),
+    /// Saves the web UI settings and restarts its server; a `None` or blank password keeps the saved one.
+    SetWebConfig { enabled: bool, port: u16, user: String, new_password: Option<String> },
+    /// Adds a line to the log on behalf of the web UI.
+    WebLog(String),
     OpenConfigDir,
     /// Opens the file a recorder is writing, once its path is verified.
     OpenRecording(RecorderId),
@@ -250,6 +254,8 @@ pub enum PolicyEvent {
     Output(HashMap<RecorderId, Vec<String>>),
     /// A state change of the Posts monitor.
     Posts(posts::PostsEvent),
+    /// What the web UI server is doing; sent when it changes.
+    Web(crate::web::WebStatus),
 }
 
 /// Updater state changes reported to front ends.
@@ -312,6 +318,7 @@ pub fn start() -> PolicyParts {
     let engine = crate::engine::start(Control::Managed);
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let (ev_tx, ev_rx) = mpsc::unbounded_channel();
+    let web_client = PolicyClient { tx: cmd_tx.clone() };
     let thread = std::thread::Builder::new()
         .name("policy".into())
         .spawn(move || {
@@ -326,9 +333,9 @@ pub fn start() -> PolicyParts {
             let (file_tx, file_rx) = mpsc::unbounded_channel();
             let (gql_tx, gql_rx) = mpsc::unbounded_channel();
             let (posts_tx, posts_rx) = mpsc::unbounded_channel();
-            rt.block_on(Policy::new(client, ev_tx, upd_tx, file_tx, gql_tx, posts_tx).run(
-                cmd_rx, events, done_rx, upd_rx, file_rx, gql_rx, posts_rx,
-            ));
+            let mut policy = Policy::new(client, ev_tx, upd_tx, file_tx, gql_tx, posts_tx);
+            policy.web_client = Some(web_client);
+            rt.block_on(policy.run(cmd_rx, events, done_rx, upd_rx, file_rx, gql_rx, posts_rx));
             // Stops the runtime without waiting on downloads, then installs any staged update.
             rt.shutdown_background();
             update::finish_pending();
@@ -386,6 +393,10 @@ struct Policy {
     probe_tx: UnboundedSender<ProbeMsg>,
     probe_rx: Option<UnboundedReceiver<ProbeMsg>>,
     posts: posts::PostsMonitor,
+    web: crate::web::Web,
+    web_status: crate::web::WebStatus,
+    /// Lets the web server send commands back to this layer.
+    web_client: Option<PolicyClient>,
 }
 
 /// Longest output line, in characters, passed on to front ends.
@@ -448,6 +459,9 @@ impl Policy {
             probe_tx,
             probe_rx: Some(probe_rx),
             posts,
+            web: crate::web::Web::new(),
+            web_status: crate::web::WebStatus::Off,
+            web_client: None,
         }
     }
 
@@ -479,6 +493,7 @@ impl Policy {
             self.log(line);
         }
         self.emit_settings();
+        self.web_apply();
         self.emit_update_config();
         self.emit_live();
         self.emit_last_live();
@@ -1130,6 +1145,8 @@ impl Policy {
     /// Tells the engine to shut down and stops the policy from starting or preparing recordings.
     fn begin_shutdown(&mut self) {
         self.shutting_down = true;
+        self.web.stop();
+        self.web_client = None;
         self.engine.send(Command::Shutdown);
     }
 
@@ -1501,6 +1518,7 @@ impl Policy {
         if let PolicyEvent::Log(line) | PolicyEvent::Engine(Event::Log(line)) = &ev {
             uilog::append(line);
         }
+        self.web.observe(&ev);
         let _ = self.events.send(ev);
     }
 
@@ -1721,6 +1739,7 @@ impl Policy {
                 self.emit_restarts();
                 self.emit_warnings();
                 self.emit_stalls();
+                self.emit(PolicyEvent::Web(self.web_status.clone()));
                 if let Some(a) = &self.available {
                     self.emit(PolicyEvent::Update(UpdateEvent::Available { version: a.version.clone(), is_rc: a.is_rc }));
                 }
@@ -1874,8 +1893,56 @@ impl Policy {
                 self.run_check(false);
             }
             PolicyCommand::Posts(cmd) => self.posts.handle(cmd),
+            PolicyCommand::SetWebConfig { enabled, port, user, new_password } => {
+                self.set_web_config(enabled, port, user, new_password);
+            }
+            PolicyCommand::WebLog(line) => self.log(line),
             PolicyCommand::Shutdown => self.begin_shutdown(),
         }
+    }
+
+    /// Saves new web UI settings and restarts the server to match.
+    fn set_web_config(&mut self, enabled: bool, port: u16, user: String, new_password: Option<String>) {
+        let mut cfg = WebConfig { enabled, port: port.max(1), user: user.trim().to_string(), pass_hash: self.settings.web.pass_hash.clone() };
+        if let Some(pw) = new_password.filter(|p| !p.is_empty()) {
+            match crate::web::hash_password(&pw) {
+                Some(hash) => cfg.pass_hash = hash,
+                None => {
+                    self.log("Web UI: could not set the password (no random source)");
+                    return;
+                }
+            }
+        }
+        if cfg != self.settings.web {
+            self.settings.web = cfg;
+            self.save();
+            self.emit_settings();
+        }
+        self.web_apply();
+    }
+
+    /// Starts, stops or restarts the web server to match the saved settings, and reports the result.
+    fn web_apply(&mut self) {
+        let Some(client) = self.web_client.clone() else { return };
+        let status = self.web.apply(&self.settings.web, &self.settings, &client);
+        if status == self.web_status {
+            return;
+        }
+        match &status {
+            crate::web::WebStatus::Running { port } => {
+                let host = crate::web::local_ip().unwrap_or_else(|| "localhost".into());
+                self.log(format!("Web UI running at http://{host}:{port}"));
+            }
+            crate::web::WebStatus::Failed(e) => self.log(format!("Web UI could not start: {e}")),
+            crate::web::WebStatus::NoLogin => self.log("Web UI is on but needs a username and a password"),
+            crate::web::WebStatus::Off => {
+                if matches!(self.web_status, crate::web::WebStatus::Running { .. }) {
+                    self.log("Web UI stopped");
+                }
+            }
+        }
+        self.web_status = status.clone();
+        self.emit(PolicyEvent::Web(status));
     }
 }
 
@@ -1892,7 +1959,7 @@ fn output_dir(settings: &Settings, site_id: SiteId) -> &str {
 }
 
 /// Builds a stream URL by replacing `{username}` in the template; a leading `@` is dropped.
-fn build_url(template: &str, username: &str) -> String {
+pub fn build_url(template: &str, username: &str) -> String {
     template.trim().replace("{username}", username.trim().trim_start_matches('@'))
 }
 
@@ -1983,6 +2050,7 @@ mod tests {
             default_output_dir: "/global".into(),
             max_recordings: None,
             notifications: Default::default(),
+            web: Default::default(),
             sites: vec![site(1, " /custom "), site(2, "  ")],
             streamers: Vec::new(),
         };
@@ -2122,7 +2190,7 @@ mod e2e {
     fn one_streamer(p: &mut Policy, options: StreamerOptions, enabled: bool) {
         let site = new_site(Preset::Blank).into_site(1);
         let streamer = Streamer { id: 2, site_id: 1, name: "n".into(), url: "u".into(), enabled, options, schedule_runs: Default::default() };
-        p.settings = Settings { next_id: 10, default_output_dir: "out".into(), max_recordings: None, notifications: Default::default(), sites: vec![site], streamers: vec![streamer] };
+        p.settings = Settings { next_id: 10, default_output_dir: "out".into(), max_recordings: None, notifications: Default::default(), web: Default::default(), sites: vec![site], streamers: vec![streamer] };
     }
 
     fn live_status(p: &mut Policy, recording: bool, checked: u64) {
@@ -2175,6 +2243,7 @@ mod e2e {
             default_output_dir: "out".into(),
             max_recordings: max,
             notifications: Default::default(),
+            web: Default::default(),
             sites: vec![site],
             streamers: vec![mk(2, "hi"), mk(3, "lo")],
         };

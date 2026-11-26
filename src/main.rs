@@ -15,6 +15,7 @@ mod settings;
 #[cfg(all(test, unix))]
 mod testutil;
 mod watcher;
+mod web;
 
 use tokio::sync::mpsc::UnboundedReceiver;
 

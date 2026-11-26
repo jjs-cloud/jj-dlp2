@@ -478,6 +478,25 @@ pub struct GlobalNotify {
     pub ntfy_topic: String,
 }
 
+/// Port the web UI listens on unless changed.
+pub const DEFAULT_WEB_PORT: u16 = 8765;
+
+/// Settings of the optional web UI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebConfig {
+    pub enabled: bool,
+    pub port: u16,
+    pub user: String,
+    /// Salted password hash; blank means no password is set.
+    pub pass_hash: String,
+}
+
+impl Default for WebConfig {
+    fn default() -> Self {
+        Self { enabled: false, port: DEFAULT_WEB_PORT, user: String::new(), pass_hash: String::new() }
+    }
+}
+
 /// In-memory view of the config files (settings.json, sites.json, streamers.json, state.json).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
@@ -487,6 +506,8 @@ pub struct Settings {
     pub max_recordings: Option<u32>,
     /// Global notification and warning switches and the fallback ntfy topic.
     pub notifications: GlobalNotify,
+    /// Web UI switch, port and login.
+    pub web: WebConfig,
     pub sites: Vec<Site>,
     pub streamers: Vec<Streamer>,
 }
