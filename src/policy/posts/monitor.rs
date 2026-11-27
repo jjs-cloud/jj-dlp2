@@ -619,6 +619,7 @@ impl PostsMonitor {
             }
             PostsCommand::AddSite(site) => self.add_site(site),
             PostsCommand::UpdateSite(site) => self.update_site(site),
+            PostsCommand::RemoveSite(id) => self.remove_site(id),
             PostsCommand::AddAccount { site_id, input } => self.add_account(site_id, &input),
             PostsCommand::AddAccountToPreset { preset, input } => self.add_account_to_preset(preset, &input),
             PostsCommand::RemoveAccount { site_id, name } => self.remove_account(site_id, &name),
@@ -665,6 +666,30 @@ impl PostsMonitor {
         self.emit_config();
         self.emit_status();
         self.notice("Changes saved");
+    }
+
+    fn remove_site(&mut self, site_id: SiteId) {
+        if !self.cfg.site(site_id).is_some_and(|s| s.key().is_none()) {
+            return;
+        }
+        self.cfg.sites.retain(|s| s.id != site_id);
+        self.next_check.remove(&site_id);
+        self.account_queue.remove(&site_id);
+        self.account_running.remove(&site_id);
+        self.errors.retain(|(sid, _), _| *sid != site_id);
+        let running: Vec<String> = self.posts.iter().filter(|p| p.site_id == site_id && p.state == PostState::Downloading).map(|p| p.id.clone()).collect();
+        for id in running {
+            self.downloads = self.downloads.saturating_sub(1);
+            if let Some(h) = self.cancels.remove(&id) {
+                h.abort();
+            }
+        }
+        let removed = self.take_posts(|p| p.site_id == site_id);
+        self.save_cfg();
+        self.save_lib();
+        self.emit_config();
+        self.emit(PostsEvent::Removed(removed));
+        self.emit_status();
     }
 
     fn set_log(&mut self, site_id: SiteId, target: &LogTarget, stderr: bool, on: bool) {

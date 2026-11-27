@@ -512,20 +512,32 @@ impl App {
                 .push(action("Discard", Some(PostsMsg::DiscardSite), BtnKind::Ghost));
         }
 
-        card_box(
-            s,
-            column![
-                identity,
-                folder,
-                cleanup,
-                helper_col,
-                toggles,
-                stream,
-                args("Checker arguments ({url} = profile URL)", posts::DEFAULT_CHECKER_ARGS, &d.checker, SiteField::Checker),
-                args("Downloader arguments ({url} = post URL, {dir} = download folder)", posts::DEFAULT_DOWNLOAD_ARGS, &d.download, SiteField::Download),
-                actions,
-            ]
-            .spacing(10),
-        )
+        let mut body = column![
+            identity,
+            folder,
+            cleanup,
+            helper_col,
+            toggles,
+            stream,
+            args("Checker arguments ({url} = profile URL)", posts::DEFAULT_CHECKER_ARGS, &d.checker, SiteField::Checker),
+            args("Downloader arguments ({url} = post URL, {dir} = download folder)", posts::DEFAULT_DOWNLOAD_ARGS, &d.download, SiteField::Download),
+            actions,
+        ]
+        .spacing(10);
+        if let Some(site) = saved.filter(|site| site.key().is_none()) {
+            let mut remove: Row<'a, Msg> = row![Space::new().width(Length::Fill)].spacing(10).align_y(Alignment::Center);
+            if self.posts.confirm_remove == Some(id) {
+                let n = site.accounts.len();
+                let noun = if n == 1 { "account" } else { "accounts" };
+                remove = remove
+                    .push(warn_text(&s, format!("Really delete this site and {n} {noun}?")).size(13))
+                    .push(action("Yes, delete", Some(PostsMsg::RemoveSite(id)), BtnKind::Danger))
+                    .push(action("Cancel", Some(PostsMsg::AskRemoveSite(None)), BtnKind::Ghost));
+            } else {
+                remove = remove.push(action("Remove site", Some(PostsMsg::AskRemoveSite(Some(id))), BtnKind::Danger));
+            }
+            body = body.push(remove);
+        }
+        card_box(s, body)
     }
 }

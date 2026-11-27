@@ -184,6 +184,8 @@ pub enum PolicyCommand {
     RequestSnapshot,
     AddSite(NewSite),
     UpdateSite(Site),
+    /// Removes a custom site with all its streamers; built-in sites are kept.
+    RemoveSite(SiteId),
     /// Swaps two sites in the saved list, which sets their order in the full and compact views.
     SwapSites(SiteId, SiteId),
     AddStreamer { site_id: SiteId, name: String, username: String },
@@ -1756,6 +1758,14 @@ impl Policy {
                     let site_key = if slot.site_key.is_empty() { key_for_name(&site.name) } else { slot.site_key.clone() };
                     *slot = Site { site_key, ..site };
                     self.commit();
+                }
+            }
+            PolicyCommand::RemoveSite(id) => {
+                if self.settings.sites.iter().any(|s| s.id == id && s.key().is_none()) {
+                    self.settings.streamers.retain(|s| s.site_id != id);
+                    self.settings.sites.retain(|s| s.id != id);
+                    self.commit();
+                    self.prune_live();
                 }
             }
             PolicyCommand::SwapSites(a, b) => {

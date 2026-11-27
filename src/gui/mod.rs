@@ -827,6 +827,9 @@ pub enum Msg {
     DefaultsStreamer(StreamerId),
     PickSettingsSite(SiteSel),
     DiscardSite,
+    /// Starts or cancels the remove-site confirmation.
+    AskRemoveSite(Option<SiteId>),
+    RemoveSite(SiteId),
     SwapSites(SiteId, SiteId),
     BrowseSiteOutput(SiteId),
     SiteOutputChosen(SiteId, Option<std::path::PathBuf>),
@@ -1030,6 +1033,8 @@ pub struct App {
     notify_tab: NotifyTab,
     notify_site: Option<SiteId>,
     settings_site: Option<SiteSel>,
+    /// The custom site whose "Remove site" is awaiting confirmation.
+    confirm_remove_site: Option<SiteId>,
     notify_post_site: Option<crate::policy::posts::SiteId>,
     global_ntfy: String,
     /// A random topic has been offered in the global topic box this session.
@@ -1135,6 +1140,7 @@ impl App {
             notify_tab: NotifyTab::Livestreams,
             notify_site: None,
             settings_site: None,
+            confirm_remove_site: None,
             notify_post_site: None,
             global_ntfy: String::new(),
             ntfy_seeded: false,
@@ -1423,6 +1429,9 @@ impl App {
     }
 
     fn update_inner(&mut self, msg: Msg) -> Task<Msg> {
+        if matches!(msg, Msg::PickSettingsSite(_)) {
+            self.confirm_remove_site = None;
+        }
         match msg {
             Msg::PolicyBatch(events) => {
                 for _ in &events {
@@ -1601,6 +1610,15 @@ impl App {
                     }
                 }
             },
+            Msg::AskRemoveSite(id) => self.confirm_remove_site = id,
+            Msg::RemoveSite(id) => {
+                self.confirm_remove_site = None;
+                self.settings_site = None;
+                if self.add_site == Some(SiteTarget::Site(id)) {
+                    self.add_site = None;
+                }
+                self.client.send(PolicyCommand::RemoveSite(id));
+            }
             Msg::SwapSites(a, b) => self.client.send(PolicyCommand::SwapSites(a, b)),
             Msg::DiscardSite => {
                 self.drafts.remove(&NEW_SITE_ID);

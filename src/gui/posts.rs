@@ -214,6 +214,8 @@ pub struct PostsState {
     pub add_site: Option<AddTarget>,
     pub add_name: String,
     pub settings_site: Option<AddTarget>,
+    /// The custom site whose "Remove site" is awaiting confirmation.
+    pub confirm_remove: Option<SiteId>,
     pub errors: HashMap<AccountKey, String>,
     pub checking: HashSet<SiteId>,
     next_checks: HashMap<SiteId, u64>,
@@ -238,6 +240,7 @@ impl PostsState {
             add_site: None,
             add_name: String::new(),
             settings_site: None,
+            confirm_remove: None,
             errors: HashMap::new(),
             checking: HashSet::new(),
             next_checks: HashMap::new(),
@@ -476,6 +479,9 @@ pub enum PostsMsg {
     RevertSite(SiteId),
     DefaultsSite(SiteId),
     DiscardSite,
+    /// Starts or cancels the remove-site confirmation.
+    AskRemoveSite(Option<SiteId>),
+    RemoveSite(SiteId),
     Site(SiteId, SiteField),
     RemoveAccount(SiteId, String),
     PickAddSite(AddTarget),
@@ -505,6 +511,9 @@ impl App {
     }
 
     pub(super) fn posts_update(&mut self, m: PostsMsg) -> Task<Msg> {
+        if matches!(m, PostsMsg::PickSettingsSite(_)) {
+            self.posts.confirm_remove = None;
+        }
         match m {
             PostsMsg::SetSection(s) => {
                 self.posts.section = s;
@@ -584,6 +593,18 @@ impl App {
             PostsMsg::DiscardSite => {
                 self.posts.drafts.remove(&NEW_SITE);
                 self.posts.settings_site = None;
+            }
+            PostsMsg::AskRemoveSite(id) => self.posts.confirm_remove = id,
+            PostsMsg::RemoveSite(id) => {
+                self.posts.confirm_remove = None;
+                self.posts.settings_site = None;
+                if self.posts.add_site == Some(AddTarget::Site(id)) {
+                    self.posts.add_site = None;
+                }
+                if self.posts.account.as_ref().is_some_and(|(sid, _)| *sid == id) {
+                    self.posts.account = None;
+                }
+                self.posts_send(PostsCommand::RemoveSite(id));
             }
             PostsMsg::Site(id, field) => self.posts_site_field(id, field),
             PostsMsg::RemoveAccount(id, name) => {

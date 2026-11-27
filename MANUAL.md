@@ -1167,6 +1167,9 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Defaults button - Fills the card with the settings of the site template with the same name as the site, or the **New Site** settings for any other name. The site name is kept. Nothing is saved until you press **Save changes**, and **Revert** brings back the saved values
 																																										 
         - unsaved changes - A chip shown beside the buttons while the card is different from what is saved
+        - Remove site button - Shown at the bottom right of the card of a custom site, below the other buttons. Built-in sites (the site templates) do not have it
+            - Pressing it shows `Really delete this site and N accounts?` beside it, with **Yes, delete** and **Cancel** buttons. **Yes, delete** removes the site, all N of its accounts and their posts and thumbnails. Downloaded files stay where they were saved
+            - Choosing another site in the site list cancels the question
         - Edits are held as a draft until you click **Save changes**. Nothing is applied while you edit
 
 ### Auto-delete
@@ -1578,6 +1581,9 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - A site named after an existing site template gets that template's settings, including its site color and patterns. Any other site gets the **New Site** settings, with blank URL template and arguments
             - **Interrupt patterns** and **Error patterns** are filled in from those settings instead of being cleared
             - Uses the current defaults, so it also applies any new defaults added in later versions
+        - Remove site button - Shown at the bottom right of the Site card of a custom site, below the other buttons. Built-in sites (the site templates) do not have it
+            - Pressing it shows `Really delete this site and N streamers?` beside it, with **Yes, delete** and **Cancel** buttons. **Yes, delete** removes the site and all N of its streamers, and stops their recordings. Recorded files stay where they were saved
+            - Choosing another site in the site list cancels the question
 
 - General page
     - Folders card

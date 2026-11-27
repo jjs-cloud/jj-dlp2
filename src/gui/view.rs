@@ -2651,6 +2651,38 @@ impl App {
             .push(templates)
             .push(recorder_col)
             .push(actions);
+        let form = match saved.filter(|site| site.key().is_none()) {
+            Some(_) => {
+                let confirming = self.confirm_remove_site == Some(id);
+                let mut remove: Row<'a, Msg> = row![Space::new().width(Length::Fill)].spacing(10).align_y(Alignment::Center);
+                if confirming {
+                    let noun = if count == 1 { "streamer" } else { "streamers" };
+                    remove = remove
+                        .push(warn_text(&s, format!("Really delete this site and {count} {noun}?")).size(13))
+                        .push(
+                            button(btn_label(&s, "Yes, delete").size(13))
+                                .on_press(Msg::RemoveSite(id))
+                                .padding([5.0, 12.0])
+                                .style(skin::btn(s, BtnKind::Danger)),
+                        )
+                        .push(
+                            button(t(&s, "Cancel").size(13))
+                                .on_press(Msg::AskRemoveSite(None))
+                                .padding([5.0, 12.0])
+                                .style(skin::btn(s, BtnKind::Ghost)),
+                        );
+                } else {
+                    remove = remove.push(
+                        button(btn_label(&s, "Remove site").size(13))
+                            .on_press(Msg::AskRemoveSite(Some(id)))
+                            .padding([5.0, 12.0])
+                            .style(skin::btn(s, BtnKind::Danger)),
+                    );
+                }
+                form.push(remove)
+            }
+            None => form,
+        };
         container(form)
             .padding(10)
             .width(Length::Fill)
