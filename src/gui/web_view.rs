@@ -104,7 +104,7 @@ impl App {
                 .font(s.font)
                 .size(12)
                 .color(s.warn),
-            muted(&s, "Open the address below on a phone or another PC on the same network to watch and manage streamers."),
+            muted(&s, "Open the address below on a mobile device or computer on the same network to manage streamers."),
             toggler(saved.enabled).label("Enable Web UI").on_toggle(Msg::WebToggle).text_size(13),
             status_row,
             link,

@@ -154,7 +154,7 @@ function renderSites(list) {
       remove.className = 'btn btn-danger';
       remove.textContent = 'Remove';
       remove.onclick = () => {
-        if (confirm('Remove ' + s.name + '? This deletes it from the list.')) {
+        if (confirm('Remove ' + s.name + '?')) {
           act(remove, {action: 'remove', streamer_id: s.id});
         }
       };

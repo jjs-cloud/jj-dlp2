@@ -124,7 +124,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Idle animation - The pulsing in the title and on the status dots only runs while something is live, recording or needs attention, so jj-dlp uses very little CPU while it is idle. It also pauses while the window is minimized
 - Row colors - Turns a streamer's row red while a recording is stalled and yellow while `STALLED N×` is still shown after the recording has recovered, or while `RESTARTED N×`, `INTERRUPT N×` or `ERROR N×` is shown, in both the streamer row and Compact view, unless **Flash** is turned off for the kind of the chip (see [Livestreams tab](#livestreams-tab) and [Compact view](#compact-view))
 - Flash switches - Turn the pulsing of the **Livestreams** tab button and the coloring of a streamer's row off for one kind of warning (**Stalled**, **Restarts**, **Interrupts** or **Errors**) of a site, while its warning chips and the **Clear warnings** button still work as normal, set per site on the Notifications page (see [Settings tab](#settings-tab))
-- Settings sub-tabs - Switches the Settings tab between **Livestreams**, **Posts**, **Priority**, **Notifications**, **General** and **Web UI** (see [Settings tab](#settings-tab))
+- Settings sub-tabs - Switches the Settings tab between **Livestreams**, **Posts**, **Priority**, **Notifications**, **Web UI** and **General** (see [Settings tab](#settings-tab))
 - Web UI - A web page served by jj-dlp for watching and managing streamers from a phone or another PC on the local network, in GUI mode and in `--no-gui` mode, protected by a username and password and turned on from the **Web UI** page of the Settings tab (see [Web UI](#web-ui))
 - Site templates - Every site template is always available in the site list when adding a streamer or a Posts account, so no site needs to be set up first (see [Livestreams tab](#livestreams-tab), [Posts](#posts) and [Settings tab](#settings-tab))
 - Settings are saved automatically, and the settings folder can be opened from the GUI
@@ -1408,7 +1408,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 ## Settings tab
 
-- Page switch - **Livestreams**, **Posts**, **Priority**, **Notifications**, **General** and **Web UI** buttons at the top of the tab, with the **Open settings folder** button at the far right of the same row, shown on every page (see [Settings](#settings)).
+- Page switch - **Livestreams**, **Posts**, **Priority**, **Notifications**, **Web UI** and **General** buttons at the top of the tab, with the **Open settings folder** button at the far right of the same row, shown on every page (see [Settings](#settings)).
 
 - Posts page - Holds the settings of the Posts sites (see [Posts site settings](#posts-site-settings))
 
@@ -1925,8 +1925,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Name - A streamer that is switched off shows `(disabled)` after the name, and is listed last
         - Time - How long the streamer has been live (see [Live time](#live-time))
         - **Disable** and **Enable** - Switches the streamer off or on, in the same way as the switch in the app
-        - **Remove** - Asks to confirm, then deletes the streamer from the list. It is not kept as blocked
-    - Log - The last 100 lines of the log, for all sites, at the bottom of the page. It stays at the newest line unless it is scrolled up
+        - **Remove** - Asks **Remove <name>?** to confirm, then deletes the streamer from the list. It is not kept as blocked
+    - Log - The last 100 lines of the log, for all sites, at the bottom of the page. Every line starts with a `YYYY-MM-DD HH:MM:SS` timestamp. It stays at the newest line unless it is scrolled up
     - A message under the add row shows the result of the last action, or why it was refused
 - Every action made on the page is added to the log as `[WebUI <address of the browser>] <what was done>`
 - Changing the port, the username or the password restarts the server at once. Switching it off closes the port

@@ -45,8 +45,13 @@ impl Snapshot {
             .collect();
     }
 
-    fn push_log(&mut self, line: &str) {
-        self.log.push_back(line.to_string());
+    /// Appends a log line; `stamp` prefixes the current time (history lines already carry one).
+    fn push_log(&mut self, line: &str, stamp: bool) {
+        if stamp {
+            self.log.push_back(format!("{}  {line}", crate::engine::logfile::stamp()));
+        } else {
+            self.log.push_back(line.to_string());
+        }
         while self.log.len() > LOG_LINES {
             self.log.pop_front();
         }
@@ -74,11 +79,11 @@ impl Shared {
             PolicyEvent::Engine(Event::StreamerStatus { id, status }) => {
                 self.lock().statuses.insert(*id, *status);
             }
-            PolicyEvent::Engine(Event::Log(line)) | PolicyEvent::Log(line) => self.lock().push_log(line),
+            PolicyEvent::Engine(Event::Log(line)) | PolicyEvent::Log(line) => self.lock().push_log(line, true),
             PolicyEvent::LogHistory(lines) => {
                 let mut g = self.lock();
                 for line in lines {
-                    g.push_log(line);
+                    g.push_log(line, false);
                 }
             }
             PolicyEvent::LiveSince(map) => self.lock().live_since = map.clone(),

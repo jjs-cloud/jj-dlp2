@@ -2048,8 +2048,8 @@ impl App {
             switch("Posts", SettingsTab::Posts),
             switch("Priority", SettingsTab::Priority),
             switch("Notifications", SettingsTab::Notifications),
-            switch("General", SettingsTab::General),
             switch("Web UI", SettingsTab::WebUi),
+            switch("General", SettingsTab::General),
             Space::new().width(Length::Fill),
             button(t(&s, "Open settings folder").size(13))
                 .on_press(Msg::OpenConfigDir)
