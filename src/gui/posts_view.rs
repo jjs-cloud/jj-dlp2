@@ -407,7 +407,11 @@ impl App {
         let input_when = |label: &'static str, hint: &str, value: &str, f: fn(String) -> SiteField, invalid: bool, enabled: bool| -> Element<'a, Msg> {
             column![
                 muted(&s, label),
-                text_input(hint, value).on_input_maybe(enabled.then(|| edit(f))).padding(5).size(13).style(skin::input_required(s, invalid && enabled)),
+                text_input(if enabled { hint } else { "" }, if enabled { value } else { "" })
+                    .on_input_maybe(enabled.then(|| edit(f)))
+                    .padding(5)
+                    .size(13)
+                    .style(skin::input_required(s, invalid && enabled)),
             ]
             .spacing(2)
             .into()
@@ -510,8 +514,8 @@ impl App {
         ]
         .spacing(10);
 
-        let toggles = Column::new()
-            .spacing(6)
+        let toggles = Row::new()
+            .spacing(16)
             .push(toggle_when("Fast check latest post", d.gallery_fast, SiteField::GalleryFast, gallery))
             .push(toggle_when("Download posts with gallery-dl", d.gallery_download, SiteField::GalleryDownload, gallery))
             .push(toggle_when("Download photos directly", d.gallery_photos, SiteField::GalleryPhotos, gallery && !downloads))
@@ -519,7 +523,9 @@ impl App {
             .push(toggle("Download new posts automatically", d.auto_download, SiteField::AutoDownload))
             .push(toggle("Download existing posts when an account is first checked", d.backfill, SiteField::Backfill))
             .push(toggle("Mark a post viewed when it is opened", d.mark_on_open, SiteField::MarkOnOpen))
-            .push(toggle("Open m3u8 instead of site", d.open_m3u8, SiteField::OpenM3u8));
+            .push(toggle("Open m3u8 instead of site", d.open_m3u8, SiteField::OpenM3u8))
+            .wrap()
+            .vertical_spacing(6);
 
         let stream = row![
             cell(
@@ -548,9 +554,12 @@ impl App {
         .spacing(8);
 
         let args = |label: &'static str, hint: &'static str, content: &'a text_editor::Content, f: fn(Action) -> SiteField, enabled: bool| -> Element<'a, Msg> {
+            if !enabled {
+                let blank = container(Space::new()).width(Length::Fill).height(ARGS_BOX_H).style(skin::card(s, None));
+                return column![muted(&s, label), blank].spacing(2).into();
+            }
             let ed = editor(content).placeholder(hint).font(s.font).size(13).padding(8).height(ARGS_BOX_H).style(skin::editor(s));
-            let ed = if enabled { ed.on_action(move |a| send(PostsMsg::Site(id, f(a)))) } else { ed };
-            column![muted(&s, label), ed].spacing(2).into()
+            column![muted(&s, label), ed.on_action(move |a| send(PostsMsg::Site(id, f(a))))].spacing(2).into()
         };
 
         let action = |label: &'static str, msg: Option<PostsMsg>, kind: BtnKind| -> Element<'a, Msg> {
@@ -578,8 +587,8 @@ impl App {
             gallery_col,
             toggles,
             stream,
-            args("Checker arguments ({url} = profile URL)", posts::DEFAULT_CHECKER_ARGS, &d.checker, SiteField::Checker, !ytdlp_unused),
-            args("Downloader arguments ({url} = post URL, {dir} = download folder)", posts::DEFAULT_DOWNLOAD_ARGS, &d.download, SiteField::Download, !ytdlp_unused),
+            args("yt-dlp listing arguments ({url} = profile URL)", posts::DEFAULT_CHECKER_ARGS, &d.checker, SiteField::Checker, !ytdlp_unused),
+            args("yt-dlp download arguments ({url} = post URL, {dir} = download folder)", posts::DEFAULT_DOWNLOAD_ARGS, &d.download, SiteField::Download, !ytdlp_unused),
             actions,
         ]
         .spacing(10);
