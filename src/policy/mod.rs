@@ -193,6 +193,8 @@ pub enum PolicyCommand {
     AddStreamerToPreset { preset: Preset, name: String, username: String },
     RemoveStreamer(StreamerId),
     SetStreamerEnabled { id: StreamerId, enabled: bool },
+    /// Pauses a live streamer until its current live span ends, then enables it again.
+    SkipStream(StreamerId),
     SetStreamerOptions { id: StreamerId, options: StreamerOptions },
     /// Renames a streamer; a blank name uses the one derived from its URL.
     SetStreamerName { id: StreamerId, name: String },
@@ -240,6 +242,8 @@ pub enum PolicyEvent {
     Update(UpdateEvent),
     /// Streamer id to the unix time it was first seen live; absent when not in a live span.
     LiveSince(HashMap<StreamerId, u64>),
+    /// Streamers that are skipping their current stream.
+    Skipping(HashSet<StreamerId>),
     /// Streamer id to the unix time it was last seen live; absent when never seen.
     LastLive(HashMap<StreamerId, u64>),
     /// File state of every active recording; sent whenever it changes.
@@ -498,11 +502,13 @@ impl Policy {
         self.web_apply();
         self.emit_update_config();
         self.emit_live();
+        self.emit_skips();
         self.emit_last_live();
         self.posts.emit_snapshot();
         self.start_backfill();
         outpath::clear_sidecars();
         self.sync_overrides();
+        self.resume_stale_skips();
         self.run_schedules();
         loop {
             tokio::select! {
@@ -615,6 +621,9 @@ impl Policy {
                     if started && (!first || on_launch) {
                         self.notify_event(*id, Kind::Live, 0);
                     }
+                }
+                if !status.live && self.live.skipping(*id) && self.live.span_start(*id).is_none() {
+                    self.resume_skipped(*id);
                 }
                 if status.recording || !status.live {
                     self.part_pending.remove(id);
@@ -1437,10 +1446,36 @@ impl Policy {
         if self.live.take_last_live_changed() {
             self.emit_last_live();
         }
+        if self.live.take_skips_changed() {
+            self.emit_skips();
+        }
     }
 
     fn emit_live(&self) {
         self.emit(PolicyEvent::LiveSince(self.live.live_since()));
+    }
+
+    fn emit_skips(&self) {
+        self.emit(PolicyEvent::Skipping(self.live.skips()));
+    }
+
+    /// Enables a streamer whose skipped stream has ended and logs it.
+    fn resume_skipped(&mut self, id: StreamerId) {
+        let name = self.streamer_name(id);
+        if self.apply_enabled(id, true) {
+            self.log(format!("{name}: skipped stream ended, enabled"));
+            self.save();
+            self.emit_settings();
+        }
+    }
+
+    /// Enables streamers whose skipped stream ended while the app was closed.
+    fn resume_stale_skips(&mut self) {
+        let stale: Vec<StreamerId> = self.live.skips().into_iter().filter(|id| self.live.span_start(*id).is_none()).collect();
+        for id in stale {
+            self.resume_skipped(id);
+            self.reconcile(id);
+        }
     }
 
     fn emit_last_live(&self) {
@@ -1650,6 +1685,8 @@ impl Policy {
         if !enabled {
             self.restarts.stopping(id);
             self.gate.take_held(id);
+        } else if self.live.unskip(id) {
+            self.flush_live();
         }
         true
     }
@@ -1737,6 +1774,7 @@ impl Policy {
                 self.emit_settings();
                 self.emit_update_config();
                 self.emit_live();
+                self.emit_skips();
                 self.emit_last_live();
                 self.emit_restarts();
                 self.emit_warnings();
@@ -1807,6 +1845,18 @@ impl Policy {
                     self.save();
                     self.emit_settings();
                     self.reconcile(id);
+                }
+            }
+            PolicyCommand::SkipStream(id) => {
+                if self.statuses.get(&id).is_some_and(|s| s.live) && !self.live.skipping(id) {
+                    let name = self.streamer_name(id);
+                    self.apply_enabled(id, false);
+                    self.live.skip(id);
+                    self.log(format!("{name}: skipping the current stream"));
+                    self.save();
+                    self.emit_settings();
+                    self.reconcile(id);
+                    self.flush_live();
                 }
             }
             PolicyCommand::SetStreamerOptions { id, options } => {

@@ -4,6 +4,7 @@
 - Added "Instagram" to the Posts tab.
 - Added the ability to check a single account on the Posts tab by pressing the ⟳ button next to the username. 
 - Posts usernames are now highlighted while they are actively being checked.
+- Added the ability to skip recording only the current stream by pressing the "Skip this stream" button on the Streamer Settings.
 
 ## v2.0.4
 - Added this changelog

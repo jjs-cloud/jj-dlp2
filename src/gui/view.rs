@@ -979,6 +979,21 @@ impl App {
         self.live_since.get(&id).map(|t| self.now.saturating_sub(*t))
     }
 
+    /// The skip notice for a streamer: skipping while live, then a countdown to re-enabling once offline.
+    fn skip_message(&self, st: &Streamer, status: StreamerStatus) -> Option<String> {
+        if !self.skipping.contains(&st.id) {
+            return None;
+        }
+        let ends_at = self.last_live.get(&st.id).copied().zip(self.settings.sites.iter().find(|x| x.id == st.site_id));
+        match ends_at {
+            Some((last, site)) if !status.live => {
+                let left = (last + site.end_after_or_default().saturating_mul(60)).saturating_sub(self.now);
+                Some(format!("Enabling in {:02}:{:02}", left / 60, left % 60))
+            }
+            _ => Some("Skipping current stream...".to_string()),
+        }
+    }
+
     /// Seconds since the streamer was last seen live; hidden while live or when unknown.
     fn last_live_ago(&self, id: StreamerId, status: StreamerStatus) -> Option<u64> {
         if status.live {
@@ -1561,6 +1576,9 @@ impl App {
                             row![muted(&s, "live for "), muted(&s, fmt_dur(d)).font(iced::Font::MONOSPACE)]
                         );
                     }
+                    if let Some(msg) = self.skip_message(st, status) {
+                        name = name.push(muted(&s, msg).color(s.warn));
+                    }
                     name
                 },
                 {
@@ -1848,8 +1866,13 @@ impl App {
 
         let dirty = d.differs_from(st);
         let valid = !d.invalid();
+        let can_skip = self.statuses.get(&id).is_some_and(|x| x.live) && !self.skipping.contains(&id);
         let mut actions: Row<'a, Msg> = row![
             toggle("Pause checking", d.pause_checking, StreamerField::PauseChecking),
+            button(btn_label(&s, "Skip this stream").size(13))
+                .on_press_maybe(can_skip.then_some(Msg::SkipStream(id)))
+                .padding([5.0, 12.0])
+                .style(skin::btn(s, BtnKind::Ghost)),
             Space::new().width(Length::Fill)
         ]
         .spacing(10)

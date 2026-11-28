@@ -52,6 +52,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Settings button - opens the settings for that streamer, and is highlighted while they are open
 														
 - Pausing a streamer keeps checking if they are live, but never records
+- Skip this stream - Pauses a live streamer for the rest of the current stream and enables them again once it is over (see [Streamer settings](#streamer-settings))
 - Schedule - Switches a streamer on and off automatically at set times, one-off or repeating weekly, per streamer (see [Schedule](#schedule))
 - Display name - Sets the name shown for a streamer from the streamer's settings, after the streamer has been added (see [Streamer settings](#streamer-settings))
 - Remove button in Compact view - Removes a streamer right away from its row, with an `x` beside the Record toggle (see [Compact view](#compact-view))
@@ -210,6 +211,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Warning line - Shown under the row when a known setup problem is stopping the recording (see [Problems](#problems))
         - Resolution - The width and height of the recording, followed by its frame rate when it is known, in grey, shown right before the live time (example: `1920 x 1080 · 60 fps`). Only shown once the recording file is confirmed (see [Resolution](#resolution))
         - Live time - `live for` and how long the streamer has been live, shown right after the streamer name, on the same line. Only shown while the streamer is live (see [Live time](#live-time))
+        - Skip notice - Shown in the streamer row only, right after the live time, while **Skip this stream** is active (see [Streamer settings](#streamer-settings))
+            - `Skipping current stream...` while the streamer is live
+            - `Enabling in MM:SS` once the streamer is offline, counting down the time left until **Consider a stream ended after (minutes)** has passed since the streamer was last seen live
+            - It disappears when the streamer is enabled again, whether automatically or by turning **Record** on
         - Stream URL - Shown under the streamer name, with its domain in the site's color (see [Site color](#site-color))
             - It is a link. Clicking it opens the stream URL in your default browser, and the whole URL becomes brighter while the pointer is over it
             - Only URLs that start with `http://` or `https://` are opened
@@ -1008,6 +1013,13 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - A paused streamer is left out of the site's single yt-dlp call and of any same-interval call. No quick check is made for it either
         - A recording that is already running carries on. A streamer that is not recording and was shown live is shown offline
         - It is separate from **Record**, which stops recording but keeps checking, and from the site's **Pause checking**, which stops the checks of every streamer on the site (see [Settings tab](#settings-tab))
+    - Skip this stream button - Shown right of **Pause checking**. Pauses the streamer for the rest of the current stream and enables them again when it is over
+        - Only available while the streamer is live, and not while a skip is already active. It takes effect at once and does not need **Save changes**
+        - The streamer is paused in the same way as turning **Record** off, so a recording that is running stops, and the checks carry on
+        - While it is active, the streamer row shows a notice right after the live time (see [Livestreams tab](#livestreams-tab))
+        - The streamer is enabled again once the checker has not seen them live for the number of minutes set in **Consider a stream ended after (minutes)** on the site (see [Live time](#live-time))
+        - Turning **Record** on yourself, or a schedule enabling the streamer, ends the skip at once
+        - The skip is remembered when the app is closed. A streamer whose stream ended while the app was closed is enabled at the next launch
     - Save changes button - Saves your edits. Unavailable while there are no edits, or while the intro delay, split length, check interval or schedule is invalid
     - Revert button - Discards your edits. Unavailable while there are no edits
     - Defaults button - Fills the panel with the settings a streamer starts with, and does not change the display name. Nothing is saved until you press **Save changes**, and **Revert** brings back the saved values

@@ -18,6 +18,8 @@ struct LiveFile {
     parts: HashMap<StreamerId, PartRecord>,
     /// Start of the live span each streamer's quality was upgraded in.
     upgraded: HashMap<StreamerId, u64>,
+    /// Streamers paused by "Skip this stream" until their live span ends.
+    skips: HashSet<StreamerId>,
 }
 
 /// Where a streamer is in its `_partN` numbering during one live span.
@@ -44,11 +46,13 @@ pub struct LiveTracker {
     gql_checked_at: Option<u64>,
     parts: HashMap<StreamerId, PartRecord>,
     upgraded: HashMap<StreamerId, u64>,
+    skips: HashSet<StreamerId>,
     seen_check: HashMap<StreamerId, u64>,
     check_failed: HashSet<StreamerId>,
     dirty: bool,
     span_changed: bool,
     last_live_changed: bool,
+    skips_changed: bool,
 }
 
 /// The streamer's site id and its end-after threshold in seconds.
@@ -61,7 +65,7 @@ pub fn lookup(settings: &Settings, id: StreamerId) -> Option<(SiteId, u64)> {
 impl LiveTracker {
     /// Loads live.json, dropping unknown streamers and spans already past their end-after window.
     pub fn load(settings: &Settings, now: u64) -> Self {
-        let LiveFile { mut spans, mut last_live, gql_checked_at, mut parts, mut upgraded } = read();
+        let LiveFile { mut spans, mut last_live, gql_checked_at, mut parts, mut upgraded, mut skips } = read();
         spans.retain(|id, _| {
             lookup(settings, *id)
                 .is_some_and(|(_, secs)| last_live.get(id).is_some_and(|l| now.saturating_sub(*l) < secs))
@@ -69,7 +73,8 @@ impl LiveTracker {
         last_live.retain(|id, _| lookup(settings, *id).is_some());
         parts.retain(|id, p| spans.get(id) == Some(&p.span));
         upgraded.retain(|id, span| spans.get(id) == Some(span));
-        Self { spans, last_live, gql_checked_at, parts, upgraded, ..Default::default() }
+        skips.retain(|id| lookup(settings, *id).is_some());
+        Self { spans, last_live, gql_checked_at, parts, upgraded, skips, ..Default::default() }
     }
 
     /// Keeps only the streamers the predicate accepts.
@@ -80,6 +85,12 @@ impl LiveTracker {
         self.parts.retain(|id, _| keep(*id));
         self.upgraded.retain(|id, _| keep(*id));
         self.check_failed.retain(|id| keep(*id));
+        let skips = self.skips.len();
+        self.skips.retain(|id| keep(*id));
+        if self.skips.len() != skips {
+            self.dirty = true;
+            self.skips_changed = true;
+        }
         if self.spans.len() != spans {
             self.dirty = true;
             self.span_changed = true;
@@ -144,6 +155,39 @@ impl LiveTracker {
             self.last_live_changed = true;
         }
         added
+    }
+
+    /// Marks the streamer as skipping its current stream.
+    pub fn skip(&mut self, id: StreamerId) {
+        if self.skips.insert(id) {
+            self.dirty = true;
+            self.skips_changed = true;
+        }
+    }
+
+    /// Clears the streamer's skip; returns true when it was skipping.
+    pub fn unskip(&mut self, id: StreamerId) -> bool {
+        let was = self.skips.remove(&id);
+        if was {
+            self.dirty = true;
+            self.skips_changed = true;
+        }
+        was
+    }
+
+    /// True when the streamer is skipping its current stream.
+    pub fn skipping(&self, id: StreamerId) -> bool {
+        self.skips.contains(&id)
+    }
+
+    /// Every streamer that is skipping its current stream.
+    pub fn skips(&self) -> HashSet<StreamerId> {
+        self.skips.clone()
+    }
+
+    /// True once after any change to which streamers are skipping.
+    pub fn take_skips_changed(&mut self) -> bool {
+        std::mem::take(&mut self.skips_changed)
     }
 
     /// True when the streamer has a stored last-live time.
@@ -226,6 +270,7 @@ impl LiveTracker {
             gql_checked_at: self.gql_checked_at,
             parts: self.parts.clone(),
             upgraded: self.upgraded.clone(),
+            skips: self.skips.clone(),
         };
         crate::persist::save_json(path(), file, true);
         Ok(())
@@ -387,6 +432,23 @@ mod tests {
         let file: LiveFile = serde_json::from_str(r#"{"spans":{"1":100}}"#).unwrap();
         assert!(file.upgraded.is_empty());
         assert_eq!(file.spans.get(&1), Some(&100));
+    }
+
+    #[test]
+    fn live_file_without_skips_loads() {
+        let file: LiveFile = serde_json::from_str(r#"{"spans":{"1":100}}"#).unwrap();
+        assert!(file.skips.is_empty());
+    }
+
+    #[test]
+    fn skip_and_unskip_flag_changes() {
+        let mut t = LiveTracker::default();
+        t.skip(1);
+        assert!(t.skipping(1) && t.take_skips_changed() && t.take_dirty());
+        t.skip(1);
+        assert!(!t.take_skips_changed());
+        assert!(t.unskip(1) && !t.skipping(1) && t.take_skips_changed());
+        assert!(!t.unskip(1) && !t.take_skips_changed());
     }
 
     #[test]

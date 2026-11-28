@@ -817,6 +817,7 @@ pub enum Msg {
     AddStreamer,
     RemoveStreamer(StreamerId),
     ToggleStreamer(StreamerId, bool),
+    SkipStream(StreamerId),
     ToggleStreamerSettings(StreamerId),
     StreamerEdit(StreamerId, StreamerField),
     OpenSchedulePicker(StreamerId, PickerTarget),
@@ -1012,6 +1013,7 @@ pub struct App {
     stalls: HashMap<StreamerId, u32>,
     warnings: HashMap<StreamerId, Warnings>,
     live_since: HashMap<StreamerId, u64>,
+    skipping: HashSet<StreamerId>,
     last_live: HashMap<StreamerId, u64>,
     resolutions: HashMap<StreamerId, Quality>,
     checks: HashMap<SiteId, CheckInfo>,
@@ -1119,6 +1121,7 @@ impl App {
             stalls: HashMap::new(),
             warnings: HashMap::new(),
             live_since: HashMap::new(),
+            skipping: HashSet::new(),
             last_live: HashMap::new(),
             resolutions: HashMap::new(),
             checks: HashMap::new(),
@@ -1569,6 +1572,7 @@ impl App {
             }
             Msg::RemoveStreamer(id) => self.client.send(PolicyCommand::RemoveStreamer(id)),
             Msg::ToggleStreamer(id, enabled) => self.client.send(PolicyCommand::SetStreamerEnabled { id, enabled }),
+            Msg::SkipStream(id) => self.client.send(PolicyCommand::SkipStream(id)),
             Msg::ToggleStreamerSettings(id) => {
                 self.schedule_picker = None;
                 if !self.open_streamer_settings.remove(&id) {
@@ -2003,6 +2007,7 @@ impl App {
             }
             PolicyEvent::Update(ev) => self.on_update_event(ev),
             PolicyEvent::LiveSince(map) => self.live_since = map,
+            PolicyEvent::Skipping(set) => self.skipping = set,
             PolicyEvent::LastLive(map) => self.last_live = map,
             PolicyEvent::RecordingFiles(map) => self.recording_files = map,
             PolicyEvent::Resolution(id, size) => match size {
