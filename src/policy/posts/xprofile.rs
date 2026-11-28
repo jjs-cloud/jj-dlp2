@@ -8,7 +8,7 @@ const MAX_PAGE_BYTES: u64 = 8 * 1024 * 1024;
 /// Newest posts examined per check.
 pub const MAX_CANDIDATES: usize = 10;
 
-fn host_is(host: &str, domain: &str) -> bool {
+pub(super) fn host_is(host: &str, domain: &str) -> bool {
     host == domain || host.strip_suffix(domain).is_some_and(|p| p.ends_with('.'))
 }
 

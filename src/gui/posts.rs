@@ -2,7 +2,7 @@
 
 use super::{prefs, App, Msg};
 use crate::api::now_secs;
-use crate::policy::posts::{Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, Preset, SiteId, XHelper, DEFAULT_MARK_AFTER_SECS, MIN_INTERVAL_SECS};
+use crate::policy::posts::{Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, DEFAULT_MARK_AFTER_SECS, MIN_INTERVAL_SECS};
 use crate::policy::PolicyCommand;
 use iced::widget::text_editor::{Action, Content, Edit};
 use iced::Task;
@@ -75,6 +75,11 @@ fn matches_query(p: &Post, query: &str) -> bool {
     query.is_empty() || p.title.to_lowercase().contains(query) || p.account.to_lowercase().contains(query)
 }
 
+/// True for filled-in arguments that have no `{url}`.
+fn lacks_url(args: &str) -> bool {
+    !args.trim().is_empty() && !args.contains("{url}")
+}
+
 /// Unsaved edits to one site's settings card.
 pub struct SiteDraft {
     pub name: String,
@@ -88,10 +93,12 @@ pub struct SiteDraft {
     pub mark_after: String,
     pub checker: Content,
     pub download: Content,
-    pub x_helper: XHelper,
-    pub x_photos: bool,
+    pub post_lister: PostLister,
+    pub gallery_photos: bool,
     pub gallery_exe: String,
     pub gallery_args: String,
+    pub gallery_download: bool,
+    pub gallery_download_args: String,
     pub tiktok_photos: bool,
     pub paused: bool,
     pub auto_download: bool,
@@ -120,10 +127,12 @@ impl SiteDraft {
             mark_after: site.mark_after_secs.to_string(),
             checker: Content::with_text(&site.checker_args),
             download: Content::with_text(&site.download_args),
-            x_helper: site.x_helper,
-            x_photos: site.use_x_photos,
+            post_lister: site.post_lister,
+            gallery_photos: site.gallery_dl_photos,
             gallery_exe: site.gallery_dl_path.clone(),
             gallery_args: site.gallery_dl_args.clone(),
+            gallery_download: site.gallery_dl_download,
+            gallery_download_args: site.gallery_dl_download_args.clone(),
             tiktok_photos: site.use_tiktok_photos,
             paused: site.paused,
             auto_download: site.auto_download,
@@ -150,7 +159,7 @@ impl SiteDraft {
             "" => Some(None),
             t => t.parse::<u64>().ok().filter(|n| *n >= min).map(Some),
         };
-        if self.name.trim().is_empty() || self.url_template.trim().is_empty() {
+        if self.name.trim().is_empty() || self.url_template.trim().is_empty() || self.bad_gallery_args() || self.bad_gallery_download_args() {
             return None;
         }
         Some(PostSite {
@@ -165,10 +174,12 @@ impl SiteDraft {
             mark_after_secs: number(&self.mark_after, 0)?.unwrap_or(DEFAULT_MARK_AFTER_SECS),
             checker_args: self.checker.text(),
             download_args: self.download.text(),
-            x_helper: self.x_helper,
-            use_x_photos: self.x_photos,
+            post_lister: self.post_lister,
+            gallery_dl_photos: self.gallery_photos,
             gallery_dl_path: self.gallery_exe.clone(),
             gallery_dl_args: self.gallery_args.clone(),
+            gallery_dl_download: self.gallery_download,
+            gallery_dl_download_args: self.gallery_download_args.clone(),
             use_tiktok_photos: self.tiktok_photos,
             paused: self.paused,
             auto_download: self.auto_download,
@@ -183,6 +194,26 @@ impl SiteDraft {
             player_path: self.player.clone(),
             ..base.clone()
         })
+    }
+
+    /// True when gallery-dl lists this site's posts.
+    pub fn gallery_on(&self) -> bool {
+        self.post_lister == PostLister::GalleryDl
+    }
+
+    /// True when gallery-dl also downloads this site's posts.
+    pub fn gallery_downloads(&self) -> bool {
+        self.gallery_on() && self.gallery_download
+    }
+
+    /// True while gallery-dl lists and its listing arguments are filled in without `{url}`.
+    pub fn bad_gallery_args(&self) -> bool {
+        self.gallery_on() && lacks_url(&self.gallery_args)
+    }
+
+    /// True while gallery-dl downloads and its download arguments are filled in without `{url}`.
+    pub fn bad_gallery_download_args(&self) -> bool {
+        self.gallery_downloads() && lacks_url(&self.gallery_download_args)
     }
 
     /// False while notifications and ntfy are on without a usable topic, own or `global`.
@@ -435,10 +466,12 @@ pub enum SiteField {
     MarkAfter(String),
     Checker(Action),
     Download(Action),
-    XHelper(XHelper),
-    XPhotos(bool),
+    PostLister(PostLister),
+    GalleryPhotos(bool),
     GalleryExe(String),
     GalleryArgs(String),
+    GalleryDownload(bool),
+    GalleryDownloadArgs(String),
     TiktokPhotos(bool),
     Paused(bool),
     AutoDownload(bool),
@@ -658,10 +691,12 @@ impl App {
             SiteField::AutoLimit(v) => d.auto_limit = v,
             SiteField::AutoSecs(v) => d.auto_secs = v,
             SiteField::MarkAfter(v) => d.mark_after = v,
-            SiteField::XHelper(v) => d.x_helper = v,
-            SiteField::XPhotos(v) => d.x_photos = v,
+            SiteField::PostLister(v) => d.post_lister = v,
+            SiteField::GalleryPhotos(v) => d.gallery_photos = v,
             SiteField::GalleryExe(v) => d.gallery_exe = v,
             SiteField::GalleryArgs(v) => d.gallery_args = v,
+            SiteField::GalleryDownload(v) => d.gallery_download = v,
+            SiteField::GalleryDownloadArgs(v) => d.gallery_download_args = v,
             SiteField::TiktokPhotos(v) => d.tiktok_photos = v,
             SiteField::Paused(v) => d.paused = v,
             SiteField::AutoDownload(v) => d.auto_download = v,

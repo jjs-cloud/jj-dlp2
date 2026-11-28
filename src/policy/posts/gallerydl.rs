@@ -1,18 +1,95 @@
-//! Reads gallery-dl's JSON listing of an X/Twitter account into posts.
+//! Reads gallery-dl's JSON listing of an X/Twitter or Instagram account into posts.
 
-use super::xprofile::MAX_CANDIDATES;
+use super::xprofile::{self, host_is, MAX_CANDIDATES};
 use serde_json::Value;
 
 /// One post found in the listing.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct Tweet {
+pub struct GalleryPost {
     pub id: String,
+    /// The post's page URL.
+    pub url: String,
     pub text: String,
     pub posted_at: Option<u64>,
-    /// True when a file of the post is not a photo.
+    /// True when a file of the post is a video.
     pub has_video: bool,
-    /// Full-size photo links in order.
+    /// Image links in order; full size for X, as listed for Instagram.
     pub photos: Vec<String>,
+    /// A preview image link, when the listing gives one.
+    pub thumb: Option<String>,
+}
+
+impl GalleryPost {
+    /// True when the post has any file to download.
+    pub fn has_media(&self) -> bool {
+        self.has_video || !self.photos.is_empty()
+    }
+
+    /// The card title: the first line of the text, else a generic one.
+    pub fn card_title(&self) -> String {
+        let line = self.text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+        match (line.is_empty(), self.has_video) {
+            (false, _) => line.to_string(),
+            (true, true) => "Video post".to_string(),
+            (true, false) => "Photo post".to_string(),
+        }
+    }
+
+    /// A small preview image link for the card thumbnail.
+    pub fn thumb_url(&self) -> Option<String> {
+        self.thumb.clone().or_else(|| self.photos.first().map(|p| p.replace("name=orig", "name=small")))
+    }
+}
+
+/// A site gallery-dl is used for, with the profile's username.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Source {
+    Twitter(String),
+    Instagram(String),
+}
+
+impl Source {
+    pub fn user(&self) -> &str {
+        match self {
+            Source::Twitter(u) | Source::Instagram(u) => u,
+        }
+    }
+}
+
+/// The site and username of a profile URL gallery-dl can list; `None` for any other URL.
+pub fn source_of(url: &str) -> Option<Source> {
+    if let Some(user) = xprofile::profile_user(url) {
+        return Some(Source::Twitter(user));
+    }
+    instagram_user(url).map(Source::Instagram)
+}
+
+/// The username of an instagram.com profile URL, with or without a trailing `/posts`.
+fn instagram_user(url: &str) -> Option<String> {
+    const RESERVED: [&str; 8] = ["p", "reel", "reels", "explore", "stories", "accounts", "tv", "direct"];
+    let rest = url.trim().split_once("://")?.1;
+    let (host, path) = rest.split_once('/')?;
+    if !host_is(&host.to_ascii_lowercase(), "instagram.com") {
+        return None;
+    }
+    let mut segs = path.split(['?', '#']).next()?.split('/').filter(|s| !s.is_empty());
+    let user = segs.next()?;
+    let valid = user.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.') && !RESERVED.contains(&user.to_ascii_lowercase().as_str());
+    let tail_ok = match segs.next() {
+        None => true,
+        Some(s) => s.eq_ignore_ascii_case("posts") && segs.next().is_none(),
+    };
+    (valid && tail_ok).then(|| user.to_string())
+}
+
+/// The URL gallery-dl lists for an account: X profiles get `/tweets`, Instagram profiles `/posts/`; others are unchanged.
+pub fn list_url(url: &str) -> String {
+    let base = url.trim().trim_end_matches('/');
+    match source_of(url) {
+        Some(Source::Twitter(_)) => format!("{base}/tweets"),
+        Some(Source::Instagram(_)) => format!("{}/posts/", base.strip_suffix("/posts").unwrap_or(base)),
+        None => url.trim().to_string(),
+    }
 }
 
 fn id_of(v: &Value) -> Option<String> {
@@ -29,14 +106,76 @@ fn date_secs(s: &str) -> Option<u64> {
     u64::try_from(t.and_utc().timestamp()).ok()
 }
 
-/// The posts of `user` in `gallery-dl -j` output, in listing order without repeats.
-pub fn parse_listing(json: &str, user: &str) -> Result<Vec<Tweet>, String> {
+/// The post with `id`, added by `make` when it is not in `posts` yet.
+fn post_with<'a>(posts: &'a mut Vec<GalleryPost>, id: &str, make: impl FnOnce() -> GalleryPost) -> &'a mut GalleryPost {
+    let idx = match posts.iter().position(|p| p.id == id) {
+        Some(i) => i,
+        None => {
+            posts.push(make());
+            posts.len() - 1
+        }
+    };
+    &mut posts[idx]
+}
+
+/// Adds one listed message of an X post to `posts`.
+fn add_tweet(posts: &mut Vec<GalleryPost>, user: &str, url: Option<&str>, meta: &Value) {
+    let author = meta.get("author").and_then(|a| a.get("name")).and_then(Value::as_str);
+    if author.is_some_and(|a| !a.eq_ignore_ascii_case(user)) {
+        return;
+    }
+    let Some(id) = meta.get("tweet_id").and_then(id_of) else { return };
+    let post = post_with(posts, &id, || GalleryPost {
+        url: format!("https://x.com/{user}/status/{id}"),
+        text: meta.get("content").and_then(Value::as_str).unwrap_or("").trim().to_string(),
+        posted_at: meta.get("date").and_then(Value::as_str).and_then(date_secs),
+        id: id.clone(),
+        ..Default::default()
+    });
+    let Some(url) = url else { return };
+    match meta.get("type").and_then(Value::as_str) {
+        Some("photo") if !post.photos.iter().any(|p| p == url) => post.photos.push(url.to_string()),
+        Some("photo") | None => {}
+        Some(_) => post.has_video = true,
+    }
+}
+
+/// Adds one listed message of an Instagram post to `posts`.
+fn add_instagram(posts: &mut Vec<GalleryPost>, user: &str, url: Option<&str>, meta: &Value) {
+    let owner = meta.get("username").and_then(Value::as_str);
+    if owner.is_some_and(|o| !o.eq_ignore_ascii_case(user)) {
+        return;
+    }
+    let Some(id) = meta.get("post_id").and_then(id_of) else { return };
+    let text = |k: &str| meta.get(k).and_then(Value::as_str);
+    let post = post_with(posts, &id, || GalleryPost {
+        url: text("post_url").unwrap_or("").to_string(),
+        text: text("description").unwrap_or("").trim().to_string(),
+        posted_at: text("post_date").or_else(|| text("date")).and_then(date_secs),
+        id: id.clone(),
+        ..Default::default()
+    });
+    let Some(url) = url else { return };
+    if post.thumb.is_none() {
+        post.thumb = text("display_url").map(str::to_string);
+    }
+    let video = url.starts_with("ytdl:") || meta.get("video_url").is_some_and(Value::is_string);
+    if video {
+        post.has_video = true;
+    } else if !post.photos.iter().any(|p| p == url) {
+        post.photos.push(url.to_string());
+    }
+}
+
+/// The posts of `user` in `gallery-dl --dump-json` output, in listing order without repeats.
+pub fn parse_listing(json: &str, user: &str) -> Result<Vec<GalleryPost>, String> {
     if json.trim().is_empty() {
         return Ok(Vec::new());
     }
     let root: Value = serde_json::from_str(json.trim()).map_err(|e| format!("could not read gallery-dl's output: {e}"))?;
     let items = root.as_array().ok_or("gallery-dl's output was not a list")?;
-    let mut tweets: Vec<Tweet> = Vec::new();
+    let mut posts: Vec<GalleryPost> = Vec::new();
+    let mut unsupported: Option<String> = None;
     for item in items {
         let Some(parts) = item.as_array() else { continue };
         let (url, meta) = match parts.first().and_then(Value::as_i64) {
@@ -45,49 +184,23 @@ pub fn parse_listing(json: &str, user: &str) -> Result<Vec<Tweet>, String> {
             _ => continue,
         };
         let Some(meta) = meta else { continue };
-        let author = meta.get("author").and_then(|a| a.get("name")).and_then(Value::as_str);
-        if author.is_some_and(|a| !a.eq_ignore_ascii_case(user)) {
-            continue;
-        }
-        let Some(id) = meta.get("tweet_id").and_then(id_of) else { continue };
-        let idx = match tweets.iter().position(|t| t.id == id) {
-            Some(i) => i,
-            None => {
-                tweets.push(Tweet {
-                    id,
-                    text: meta.get("content").and_then(Value::as_str).unwrap_or("").trim().to_string(),
-                    posted_at: meta.get("date").and_then(Value::as_str).and_then(date_secs),
-                    ..Default::default()
-                });
-                tweets.len() - 1
-            }
-        };
-        let Some(url) = url else { continue };
-        match meta.get("type").and_then(Value::as_str) {
-            Some("photo") if !tweets[idx].photos.iter().any(|p| p == url) => tweets[idx].photos.push(url.to_string()),
-            Some("photo") | None => {}
-            Some(_) => tweets[idx].has_video = true,
+        match meta.get("category").and_then(Value::as_str) {
+            Some("instagram") => add_instagram(&mut posts, user, url, meta),
+            Some("twitter") | None => add_tweet(&mut posts, user, url, meta),
+            Some(other) => unsupported = Some(other.to_string()),
         }
     }
-    Ok(tweets)
+    match unsupported {
+        Some(category) if posts.is_empty() => Err(format!("listing {category} posts with gallery-dl is not supported")),
+        _ => Ok(posts),
+    }
 }
 
 /// The newest `MAX_CANDIDATES` posts, newest first.
-pub fn newest(mut tweets: Vec<Tweet>) -> Vec<Tweet> {
-    tweets.sort_by_key(|t| std::cmp::Reverse(t.id.parse::<u64>().unwrap_or(0)));
-    tweets.truncate(MAX_CANDIDATES);
-    tweets
-}
-
-/// The card title of a photo post: the first line of its text.
-pub fn photo_title(text: &str) -> String {
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
-    if line.is_empty() { "Photo post".to_string() } else { line.to_string() }
-}
-
-/// A small version of a full-size photo link, for the card thumbnail.
-pub fn thumb_url(photo: &str) -> String {
-    photo.replace("name=orig", "name=small")
+pub fn newest(mut posts: Vec<GalleryPost>) -> Vec<GalleryPost> {
+    posts.sort_by_key(|p| std::cmp::Reverse(p.id.parse::<u64>().unwrap_or(0)));
+    posts.truncate(MAX_CANDIDATES);
+    posts
 }
 
 /// The most useful error line of gallery-dl's output, if it printed one.
@@ -110,16 +223,56 @@ mod tests {
       [3, "https://pbs.twimg.com/media/C?format=jpg&name=orig", {"author": {"name": "someoneelse"}, "content": "not mine", "tweet_id": 5, "type": "photo"}]
     ]"#;
 
+    const INSTAGRAM: &str = r#"[
+      [2, {"category": "instagram", "count": 1, "description": "I knowwww", "post_date": "2026-11-25 19:47:22", "post_id": "4038410096173639033", "post_url": "https://www.instagram.com/reel/DgLUJYHx-V5/", "type": "reel", "username": "iceywifey444"}],
+      [3, "ytdl:https://www.instagram.com/reel/DgLUJYHx-V5/1.mp4", {"category": "instagram", "count": 1, "description": "I knowwww", "display_url": "https://cdn.example/reel.jpg", "num": 1, "post_date": "2026-11-25 19:47:22", "post_id": "4038410096173639033", "post_url": "https://www.instagram.com/reel/DgLUJYHx-V5/", "type": "reel", "username": "iceywifey444", "video_url": "https://cdn.example/reel.mp4"}],
+      [2, {"category": "instagram", "count": 4, "description": "Barbie \n\n#fyp", "post_date": "2026-11-22 21:36:10", "post_id": "4036290719198961422", "post_url": "https://www.instagram.com/p/DgDyQYgD18O/", "type": "post", "username": "iceywifey444"}],
+      [3, "https://cdn.example/a.jpg", {"category": "instagram", "count": 4, "description": "Barbie \n\n#fyp", "display_url": "https://cdn.example/a.jpg", "num": 1, "post_date": "2026-11-22 21:36:10", "post_id": "4036290719198961422", "post_url": "https://www.instagram.com/p/DgDyQYgD18O/", "type": "post", "username": "iceywifey444", "video_url": null}],
+      [3, "https://cdn.example/b.jpg", {"category": "instagram", "count": 4, "description": "Barbie \n\n#fyp", "display_url": "https://cdn.example/b.jpg", "num": 2, "post_date": "2026-11-22 21:36:10", "post_id": "4036290719198961422", "post_url": "https://www.instagram.com/p/DgDyQYgD18O/", "type": "post", "username": "iceywifey444", "video_url": null}],
+      [3, "https://cdn.example/c.jpg", {"category": "instagram", "post_id": "9", "post_url": "https://www.instagram.com/p/other/", "username": "someoneelse", "video_url": null}]
+    ]"#;
+
     #[test]
     fn listing_gives_photo_and_video_posts_of_the_user() {
-        let tweets = parse_listing(LISTING, "smeepsx").unwrap();
-        assert_eq!(tweets.len(), 2);
-        let photo = &tweets[0];
+        let posts = parse_listing(LISTING, "smeepsx").unwrap();
+        assert_eq!(posts.len(), 2);
+        let photo = &posts[0];
         assert_eq!((photo.id.as_str(), photo.has_video, photo.posted_at), ("2123869382409388331", false, Some(1795204895)));
         assert_eq!(photo.photos, ["https://pbs.twimg.com/media/A?format=jpg&name=orig", "https://pbs.twimg.com/media/B?format=jpg&name=orig"]);
         assert_eq!(photo.text, "treat me like a princess");
-        let video = &tweets[1];
+        assert_eq!(photo.url, "https://x.com/smeepsx/status/2123869382409388331");
+        let video = &posts[1];
         assert_eq!((video.id.as_str(), video.has_video, video.photos.is_empty()), ("2123684983131045967", true, true));
+    }
+
+    #[test]
+    fn instagram_listing_gives_reels_and_carousels_of_the_user() {
+        let posts = parse_listing(INSTAGRAM, "ICEYWIFEY444").unwrap();
+        assert_eq!(posts.len(), 2);
+        let reel = &posts[0];
+        assert_eq!((reel.id.as_str(), reel.has_video, reel.photos.is_empty()), ("4038410096173639033", true, true));
+        assert_eq!((reel.url.as_str(), reel.posted_at), ("https://www.instagram.com/reel/DgLUJYHx-V5/", Some(1795636042)));
+        assert_eq!((reel.card_title().as_str(), reel.thumb_url().as_deref()), ("I knowwww", Some("https://cdn.example/reel.jpg")));
+        let carousel = &posts[1];
+        assert_eq!((carousel.has_video, carousel.photos.len(), carousel.card_title().as_str()), (false, 2, "Barbie"));
+        assert_eq!(carousel.posted_at, Some(1795383370));
+        assert!(carousel.has_media() && reel.has_media());
+    }
+
+    #[test]
+    fn titles_fall_back_to_the_kind_of_post() {
+        let video = GalleryPost { has_video: true, ..Default::default() };
+        assert_eq!(video.card_title(), "Video post");
+        assert_eq!(GalleryPost::default().card_title(), "Photo post");
+        assert!(!GalleryPost::default().has_media());
+        let photo = GalleryPost { photos: vec!["https://pbs.twimg.com/media/A?format=jpg&name=orig".into()], ..Default::default() };
+        assert_eq!(photo.thumb_url().as_deref(), Some("https://pbs.twimg.com/media/A?format=jpg&name=small"));
+    }
+
+    #[test]
+    fn unknown_sites_are_reported_not_guessed() {
+        let json = r#"[[2, {"category": "pixiv", "id": 1}]]"#;
+        assert_eq!(parse_listing(json, "a"), Err("listing pixiv posts with gallery-dl is not supported".to_string()));
     }
 
     #[test]
@@ -132,16 +285,23 @@ mod tests {
 
     #[test]
     fn newest_sorts_by_id_and_caps() {
-        let tweets: Vec<Tweet> = (1..=12).map(|n| Tweet { id: n.to_string(), ..Default::default() }).collect();
-        let top = newest(tweets);
+        let posts: Vec<GalleryPost> = (1..=12).map(|n| GalleryPost { id: n.to_string(), ..Default::default() }).collect();
+        let top = newest(posts);
         assert_eq!((top.len(), top[0].id.as_str(), top[9].id.as_str()), (MAX_CANDIDATES, "12", "3"));
     }
 
     #[test]
-    fn photo_titles_and_thumbnails() {
-        assert_eq!(photo_title("  hi\nthere "), "hi");
-        assert_eq!(photo_title(""), "Photo post");
-        assert_eq!(thumb_url("https://pbs.twimg.com/media/A?format=jpg&name=orig"), "https://pbs.twimg.com/media/A?format=jpg&name=small");
+    fn sources_and_list_urls_follow_the_site() {
+        assert_eq!(source_of("https://x.com/Ash"), Some(Source::Twitter("Ash".into())));
+        assert_eq!(source_of("https://www.instagram.com/ash.b_1/"), Some(Source::Instagram("ash.b_1".into())));
+        assert_eq!(source_of("https://www.instagram.com/ash/posts/"), Some(Source::Instagram("ash".into())));
+        assert_eq!(source_of("https://www.instagram.com/reel/abc/"), None);
+        assert_eq!(source_of("https://www.instagram.com/ash/reels/"), None);
+        assert_eq!(source_of("https://www.tiktok.com/@ash"), None);
+        assert_eq!(list_url("https://x.com/a/"), "https://x.com/a/tweets");
+        assert_eq!(list_url("https://www.instagram.com/a"), "https://www.instagram.com/a/posts/");
+        assert_eq!(list_url("https://www.instagram.com/a/posts"), "https://www.instagram.com/a/posts/");
+        assert_eq!(list_url("https://example.com/a/"), "https://example.com/a/");
     }
 
     #[test]

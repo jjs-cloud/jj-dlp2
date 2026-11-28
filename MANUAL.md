@@ -104,7 +104,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Open m3u8 instead of site - Plays a post that is not downloaded from its stream link, instead of opening its page, per site (see [Open m3u8 instead of site](#open-m3u8-instead-of-site))
 - Notifications - Desktop and ntfy notifications about new posts, set per site on the Notifications page (see [Posts](#posts))
 - Auto-download limits - Skips an automatic download that is larger than a set size or takes longer than a set time, per site (see [Auto-download limits](#auto-download-limits))
-- Twitter/X Helper - Finds the newest posts of an X account with the basic HTML scraper or with gallery-dl, chosen per site with a dropdown, and downloads the pictures of photo posts with gallery-dl (see [Twitter/X helper](#twitterx-helper))
+- Post lister - Finds the newest posts of an account with yt-dlp, the basic HTML scraper (X only) or gallery-dl, chosen per site with a dropdown, and can let gallery-dl download the posts too, which is how the Instagram template works (see [Post lister](#post-lister))
 - TikTok Photos scraper - Saves the pictures of a TikTok photo post, with one card for each picture, turned on per site with a switch (see [TikTok photos scraper](#tiktok-photos-scraper))
 
 ### Interface
@@ -159,7 +159,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - ffprobe - Comes with ffmpeg, and is used to read the resolution and frame rate of a recording (see [Resolution](#resolution))
     - If ffprobe is not on your `PATH`, no resolution is shown and a message is written to the Log tab
     - Upgrade quality needs ffprobe to read the recording (see [Upgrade quality](#upgrade-quality))
-- gallery-dl - Needed for the **gallery-dl** Twitter/X helper. A copy is bundled for Windows and Linux (see [gallery-dl path](#gallery-dl-path))
+- gallery-dl - Needed for the **gallery-dl** post lister and for downloading with gallery-dl (X and Instagram). A copy is bundled for Windows and Linux (see [gallery-dl path](#gallery-dl-path))
 - [firefox](https://www.firefox.com/) - Firefox is needed so yt-dlp and gallery-dl can use your cookie for each site
     - Open Firefox at least once so it creates its profile, and log in to each site if you want it's cookies
 
@@ -1056,7 +1056,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - `No accounts yet. Pick a site and add a username below.` is shown when there is no account
     - Post card - The thumbnail, the state of the post, and buttons
         - Thumbnail - A preview of the post. Clicking it does the same as **Open**, except while the post is `Downloading…`, when clicking it does nothing. `No preview` is shown when no preview could be made. The state of the post is shown in the top left corner, and the length of the video in the bottom right corner
-            - A picture icon is shown in the bottom left corner of the card of a photo, and no length is shown (see [TikTok photos scraper](#tiktok-photos-scraper))
+            - A picture icon is shown in the bottom left corner of the card of a photo, and no length is shown. A video file from a post that has several files gets no icon (see [TikTok photos scraper](#tiktok-photos-scraper))
         - Under the thumbnail - The account and how long ago the post was made, then the caption. `(no caption)` is shown when the post has none
             - When a site's list of posts does not include the time a post was made or the length of its video, the time the post was found is used and no length is shown, until the post has been downloaded. Then the real time and length are shown
         - Viewed posts, and posts that were opened and are waiting to be marked viewed, are shown dimmed
@@ -1087,7 +1087,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Each site is checked on its own interval, independently of the other sites, so a check that takes a long time on one site does not delay the others. **Check all now** checks every site right away
         - The interval is counted from when the site's check has finished
         - A site's accounts are checked one after another, with one yt-dlp command for each account
-- Twitter/X Helper - For a site whose **Twitter/X Helper** is not **None**, an X account's posts are found by the helper instead of by the checker command (see [Twitter/X helper](#twitterx-helper))
+- Post lister - For a site whose **Post lister** is not **yt-dlp**, an account's posts are found by the lister instead of by the checker command, and with **Download posts with gallery-dl** on they are also downloaded by gallery-dl instead of yt-dlp (see [Post lister](#post-lister))
 - TikTok Photos scraper - For a site with the **Use TikTok Photos scraper** switch turned on, a TikTok post that is a photo post is downloaded from its page instead of by yt-dlp (see [TikTok photos scraper](#tiktok-photos-scraper))
 - Downloads - Posts are downloaded in the background, a couple at a time, while **Download new posts automatically** is on for the site
     - A download that fails is shown as `Failed`, and is tried again automatically after later checks, until it has failed a few times. **Retry** tries again at once and starts the count over
@@ -1123,7 +1123,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - A template for a site's recorded streams (VODs) is offered with the others. It fills in a profile URL template that points to the account's recorded streams, and uses their stream link instead of the post's page (see [Open m3u8 instead of site](#open-m3u8-instead-of-site))
 																																											  
         - A template for a site that needs your login adds `--cookies-from-browser firefox` to its **Checker arguments** and **Downloader arguments**, so Firefox must have a profile (see [Requirements](#requirements))
-        - The **Twitter/X** template uses the **gallery-dl** helper, checks every 900 seconds, and has `--cookies-from-browser firefox` in its checker and downloader arguments (see [Twitter/X helper](#twitterx-helper))
+        - The **Twitter/X** template uses the **gallery-dl** post lister, checks every 900 seconds, and has `--cookies-from-browser firefox` in its checker and downloader arguments (see [Post lister](#post-lister))
+        - The **Instagram** template, shown below **Twitter/X**, uses the profile URL template `https://www.instagram.com/{username}/`, checks every 900 seconds, and uses gallery-dl both to list and to download posts, with `--cookies-from-browser firefox` in its arguments (see [Post lister](#post-lister))
         - The **Youtube Videos** template, shown below **Youtube Shorts**, uses the profile URL template `https://www.youtube.com/@{username}`, checks only the newest post (`--playlist-end 1`), and starts with a size limit of 1000 MB and a time limit of 120 seconds for auto-downloads
         - A template does not need to be chosen before accounts can be added. Its site is created when the first account is added to it from the Posts tab, in the same way as on the **Livestreams** page (see [Posts](#posts))
         - Posts settings are no longer shown in a General section. Every one of them is set per site
@@ -1134,10 +1135,13 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Profile URL template - The profile address for the site, with `{username}` where the account's name goes. Required, and it has no hint text. The field has a red border while it is blank, and Save changes and Add site are unavailable until it has a value
         - Download folder (blank = global/posts) - Where the site's posts are saved. **Browse** chooses a folder and **Open** opens it
         - Delete files of unstarred posts after (days, blank = never) - Turns on [Auto-delete](#auto-delete). Save changes is unavailable until it is blank or a whole number of at least 1
-        - Twitter/X Helper: - A dropdown with **None**, **Basic HTML scraper** and **gallery-dl**. It chooses what finds the posts of X accounts on the site, and the default is **None**, which uses the checker command like any other site (see [Twitter/X helper](#twitterx-helper))
-        - Path to gallery-dl executable - The full path to gallery-dl. Shown to the right of **Twitter/X Helper:** only while **gallery-dl** is chosen. Leave blank to use the fallback shown as hint text (see [gallery-dl path](#gallery-dl-path))
-        - gallery-dl arguments - The gallery-dl arguments or options to pass when listing an account. Shown only while **gallery-dl** is chosen. Leave blank to use the fallback shown as hint text. `{url}` is replaced by the account's profile URL followed by `/tweets`
-        - Download X photos - Saves the pictures of X photo posts, with one card for each picture. Shown only while **gallery-dl** is chosen, at the top of the switches. It is on by default (see [Twitter/X helper](#twitterx-helper))
+        - Post lister: - A dropdown with **yt-dlp**, **Basic HTML scraper (X only)** and **gallery-dl**. It chooses what finds the posts of the site's accounts, and the default is **yt-dlp**, which uses the checker command (see [Post lister](#post-lister))
+        - Path to gallery-dl executable - The full path to gallery-dl. Shown to the right of **Post lister:**, and greyed out unless **gallery-dl** is chosen. Leave blank to use the fallback shown as hint text (see [gallery-dl path](#gallery-dl-path))
+        - gallery-dl listing arguments - The gallery-dl arguments or options to pass when listing an account. Greyed out unless **gallery-dl** is chosen. Leave blank to use the fallback shown as hint text. `{url}` is replaced by the account's posts address: the profile URL followed by `/tweets` for X, or by `/posts/` for Instagram. The field has a red border, and Save changes is unavailable, while it has text without `{url}`
+        - gallery-dl download arguments - The gallery-dl arguments or options to pass when downloading a post. Greyed out unless **gallery-dl** is chosen and **Download posts with gallery-dl** is on. Leave blank to use the fallback shown as hint text. `{url}` is replaced by the post's URL. The field has a red border, and Save changes is unavailable, while it has text without `{url}` (see [Post lister](#post-lister))
+        - Download posts with gallery-dl - Lets gallery-dl download the site's posts instead of yt-dlp, with one card for each file of a post. Greyed out and shown off unless **gallery-dl** is chosen, at the top of the switches. It is off by default, and the Instagram template has it on (see [Post lister](#post-lister))
+        - Download photos directly - Saves the pictures of photo posts found by gallery-dl straight from their links, with one card for each picture. Greyed out unless **gallery-dl** is chosen and **Download posts with gallery-dl** is off, below that switch. It is on by default (see [Post lister](#post-lister))
+        - While **Download posts with gallery-dl** is on, **Path to yt-dlp executable**, **Checker arguments** and **Downloader arguments** are greyed out, because yt-dlp is not used. **Path to yt-dlp executable** stays available while **Open m3u8 instead of site** is on
         - Notifications - The notification settings of the site are not on the card. They are set on the **Posts** sub-page of the Notifications page (see [Settings tab](#settings-tab))
 																																												  
 																																											
@@ -1155,11 +1159,13 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - m3u8 arguments - The yt-dlp arguments or options to pass when getting the stream link of a post. Leave blank to use the fallback shown as hint text. `{url}` is replaced by the post's URL, and the first line that is printed as a web address is used as the stream link
         - Player for m3u8 - The program that plays the stream link, as a full path or a name on your `PATH`. Leave blank to open the link with your system's default app
         - Checker arguments - The yt-dlp arguments or options to pass when checking an account for new posts. Leave blank to use the fallback shown as hint text
-            - With a Twitter/X Helper chosen, the arguments are used on the address of each X post that the helper finds (see [Twitter/X helper](#twitterx-helper))
+            - With the **gallery-dl** post lister on an X site, the arguments are used on the address of each X post with a video that gallery-dl finds (see [Post lister](#post-lister))
+            - Greyed out while **Download posts with gallery-dl** is on
         - Downloader arguments - The yt-dlp arguments or options to pass when downloading a post. Leave blank to use the fallback shown as hint text
             - jj-dlp adds its own `--print-to-file` options to the end of the command, so it can find the file that was saved and read the time and length of the post (see [Posts](#posts))
             - A TikTok photo post is not downloaded with these arguments while the **Use TikTok Photos scraper** switch is on (see [TikTok photos scraper](#tiktok-photos-scraper))
             - For an automatic download that has a size limit, jj-dlp also adds a `--max-filesize` option
+            - Greyed out while **Download posts with gallery-dl** is on
         - The **SITE** heading is no longer shown, and the explanation lines on the page are gone
     - Buttons - Shown at the bottom of each card, in the same way as on the **Livestreams** page
         - Save changes button - Saves your edits. Unavailable while there are no edits, or while the site name or profile URL template is blank or any field is invalid
@@ -1199,38 +1205,51 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - **Save** downloads it, without the limits
 - Log tab - One message is written for each post that is skipped, with the reason (see [Log tab](#log-tab))
 
-### Twitter/X helper
+### Post lister
 
-- Twitter/X Helper - Chooses what finds the newest posts of an X account, per site, with the **Twitter/X Helper:** dropdown on the site's card (see [Posts site settings](#posts-site-settings))
-    - **None** - The site's **Checker arguments** list the profile with yt-dlp, like any other site. This is the default
-    - **Basic HTML scraper** - Reads the profile page as a visitor who is not logged in sees it, using the user agent from the site's arguments when one is set
-    - **gallery-dl** - Runs gallery-dl on the profile with your Firefox cookies, so it can see accounts and posts that need a login
-    - jj-dlp never switches from one helper to another by itself, so a gallery-dl problem is shown as an account error and the basic scraper is not tried
-    - The Twitter/X template uses **gallery-dl**. A Twitter/X site that existed before this setting was added is switched to **gallery-dl** once, and its **Check every** is set to 900 seconds. Its checker and downloader arguments are also set back to the template's values once (see [Settings resets](#settings-resets))
+- Post lister - Chooses what finds the newest posts of an account, per site, with the **Post lister:** dropdown on the site's card (see [Posts site settings](#posts-site-settings))
+    - **yt-dlp** - The site's **Checker arguments** list the profile with yt-dlp, like any other site. This is the default
+    - **Basic HTML scraper (X only)** - Reads an X profile page as a visitor who is not logged in sees it, using the user agent from the site's arguments when one is set. An account that is not an X profile is checked with yt-dlp
+    - **gallery-dl** - Runs gallery-dl on the profile with your Firefox cookies, so it can see accounts and posts that need a login. It works for X and Instagram profiles. An account on another site shows an account error
+    - jj-dlp never switches from one lister to another by itself, so a gallery-dl problem is shown as an account error and the basic scraper is not tried
+    - The Twitter/X and Instagram templates use **gallery-dl**. A Twitter/X site that existed before this setting was added is switched to **gallery-dl** once, and its **Check every** is set to 900 seconds. Its checker and downloader arguments, and its gallery-dl listing arguments, are also set back to the template's values once (see [Settings resets](#settings-resets))
+    - The dropdown used to be called **Twitter/X Helper**, and **Download photos directly** used to be called **Download X photos**. Their saved values are read from older settings files and saved again under the new names `post_lister` and `gallery_dl_photos`
 - Finding posts - The newest posts are looked at, newest first, and only the posts of the account are kept
     - Posts of other accounts, such as reposts, are left out
-    - With **Basic HTML scraper**, the posts are the ones linked on the profile page. A pinned post is looked at like any other post, so an older pinned post can be found on the first check
-    - With **gallery-dl**, the posts are the first files of the profile's media, which are listed with `--range 1-5` in the default arguments, so about the newest five files are looked at. A post that is only text is never listed
+    - With **Basic HTML scraper (X only)**, the posts are the ones linked on the profile page. A pinned post is looked at like any other post, so an older pinned post can be found on the first check
+    - With **gallery-dl**, the default arguments list the newest five posts with `--post-range 1-5`, which counts posts and not files, so a post with several pictures is always listed in full. A pinned post is placed by its age like any other post. A post with no picture or video, such as an X post that is only text, is never added
     - A post that is not known yet is checked once, and a post that was skipped is not checked again until jj-dlp restarts
-- Videos - Each post with a video that is not known yet is checked with yt-dlp, using the site's **Checker arguments** on the post's own address
-    - A post that has a video is added to the list. A post that only has pictures is skipped, unless the **gallery-dl** helper is on and **Download X photos** is on
+- Videos - On an X site where yt-dlp downloads, each post with a video that is not known yet is checked with yt-dlp, using the site's **Checker arguments** on the post's own address
+    - A post that has a video is added to the list. A post that only has pictures is skipped, unless the **gallery-dl** lister is on and **Download photos directly** is on
     - A post that fails for another reason, such as a network problem, is checked again at the next check
     - A post with more than one video is one post, and uses the first video
     - The post's page is the post's link
-- Photos - With **gallery-dl** and **Download X photos** on, a post that has pictures is added to the list from gallery-dl's listing, without a yt-dlp check
+    - On other sites where yt-dlp downloads, such as Instagram with **Download posts with gallery-dl** off, a post with a video is added from gallery-dl's listing without a yt-dlp check, and yt-dlp downloads it from the post's page
+- Photos - With **gallery-dl** and **Download photos directly** on, a post that has only pictures is added to the list from gallery-dl's listing, without a yt-dlp check
     - The caption is the post's text, or `Photo post` when it has none, and the time is the time of the post
-    - The thumbnail is a small version of the first picture, and the links to the full-size pictures are kept with the post, so downloading it does not run gallery-dl again
+    - The thumbnail is a small version of the first picture, and the links to the pictures are kept with the post, so downloading it does not run gallery-dl again
     - Cards, files, limits and failures work as for TikTok photo posts, and the pictures are named `account_date_postid_N.ext` (see [TikTok photos scraper](#tiktok-photos-scraper))
-    - Needs no login to download. The pictures are loaded from X's image servers as a visitor sees them
+    - X pictures need no login to download. Instagram's picture links stop working after a while, so a photo post that is downloaded long after it was found can fail. Use **Download posts with gallery-dl** for Instagram
     - A photo post that was skipped before the switch was turned on is looked at again after jj-dlp restarts
-- gallery-dl run - One gallery-dl command is run for each account at each check, using **gallery-dl arguments**, and it is given the profile address followed by `/tweets`
-    - The default arguments are `--cookies-from-browser firefox -j --range 1-5 {url}`, and `{url}` is the profile address with `/tweets` added, so the command lists the account's own posts. jj-dlp reads the JSON that `-j` prints, so keep `-j` in the arguments
-    - The command is stopped after 180 seconds. A rate limit from X can make gallery-dl wait, so it can run into that limit
+- Download posts with gallery-dl - With the **gallery-dl** lister and **Download posts with gallery-dl** on, gallery-dl downloads the posts instead of yt-dlp or the direct picture downloads
+    - Every post that has a picture or a video is added to the list from gallery-dl's listing, without a yt-dlp check. The caption is the first line of the post's text, or `Video post` or `Photo post` when it has none
+    - A download runs gallery-dl on the post's page with the **gallery-dl download arguments**. jj-dlp adds `-D` with the download folder and `-f` so the files are named `account_date_postid_N.ext`, and for an automatic download that has a size limit it adds `--filesize-max`
+    - A post with one video is one card with that video. Any other post, such as a post with several pictures, is one card for each file, numbered like `(2/4)` in the caption, in the same way as TikTok photo posts. In a post with both pictures and videos, each file is its own card, and a card with a video has no picture icon (see [TikTok photos scraper](#tiktok-photos-scraper))
+    - The thumbnail comes from the listing when it has one, and otherwise from a frame of the video, which needs ffmpeg. The length of a video is not shown
+    - A download that is stopped by the time limit, or that has a file larger than the size limit, is skipped in the same way as other automatic downloads (see [Auto-download limits](#auto-download-limits)). Other failures show the last `[error]` line of gallery-dl's output, and the files already saved for that post are removed so that a retry starts again
+    - yt-dlp is not used, so **Path to yt-dlp executable**, **Checker arguments** and **Downloader arguments** are greyed out
+    - gallery-dl can fetch an Instagram video through the yt-dlp built into the official gallery-dl program, and not through jj-dlp's yt-dlp. If that fails, gallery-dl falls back to a plain video file
+    - The stdout and stderr logs of the site's downloader also hold gallery-dl's output (see [Posts](#posts))
+- gallery-dl run - One gallery-dl command is run for each account at each check, using **gallery-dl listing arguments**, and it is given the account's posts address
+    - The posts address is the profile address followed by `/tweets` for X, or by `/posts/` for Instagram, which also lists reels, so the command lists the account's own posts
+    - The default arguments are `--cookies-from-browser firefox --dump-json --post-range 1-5 {url}`. jj-dlp reads the JSON that `--dump-json` prints, so keep `--dump-json` (or `-j`) in the arguments
+    - The command is stopped after 180 seconds. A rate limit can make gallery-dl wait, so it can run into that limit
     - The stdout and stderr logs of the account's checker also hold gallery-dl's output (see [Posts](#posts))
 - Problems - Shown as an account error, in the same way as other check problems (see [Posts](#posts))
-    - The profile page cannot be loaded (**Basic HTML scraper**)
+    - The profile page cannot be loaded (**Basic HTML scraper (X only)**)
     - gallery-dl cannot be started, takes too long, or prints an error such as a missing login. The last `[error]` line of its output is shown
-    - No posts are found, which can mean the account is private, has no pictures or videos, or Firefox is not logged in to X
+    - The account is not an X or Instagram profile, which gallery-dl listing does not support
+    - No posts are found, which can mean the account is private, has no pictures or videos, or Firefox is not logged in to the site
     - Every post that was checked failed for a reason other than having no video
     - The Log tab gets one message when a problem appears or changes (see [Log tab](#log-tab))
 
@@ -1811,7 +1830,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - How a setting is reset
     - A field that can be left blank is set back to blank, so it uses the default again (see [Site defaults](#site-defaults)). Any other setting is set back to its default value
     - Checker arguments, recorder arguments, URL template and site color are set to the settings of the site template the site was made from (see [Settings tab](#settings-tab) and the Built-in sites item below). A site that is not a built-in site is left as it is
-    - For a Posts site, the checker arguments, download arguments, URL template, **Twitter/X Helper**, **Use TikTok Photos scraper**, automatic download, size and time limits, backfill, **Open m3u8 instead of site** and automatic delete settings are set to the settings of the site template the Posts site was made from (see [Posts site settings](#posts-site-settings) and the Built-in sites item below). A Posts site that is not a built-in site is left as it is. **Check every** is set to the template's value for a built-in site, and to the default for any other site. Every other Posts site field is set back to its default
+    - For a Posts site, the checker arguments, download arguments, gallery-dl listing arguments, URL template, **Post lister**, **Use TikTok Photos scraper**, automatic download, size and time limits, backfill, **Open m3u8 instead of site** and automatic delete settings are set to the settings of the site template the Posts site was made from (see [Posts site settings](#posts-site-settings) and the Built-in sites item below). A Posts site that is not a built-in site is left as it is. **Check every** is set to the template's value for a built-in site, and to the default for any other site. Every other Posts site field is set back to its default
     - A reset either replaces whatever value is saved, or only replaces a value that is still the specific old value the release names. In the second case, a value you changed to something else is left alone
     - A setting that already has the value it would be reset to is not changed
 - Log tab - One message is written for each setting that was changed, right after the `--- session started (vX) ---` message (see [Log tab](#log-tab))

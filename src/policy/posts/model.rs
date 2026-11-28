@@ -22,8 +22,10 @@ pub const MIN_INTERVAL_SECS: u64 = 15;
 pub const DEFAULT_CHECKER_ARGS: &str = "--no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 5 {url}";
 /// Download arguments used when a site's own are blank; `{url}` is the post URL and `{dir}` the download folder.
 pub const DEFAULT_DOWNLOAD_ARGS: &str = r#"--no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
-/// gallery-dl arguments used when a site's own are blank; `{url}` is the profile URL with `/tweets` added.
-pub const DEFAULT_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox -j --range 1-5 {url}";
+/// gallery-dl listing arguments used when a site's own are blank; `{url}` is the profile's posts URL.
+pub const DEFAULT_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --dump-json --post-range 1-5 {url}";
+/// gallery-dl download arguments used when a site's own are blank; `{url}` is the post URL.
+pub const DEFAULT_GALLERY_DL_DOWNLOAD_ARGS: &str = "--cookies-from-browser firefox {url}";
 /// gallery-dl path used when a site's own is blank: the bundled binary on Windows/Linux, else PATH.
 pub const DEFAULT_GALLERY_DL_EXE: &str = if cfg!(windows) {
     r"bin\gallery-dl\windows\gallery-dl.exe"
@@ -45,6 +47,8 @@ const TWITTER_X_INTERVAL_SECS: u64 = 900;
 const TWITTER_X_CHECKER_ARGS: &str = "--cookies-from-browser firefox --no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 5 {url}";
 const TWITTER_X_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(display_id)s.%(ext)s" {url}"#;
 const TWITTER_X_URL_TEMPLATE: &str = "https://x.com/{username}";
+const INSTAGRAM_INTERVAL_SECS: u64 = 900;
+const INSTAGRAM_URL_TEMPLATE: &str = "https://www.instagram.com/{username}/";
 const TIKTOK_URL_TEMPLATE: &str = "https://www.tiktok.com/@{username}";
 const TIKTOK_CHECKER_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0" --flat-playlist --dump-json --playlist-end 5 {url}"#;
 const TIKTOK_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0" --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s_%(resolution)s.%(ext)s" {url}"#;
@@ -53,29 +57,29 @@ pub const MAX_ATTEMPTS: u8 = 3;
 
 pub type SiteId = u64;
 
-/// What lists the posts of an X/Twitter profile.
+/// What lists the posts of a profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub enum XHelper {
+pub enum PostLister {
     /// The checker command lists the profile like any other site.
     #[default]
     Off,
-    /// The logged-out profile page is read directly.
+    /// The logged-out X/Twitter profile page is read directly.
     BasicHtml,
     /// gallery-dl lists the profile with the browser's cookies.
     GalleryDl,
 }
 
-impl XHelper {
+impl PostLister {
     /// Every choice, in dropdown order.
-    pub const ALL: [XHelper; 3] = [XHelper::Off, XHelper::BasicHtml, XHelper::GalleryDl];
+    pub const ALL: [PostLister; 3] = [PostLister::Off, PostLister::BasicHtml, PostLister::GalleryDl];
 }
 
-impl fmt::Display for XHelper {
+impl fmt::Display for PostLister {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            XHelper::Off => "None",
-            XHelper::BasicHtml => "Basic HTML scraper",
-            XHelper::GalleryDl => "gallery-dl",
+            PostLister::Off => "yt-dlp",
+            PostLister::BasicHtml => "Basic HTML scraper (X only)",
+            PostLister::GalleryDl => "gallery-dl",
         })
     }
 }
@@ -88,12 +92,13 @@ pub enum Preset {
     YoutubeVideos,
     TwitchVods,
     TwitterX,
+    Instagram,
     Blank,
 }
 
 impl Preset {
     /// Every named preset, in dropdown order.
-    pub const NAMED: [Preset; 5] = [Preset::Tiktok, Preset::YoutubeShorts, Preset::YoutubeVideos, Preset::TwitchVods, Preset::TwitterX];
+    pub const NAMED: [Preset; 6] = [Preset::Tiktok, Preset::YoutubeShorts, Preset::YoutubeVideos, Preset::TwitchVods, Preset::TwitterX, Preset::Instagram];
 
     /// The button label, which is also the site name.
     pub fn label(self) -> &'static str {
@@ -103,6 +108,7 @@ impl Preset {
             Preset::YoutubeVideos => "Youtube Videos",
             Preset::TwitchVods => "Twitch Vods",
             Preset::TwitterX => "Twitter/X",
+            Preset::Instagram => "Instagram",
             Preset::Blank => "New Site",
         }
     }
@@ -120,6 +126,7 @@ impl Preset {
             Preset::YoutubeVideos => Some(SiteKey::YoutubeVideos),
             Preset::TwitchVods => Some(SiteKey::TwitchVods),
             Preset::TwitterX => Some(SiteKey::TwitterX),
+            Preset::Instagram => Some(SiteKey::Instagram),
             Preset::Blank => None,
         }
     }
@@ -198,14 +205,20 @@ pub struct PostSite {
     pub interval_secs: Option<u64>,
     /// Blank uses `DEFAULT_CHECKER_ARGS`.
     pub checker_args: String,
-    /// What lists X/Twitter profiles instead of the checker command.
-    pub x_helper: XHelper,
-    /// Saves the images of X photo posts listed by gallery-dl, one post per image.
-    pub use_x_photos: bool,
+    /// What lists the profiles instead of the checker command.
+    #[serde(alias = "x_helper")]
+    pub post_lister: PostLister,
+    /// Saves the images of photo posts listed by gallery-dl directly, one post per image, when yt-dlp downloads.
+    #[serde(alias = "use_x_photos")]
+    pub gallery_dl_photos: bool,
     /// Blank uses `DEFAULT_GALLERY_DL_EXE`.
     pub gallery_dl_path: String,
     /// Blank uses `DEFAULT_GALLERY_DL_ARGS`.
     pub gallery_dl_args: String,
+    /// Downloads posts with gallery-dl instead of yt-dlp or direct image downloads.
+    pub gallery_dl_download: bool,
+    /// Blank uses `DEFAULT_GALLERY_DL_DOWNLOAD_ARGS`.
+    pub gallery_dl_download_args: String,
     /// Saves the images of TikTok photo posts from the post page, one post per image.
     pub use_tiktok_photos: bool,
     /// Blank uses `DEFAULT_DOWNLOAD_ARGS`.
@@ -252,10 +265,12 @@ impl Default for PostSite {
             exe_path: String::new(),
             interval_secs: None,
             checker_args: String::new(),
-            x_helper: XHelper::Off,
-            use_x_photos: true,
+            post_lister: PostLister::Off,
+            gallery_dl_photos: true,
             gallery_dl_path: String::new(),
             gallery_dl_args: String::new(),
+            gallery_dl_download: false,
+            gallery_dl_download_args: String::new(),
             use_tiktok_photos: false,
             download_args: String::new(),
             url_template: String::new(),
@@ -329,7 +344,18 @@ impl PostSite {
                 checker_args: TWITTER_X_CHECKER_ARGS.into(),
                 download_args: TWITTER_X_DOWNLOAD_ARGS.into(),
                 url_template: TWITTER_X_URL_TEMPLATE.into(),
-                x_helper: XHelper::GalleryDl,
+                post_lister: PostLister::GalleryDl,
+                gallery_dl_args: DEFAULT_GALLERY_DL_ARGS.into(),
+                ..Default::default()
+            },
+            Preset::Instagram => PostSite {
+                name: Preset::Instagram.label().into(),
+                interval_secs: Some(INSTAGRAM_INTERVAL_SECS),
+                url_template: INSTAGRAM_URL_TEMPLATE.into(),
+                post_lister: PostLister::GalleryDl,
+                gallery_dl_args: DEFAULT_GALLERY_DL_ARGS.into(),
+                gallery_dl_download: true,
+                gallery_dl_download_args: DEFAULT_GALLERY_DL_DOWNLOAD_ARGS.into(),
                 ..Default::default()
             },
             Preset::Blank => PostSite::default(),
@@ -365,6 +391,16 @@ impl PostSite {
     pub fn gallery_dl_args_or_default(&self) -> &str {
         let t = self.gallery_dl_args.trim();
         if t.is_empty() { DEFAULT_GALLERY_DL_ARGS } else { t }
+    }
+
+    pub fn gallery_dl_download_or_default(&self) -> &str {
+        let t = self.gallery_dl_download_args.trim();
+        if t.is_empty() { DEFAULT_GALLERY_DL_DOWNLOAD_ARGS } else { t }
+    }
+
+    /// True when gallery-dl lists the profiles and also downloads the posts.
+    pub fn gallery_dl_downloads(&self) -> bool {
+        self.post_lister == PostLister::GalleryDl && self.gallery_dl_download
     }
 
     pub fn m3u8_or_default(&self) -> &str {
@@ -418,7 +454,7 @@ impl PostSite {
             let path = input.split(['?', '#']).next().unwrap_or(input).trim_end_matches('/');
             let mut segs = path.rsplit('/');
             let mut last = segs.next().unwrap_or("");
-            if last.eq_ignore_ascii_case("videos") {
+            if last.eq_ignore_ascii_case("videos") || last.eq_ignore_ascii_case("posts") {
                 last = segs.next().filter(|p| !p.is_empty() && !p.contains(['.', ':'])).unwrap_or(last);
             }
             (last.trim_start_matches('@').to_string(), input.to_string())
@@ -521,7 +557,7 @@ pub struct Post {
     pub starred: bool,
     /// True for one photo of a photo post; its file is an image.
     pub photo: bool,
-    /// Full-size image links of an X photo post, saved when it is listed; empty for other posts.
+    /// Image links of a photo post listed by gallery-dl, saved when it is listed; empty for other posts.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub image_urls: Vec<String>,
 }
@@ -570,7 +606,7 @@ pub struct Entry {
     pub thumb_url: Option<String>,
     pub posted_at: Option<u64>,
     pub duration: Option<u64>,
-    /// Full-size image links of an X photo post; empty for other posts.
+    /// Image links of a photo post listed by gallery-dl; empty for other posts.
     pub image_urls: Vec<String>,
 }
 
@@ -641,11 +677,19 @@ pub fn checker_cmd(site: &PostSite, url: &str) -> Vec<String> {
     expand(site.checker_or_default(), url, "")
 }
 
-/// gallery-dl arguments that list the tweets of a profile URL.
+/// gallery-dl arguments that list the posts of a profile URL.
 pub fn gallery_cmd(site: &PostSite, url: &str) -> Vec<String> {
-    let base = url.trim().trim_end_matches('/');
-    let tweets = if base.ends_with("/tweets") { base.to_string() } else { format!("{base}/tweets") };
-    expand(site.gallery_dl_args_or_default(), &tweets, "")
+    expand(site.gallery_dl_args_or_default(), &super::gallerydl::list_url(url), "")
+}
+
+/// gallery-dl arguments that download one post into `dir` as `{stem}_N.ext`, capped at `max_mb`.
+pub fn gallery_download_cmd(site: &PostSite, url: &str, dir: &str, stem: &str, max_mb: Option<u64>) -> Vec<String> {
+    let mut args = expand(site.gallery_dl_download_or_default(), url, dir);
+    args.extend(["-D".to_string(), dir.to_string(), "-f".to_string(), format!("{stem}_{{num}}.{{extension}}")]);
+    if let Some(mb) = max_mb {
+        args.extend(["--filesize-max".to_string(), format!("{mb}M")]);
+    }
+    args
 }
 
 /// The `--user-agent` value in the site's checker arguments, if it has one.
@@ -805,7 +849,7 @@ mod tests {
     #[test]
     fn named_presets_are_every_preset_but_blank() {
         let names: Vec<&str> = Preset::NAMED.into_iter().map(Preset::label).collect();
-        assert_eq!(names, ["TikTok", "Youtube Shorts", "Youtube Videos", "Twitch Vods", "Twitter/X"]);
+        assert_eq!(names, ["TikTok", "Youtube Shorts", "Youtube Videos", "Twitch Vods", "Twitter/X", "Instagram"]);
         assert!(!Preset::NAMED.contains(&Preset::Blank));
     }
 
@@ -852,18 +896,19 @@ mod tests {
     #[test]
     fn twitter_x_preset_uses_gallery_dl_and_checks_every_900_seconds() {
         let site = PostSite::from_preset(Preset::TwitterX);
-        assert_eq!(site.x_helper, XHelper::GalleryDl);
-        assert!(site.use_x_photos);
+        assert_eq!(site.post_lister, PostLister::GalleryDl);
+        assert!(site.gallery_dl_photos && !site.gallery_dl_download);
         assert_eq!(site.interval_or_default(), 900);
+        assert_eq!(site.gallery_dl_args, DEFAULT_GALLERY_DL_ARGS);
         assert!(site.checker_args.contains("--cookies-from-browser firefox"));
         assert!(site.download_args.contains("--cookies-from-browser firefox"));
-        assert_eq!(PostSite::default().x_helper, XHelper::Off);
+        assert_eq!(PostSite::default().post_lister, PostLister::Off);
     }
 
     #[test]
-    fn x_helper_choices_are_labelled() {
-        let labels: Vec<String> = XHelper::ALL.iter().map(XHelper::to_string).collect();
-        assert_eq!(labels, ["None", "Basic HTML scraper", "gallery-dl"]);
+    fn post_lister_choices_are_labelled() {
+        let labels: Vec<String> = PostLister::ALL.iter().map(PostLister::to_string).collect();
+        assert_eq!(labels, ["yt-dlp", "Basic HTML scraper (X only)", "gallery-dl"]);
     }
 
     #[test]
@@ -874,20 +919,52 @@ mod tests {
         let args = gallery_cmd(&site, "https://x.com/a");
         assert_eq!(args.last().map(String::as_str), Some("https://x.com/a/tweets"));
         assert_eq!(gallery_cmd(&site, "https://x.com/a/").last(), args.last());
-        assert_eq!(gallery_cmd(&site, "https://x.com/a/tweets").last(), args.last());
-        assert!(args.contains(&"1-5".to_string()));
-        assert!(args.contains(&"-j".to_string()));
-        site.gallery_dl_args = "-j {url} --range 1-5".into();
-        assert_eq!(gallery_cmd(&site, "u"), ["-j", "u/tweets", "--range", "1-5"]);
+        assert!(args.contains(&"--post-range".to_string()) && args.contains(&"1-5".to_string()));
+        assert!(args.contains(&"--dump-json".to_string()));
+        let insta = gallery_cmd(&site, "https://www.instagram.com/a/");
+        assert_eq!(insta.last().map(String::as_str), Some("https://www.instagram.com/a/posts/"));
+        site.gallery_dl_args = "--dump-json {url} --post-range 1-5".into();
+        assert_eq!(gallery_cmd(&site, "https://x.com/a"), ["--dump-json", "https://x.com/a/tweets", "--post-range", "1-5"]);
+    }
+
+    #[test]
+    fn instagram_preset_lets_gallery_dl_list_and_download_every_900_seconds() {
+        let site = PostSite::from_preset(Preset::Instagram);
+        assert_eq!((site.name.as_str(), site.site_key.as_str()), ("Instagram", "instagram"));
+        assert_eq!(site.interval_or_default(), 900);
+        assert!(site.gallery_dl_downloads());
+        assert_eq!(site.gallery_dl_download_or_default(), DEFAULT_GALLERY_DL_DOWNLOAD_ARGS);
+        assert_eq!(site.account_from_input("@IceyWifey444").unwrap().url, "https://www.instagram.com/iceywifey444/");
+        assert_eq!(site.account_from_input("https://www.instagram.com/ash/posts/").unwrap().name, "ash");
+        assert!(!PostSite::default().gallery_dl_downloads());
+    }
+
+    #[test]
+    fn gallery_dl_download_command_names_files_and_caps_size() {
+        let site = PostSite::from_preset(Preset::Instagram);
+        let args = gallery_download_cmd(&site, "https://www.instagram.com/p/x/", "out", "a_20261125_1", Some(15));
+        assert_eq!(args.iter().filter(|a| a.as_str() == "https://www.instagram.com/p/x/").count(), 1);
+        let tail: Vec<&str> = args.iter().rev().take(6).rev().map(String::as_str).collect();
+        assert_eq!(tail, ["-D", "out", "-f", "a_20261125_1_{num}.{extension}", "--filesize-max", "15M"]);
+        assert!(!gallery_download_cmd(&site, "u", "out", "s", None).contains(&"--filesize-max".to_string()));
     }
 
     #[test]
     fn old_posts_json_without_the_new_fields_still_loads() {
         let site: PostSite = serde_json::from_str(r#"{"id":3,"name":"Twitter/X","use_x_scraper":true}"#).unwrap();
-        assert_eq!((site.x_helper, site.use_x_photos), (XHelper::Off, true));
+        assert_eq!((site.post_lister, site.gallery_dl_photos, site.gallery_dl_download), (PostLister::Off, true, false));
         assert!(site.site_key.is_empty());
         let post: Post = serde_json::from_str(r#"{"id":"1"}"#).unwrap();
         assert!(post.image_urls.is_empty());
+    }
+
+    #[test]
+    fn renamed_helper_fields_load_from_old_posts_json() {
+        let json = r#"{"id":3,"name":"Twitter/X","x_helper":"GalleryDl","use_x_photos":false}"#;
+        let site: PostSite = serde_json::from_str(json).unwrap();
+        assert_eq!((site.post_lister, site.gallery_dl_photos), (PostLister::GalleryDl, false));
+        let saved = serde_json::to_string(&site).unwrap();
+        assert!(saved.contains("\"post_lister\":\"GalleryDl\"") && !saved.contains("x_helper"));
     }
 
     #[test]

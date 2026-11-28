@@ -5,7 +5,7 @@ use super::prefs;
 use super::skin::{self, BtnKind, Skin};
 use super::view::{btn_label, card_box, chip, clip, fmt_ago, muted, t, warn_text};
 use super::{App, Msg};
-use crate::policy::posts::{self, Post, PostSite, PostState, Preset, XHelper};
+use crate::policy::posts::{self, Post, PostLister, PostSite, PostState, Preset};
 use iced::widget::text::Wrapping;
 use iced::widget::text_editor::{self, Action};
 use iced::widget::{Column, Row, Space, button, column, container, pick_list, row, scrollable, slider, stack, text_editor as editor, text_input, toggler};
@@ -39,6 +39,12 @@ fn badge<'a>(label: String, color: Color) -> Element<'a, Msg> {
             ..Default::default()
         })
         .into()
+}
+
+/// True for a file path with an image extension.
+fn is_image_path(file: &str) -> bool {
+    let lower = file.to_ascii_lowercase();
+    ["jpg", "jpeg", "png", "webp", "gif"].iter().any(|e| lower.ends_with(&format!(".{e}")))
 }
 
 /// The picture icon shown on the cards of photo posts; its handle is made once so the image is not reloaded on every redraw.
@@ -292,7 +298,8 @@ impl App {
             Some(d) => badge(fmt_clock(d), Color::WHITE),
             None => Space::new().into(),
         };
-        let bottom_left: Element<'a, Msg> = if post.photo { photo_badge() } else { Space::new().into() };
+        let image = post.file.as_deref().is_none_or(is_image_path);
+        let bottom_left: Element<'a, Msg> = if post.photo && image { photo_badge() } else { Space::new().into() };
         let overlay = container(
             column![top, Space::new().height(Length::Fill), row![bottom_left, Space::new().width(Length::Fill), bottom].align_y(Alignment::End)],
         )
@@ -385,13 +392,26 @@ impl App {
             .into()
         };
         let cell = |e: Element<'a, Msg>, w: Length| -> Element<'a, Msg> { container(e).width(w).into() };
+        let input_when = |label: &'static str, hint: &str, value: &str, f: fn(String) -> SiteField, invalid: bool, enabled: bool| -> Element<'a, Msg> {
+            column![
+                muted(&s, label),
+                text_input(hint, value).on_input_maybe(enabled.then(|| edit(f))).padding(5).size(13).style(skin::input_required(s, invalid && enabled)),
+            ]
+            .spacing(2)
+            .into()
+        };
         let toggle = |label: &'static str, on: bool, f: fn(bool) -> SiteField| -> Element<'a, Msg> {
             toggler(on).label(label).on_toggle(move |v| send(PostsMsg::Site(id, f(v)))).text_size(12).into()
+        };
+        let toggle_when = |label: &'static str, on: bool, f: fn(bool) -> SiteField, enabled: bool| -> Element<'a, Msg> {
+            toggler(on && enabled).label(label).on_toggle_maybe(enabled.then(|| move |v: bool| send(PostsMsg::Site(id, f(v))))).text_size(12).into()
         };
         let bad_number = |text: &str, min: u64| !text.trim().is_empty() && !text.trim().parse::<u64>().is_ok_and(|n| n >= min);
         let base = saved.cloned().unwrap_or_default();
         let dirty = saved.is_none() || d.differs_from(&base);
         let valid = d.valid(&self.settings.notifications.ntfy_topic);
+        let (gallery, downloads) = (d.gallery_on(), d.gallery_downloads());
+        let ytdlp_unused = downloads;
 
         let identity = row![
             cell(input("Site name (example: TikTok)", "", &d.name, SiteField::Name, d.name.trim().is_empty()), Length::FillPortion(1)),
@@ -399,7 +419,10 @@ impl App {
                 input("Check every (seconds)", &posts::DEFAULT_INTERVAL_SECS.to_string(), &d.interval, SiteField::Interval, bad_number(&d.interval, posts::MIN_INTERVAL_SECS)),
                 Length::FillPortion(1),
             ),
-            cell(input("Path to yt-dlp executable", crate::api::DEFAULT_EXE, &d.exe, SiteField::Exe, false), Length::FillPortion(1)),
+            cell(
+                input_when("Path to yt-dlp executable", crate::api::DEFAULT_EXE, &d.exe, SiteField::Exe, false, !ytdlp_unused || d.open_m3u8),
+                Length::FillPortion(1),
+            ),
         ]
         .spacing(8);
 
@@ -434,29 +457,43 @@ impl App {
         ]
         .spacing(8);
 
-        let gallery = d.x_helper == XHelper::GalleryDl;
-        let helper_picker = column![
-            muted(&s, "Twitter/X Helper:"),
-            pick_list(XHelper::ALL, Some(d.x_helper), move |h: XHelper| send(PostsMsg::Site(id, SiteField::XHelper(h)))).padding(5).text_size(13).width(Length::Fill),
+        let lister_picker = column![
+            muted(&s, "Post lister:"),
+            pick_list(PostLister::ALL, Some(d.post_lister), move |l: PostLister| send(PostsMsg::Site(id, SiteField::PostLister(l)))).padding(5).text_size(13).width(Length::Fill),
         ]
         .spacing(2);
-        let mut helper = row![cell(helper_picker.into(), Length::FillPortion(1))].spacing(8);
-        if gallery {
-            helper = helper.push(cell(
-                input("Path to gallery-dl executable", posts::DEFAULT_GALLERY_DL_EXE, &d.gallery_exe, SiteField::GalleryExe, false),
-                Length::FillPortion(2),
-            ));
-        }
-        let mut helper_col = Column::new().spacing(10).push(helper);
-        if gallery {
-            helper_col = helper_col.push(input("gallery-dl arguments ({url} = profile URL)", posts::DEFAULT_GALLERY_DL_ARGS, &d.gallery_args, SiteField::GalleryArgs, false));
-        }
+        let gallery_col = column![
+            row![
+                cell(lister_picker.into(), Length::FillPortion(1)),
+                cell(
+                    input_when("Path to gallery-dl executable", posts::DEFAULT_GALLERY_DL_EXE, &d.gallery_exe, SiteField::GalleryExe, false, gallery),
+                    Length::FillPortion(2),
+                ),
+            ]
+            .spacing(8),
+            input_when(
+                "gallery-dl listing arguments ({url} = profile posts URL)",
+                posts::DEFAULT_GALLERY_DL_ARGS,
+                &d.gallery_args,
+                SiteField::GalleryArgs,
+                d.bad_gallery_args(),
+                gallery,
+            ),
+            input_when(
+                "gallery-dl download arguments ({url} = post URL)",
+                posts::DEFAULT_GALLERY_DL_DOWNLOAD_ARGS,
+                &d.gallery_download_args,
+                SiteField::GalleryDownloadArgs,
+                d.bad_gallery_download_args(),
+                downloads,
+            ),
+        ]
+        .spacing(10);
 
-        let mut toggles = Column::new().spacing(6);
-        if gallery {
-            toggles = toggles.push(toggle("Download X photos", d.x_photos, SiteField::XPhotos));
-        }
-        toggles = toggles
+        let toggles = Column::new()
+            .spacing(6)
+            .push(toggle_when("Download posts with gallery-dl", d.gallery_download, SiteField::GalleryDownload, gallery))
+            .push(toggle_when("Download photos directly", d.gallery_photos, SiteField::GalleryPhotos, gallery && !downloads))
             .push(toggle("Use TikTok Photos scraper", d.tiktok_photos, SiteField::TiktokPhotos))
             .push(toggle("Download new posts automatically", d.auto_download, SiteField::AutoDownload))
             .push(toggle("Download existing posts when an account is first checked", d.backfill, SiteField::Backfill))
@@ -489,8 +526,9 @@ impl App {
         ]
         .spacing(8);
 
-        let args = |label: &'static str, hint: &'static str, content: &'a text_editor::Content, f: fn(Action) -> SiteField| -> Element<'a, Msg> {
-            let ed = editor(content).placeholder(hint).font(s.font).size(13).padding(8).height(ARGS_BOX_H).on_action(move |a| send(PostsMsg::Site(id, f(a)))).style(skin::editor(s));
+        let args = |label: &'static str, hint: &'static str, content: &'a text_editor::Content, f: fn(Action) -> SiteField, enabled: bool| -> Element<'a, Msg> {
+            let ed = editor(content).placeholder(hint).font(s.font).size(13).padding(8).height(ARGS_BOX_H).style(skin::editor(s));
+            let ed = if enabled { ed.on_action(move |a| send(PostsMsg::Site(id, f(a)))) } else { ed };
             column![muted(&s, label), ed].spacing(2).into()
         };
 
@@ -516,11 +554,11 @@ impl App {
             identity,
             folder,
             cleanup,
-            helper_col,
+            gallery_col,
             toggles,
             stream,
-            args("Checker arguments ({url} = profile URL)", posts::DEFAULT_CHECKER_ARGS, &d.checker, SiteField::Checker),
-            args("Downloader arguments ({url} = post URL, {dir} = download folder)", posts::DEFAULT_DOWNLOAD_ARGS, &d.download, SiteField::Download),
+            args("Checker arguments ({url} = profile URL)", posts::DEFAULT_CHECKER_ARGS, &d.checker, SiteField::Checker, !ytdlp_unused),
+            args("Downloader arguments ({url} = post URL, {dir} = download folder)", posts::DEFAULT_DOWNLOAD_ARGS, &d.download, SiteField::Download, !ytdlp_unused),
             actions,
         ]
         .spacing(10);

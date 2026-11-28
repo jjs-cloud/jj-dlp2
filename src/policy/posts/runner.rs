@@ -1,7 +1,7 @@
 //! Background work of the Posts monitor: yt-dlp calls, thumbnails and notifications.
 
 use super::model::*;
-use super::gallerydl;
+use super::gallerydl::{self, GalleryPost, Source};
 use super::store::{sidecar_path, thumbs_dir};
 use super::tiktokphoto::{self, ImageError, PageKind};
 use super::xprofile;
@@ -157,14 +157,21 @@ pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_vi
 }
 
 async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>, no_video: &HashSet<String>) -> AccountReport {
-    if let Some(user) = xprofile::profile_user(&acct.url) {
-        match site.x_helper {
-            XHelper::BasicHtml => return check_x_account(site, acct, &user, known, no_video).await,
-            XHelper::GalleryDl => return check_x_gallery(site, acct, &user, known, no_video).await,
-            XHelper::Off => {}
-        }
-    }
     let fail = |e: String| AccountReport { site_id: site.id, name: acct.name.clone(), new_posts: Vec::new(), no_video: Vec::new(), error: Some(e), channel_id: None, lookups: Vec::new() };
+    match site.post_lister {
+        PostLister::GalleryDl => {
+            return match gallerydl::source_of(&acct.url) {
+                Some(source) => check_gallery(site, acct, &source, known, no_video).await,
+                None => fail("gallery-dl listing supports X and Instagram profile URLs only".into()),
+            };
+        }
+        PostLister::BasicHtml => {
+            if let Some(user) = xprofile::profile_user(&acct.url) {
+                return check_x_account(site, acct, &user, known, no_video).await;
+            }
+        }
+        PostLister::Off => {}
+    }
     let log = checker_log(site, acct);
     let mut out = match run(site.exe_or_default(), &checker_cmd(site, &acct.url), LIST_TIMEOUT, &log).await {
         Ok(o) => o,
@@ -214,8 +221,21 @@ async fn check_x_account(site: &PostSite, acct: &Account, user: &str, known: &Ha
     report
 }
 
-/// Checks an X account with gallery-dl: videos are checked by yt-dlp, photo posts are made from gallery-dl's listing.
-async fn check_x_gallery(site: &PostSite, acct: &Account, user: &str, known: &HashSet<String>, no_video: &HashSet<String>) -> AccountReport {
+/// The card for a post listed by gallery-dl; `images` keeps its image links for direct download.
+fn gallery_entry(post: &GalleryPost, images: bool) -> Entry {
+    Entry {
+        id: post.id.clone(),
+        url: post.url.clone(),
+        title: post.card_title(),
+        thumb_url: post.thumb_url(),
+        posted_at: post.posted_at,
+        duration: None,
+        image_urls: if images { post.photos.clone() } else { Vec::new() },
+    }
+}
+
+/// Checks an account with gallery-dl: new posts are made from its listing, and X videos are first checked by yt-dlp unless gallery-dl downloads.
+async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: &HashSet<String>, no_video: &HashSet<String>) -> AccountReport {
     let mut report = AccountReport { site_id: site.id, name: acct.name.clone(), new_posts: Vec::new(), no_video: Vec::new(), error: None, channel_id: None, lookups: Vec::new() };
     let fail = |report: AccountReport, e: String| AccountReport { error: Some(e), ..report };
     let out = match run(site.gallery_dl_exe_or_default(), &gallery_cmd(site, &acct.url), LIST_TIMEOUT, &checker_log(site, acct)).await {
@@ -223,36 +243,42 @@ async fn check_x_gallery(site: &PostSite, acct: &Account, user: &str, known: &Ha
         Err(e) => return fail(report, e.replacen(TIMEOUT_PREFIX, "gallery-dl timed out", 1)),
     };
     let stderr = String::from_utf8_lossy(&out.stderr);
-    let tweets = match gallerydl::parse_listing(&String::from_utf8_lossy(&out.stdout), user) {
+    let listed = match gallerydl::parse_listing(&String::from_utf8_lossy(&out.stdout), source.user()) {
         Ok(t) => t,
         Err(e) => return fail(report, gallerydl::error_line(&stderr).unwrap_or(e)),
     };
-    if tweets.is_empty() {
-        let why = gallerydl::error_line(&stderr).unwrap_or_else(|| "gallery-dl found no posts; the account may be private or Firefox is not logged in to X".into());
+    if listed.is_empty() {
+        let why = gallerydl::error_line(&stderr).unwrap_or_else(|| "gallery-dl found no posts; the account may be private or Firefox is not logged in".into());
         return fail(report, why);
     }
+    let x_videos_by_ytdlp = matches!(source, Source::Twitter(_)) && !site.gallery_dl_download;
     let mut video_ids = Vec::new();
-    for tweet in gallerydl::newest(tweets).into_iter().filter(|t| !known.contains(&t.id) && !no_video.contains(&t.id)) {
-        if tweet.has_video {
-            video_ids.push(tweet.id);
-        } else if site.use_x_photos && !tweet.photos.is_empty() {
-            let entry = Entry {
-                url: format!("https://x.com/{user}/status/{}", tweet.id),
-                title: gallerydl::photo_title(&tweet.text),
-                thumb_url: tweet.photos.first().map(|p| gallerydl::thumb_url(p)),
-                posted_at: tweet.posted_at,
-                duration: None,
-                image_urls: tweet.photos,
-                id: tweet.id,
-            };
-            let (post, lookup) = make_post(site, acct, entry).await;
-            report.new_posts.push(post);
-            report.lookups.extend(lookup);
+    for post in gallerydl::newest(listed).into_iter().filter(|p| !known.contains(&p.id) && !no_video.contains(&p.id)) {
+        let entry = if !post.has_media() {
+            None
+        } else if x_videos_by_ytdlp {
+            if post.has_video {
+                video_ids.push(post.id.clone());
+                None
+            } else {
+                site.gallery_dl_photos.then(|| gallery_entry(&post, true))
+            }
+        } else if site.gallery_dl_download || post.has_video || !site.gallery_dl_photos {
+            Some(gallery_entry(&post, false))
         } else {
-            report.no_video.push(tweet.id);
+            Some(gallery_entry(&post, true))
+        };
+        match entry {
+            Some(entry) => {
+                let (made, lookup) = make_post(site, acct, entry).await;
+                report.new_posts.push(made);
+                report.lookups.extend(lookup);
+            }
+            None if !video_ids.contains(&post.id) => report.no_video.push(post.id),
+            None => {}
         }
     }
-    let last_error = check_x_videos(site, acct, user, video_ids, &mut report).await;
+    let last_error = check_x_videos(site, acct, source.user(), video_ids, &mut report).await;
     if report.new_posts.is_empty() && report.no_video.is_empty() {
         report.error = last_error;
     }
@@ -290,7 +316,7 @@ async fn check_x_videos(site: &PostSite, acct: &Account, user: &str, ids: Vec<St
 /// Builds a post from a listed entry, filling missing details and fetching its thumbnail; also returns a log line when it needed an extra yt-dlp call.
 async fn make_post(site: &PostSite, acct: &Account, mut entry: Entry) -> (Post, Option<String>) {
     let mut lookup = None;
-    if entry.thumb_url.is_none() || entry.title.is_empty() {
+    if (entry.thumb_url.is_none() || entry.title.is_empty()) && !site.gallery_dl_downloads() {
         let missing = match (entry.thumb_url.is_none(), entry.title.is_empty()) {
             (true, true) => "thumbnail and title",
             (true, false) => "thumbnail",
@@ -540,9 +566,99 @@ async fn save_photo_post(site: &PostSite, post: &Post, folder: &Path, urls: Vec<
     Some(DownloadOutcome { file: Ok(file), has_thumb, skipped: false, posted_at: None, duration: None, photos })
 }
 
+/// True for a file name with an image extension.
+fn is_image_file(path: &Path) -> bool {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    ["jpg", "jpeg", "png", "webp", "gif"].contains(&ext.as_str())
+}
+
+/// The files gallery-dl saved for one post as `{stem}_N.ext`, in order of N.
+fn gallery_files(dir: &Path, stem: &str) -> Vec<PathBuf> {
+    let prefix = format!("{stem}_");
+    let number = |p: &Path| -> u64 {
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        name[prefix.len()..].chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap_or(0)
+    };
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&prefix)))
+        .filter(|p| !["part", "json", "temp", "tmp"].contains(&p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default().as_str()))
+        .collect();
+    files.sort_by_key(|p| number(p.as_path()));
+    files
+}
+
+/// Makes the thumbnail of a saved image or video; true on success.
+async fn file_thumbnail(path: &Path, id: &str) -> bool {
+    if !is_image_file(path) {
+        return frame_thumbnail(path, id).await;
+    }
+    let (path, id) = (path.to_path_buf(), id.to_string());
+    tokio::task::spawn_blocking(move || std::fs::read(path).is_ok_and(|bytes| save_thumbnail(&bytes, &id))).await.unwrap_or(false)
+}
+
+/// Downloads a post with gallery-dl: one video stays one card, anything else becomes one card per file.
+async fn download_gallery(site: &PostSite, post: &Post, folder: &Path, max_mb: Option<u64>, max_secs: Option<u64>) -> DownloadOutcome {
+    let fail = |msg: String, skipped: bool| DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped, posted_at: None, duration: None, photos: Vec::new() };
+    let stem = format!("{}_{}_{}", safe_name(&post.account), date_stamp(post.sort_time()), safe_name(&post.id));
+    let prep = folder.to_path_buf();
+    let _ = tokio::task::spawn_blocking(move || std::fs::create_dir_all(prep)).await;
+    let args = gallery_download_cmd(site, &post.url, &folder.to_string_lossy(), &stem, max_mb);
+    let limit = max_secs.map_or(DOWNLOAD_TIMEOUT, Duration::from_secs);
+    let cleanup = |dir: PathBuf, stem: String| async move {
+        let _ = tokio::task::spawn_blocking(move || {
+            for file in gallery_files(&dir, &stem) {
+                let _ = std::fs::remove_file(file);
+            }
+        })
+        .await;
+    };
+    let out = match run(site.gallery_dl_exe_or_default(), &args, limit, &download_log(site)).await {
+        Ok(o) => o,
+        Err(e) => {
+            cleanup(folder.to_path_buf(), stem).await;
+            if max_secs.is_some() && e.starts_with(TIMEOUT_PREFIX) {
+                return fail("Over the time limit for auto-downloads".into(), true);
+            }
+            return fail(e.replacen(TIMEOUT_PREFIX, "gallery-dl timed out", 1), false);
+        }
+    };
+    let (dir, find_stem) = (folder.to_path_buf(), stem.clone());
+    let files = tokio::task::spawn_blocking(move || gallery_files(&dir, &find_stem)).await.unwrap_or_default();
+    if files.is_empty() || !out.status.success() {
+        cleanup(folder.to_path_buf(), stem).await;
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let skipped = max_mb.is_some() && stderr.contains("larger than allowed maximum");
+        let msg = if skipped {
+            "Over the size limit for auto-downloads".to_string()
+        } else {
+            gallerydl::error_line(&stderr).unwrap_or_else(|| format!("gallery-dl exited with {} and {}", out.status, if files.is_empty() { "no file" } else { "an incomplete post" }))
+        };
+        return fail(msg, skipped);
+    }
+    if let [only] = files.as_slice() {
+        if !is_image_file(only) {
+            let has_thumb = post.has_thumb || frame_thumbnail(only, &post.id).await;
+            return DownloadOutcome { file: Ok(only.to_string_lossy().into_owned()), has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new() };
+        }
+    }
+    let mut photos = Vec::new();
+    for (i, file) in files.iter().enumerate() {
+        photos.push(PhotoFile { file: file.to_string_lossy().into_owned(), has_thumb: file_thumbnail(file, &photo_id(&post.id, i + 1)).await });
+    }
+    let first = &photos[0];
+    DownloadOutcome { file: Ok(first.file.clone()), has_thumb: first.has_thumb || post.has_thumb, skipped: false, posted_at: None, duration: None, photos }
+}
+
 /// Downloads one post, then makes sure it has a thumbnail.
 pub async fn download(site: PostSite, post: Post, global_dir: String, max_mb: Option<u64>, max_secs: Option<u64>) -> DownloadOutcome {
     let folder = site.output_folder(&global_dir);
+    if site.gallery_dl_downloads() {
+        return download_gallery(&site, &post, &folder, max_mb, max_secs).await;
+    }
     if site.use_tiktok_photos && tiktokphoto::is_tiktok_url(&post.url) {
         if let Some(outcome) = download_photos(&site, &post, &folder, max_mb, max_secs).await {
             return outcome;

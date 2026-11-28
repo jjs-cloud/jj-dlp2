@@ -20,10 +20,11 @@ pub enum SiteKey {
     YoutubeVideos,
     TwitchVods,
     TwitterX,
+    Instagram,
 }
 
 impl SiteKey {
-    const ALL: [SiteKey; 9] = [
+    const ALL: [SiteKey; 10] = [
         SiteKey::Twitch,
         SiteKey::Tiktok,
         SiteKey::Chaturbate,
@@ -33,6 +34,7 @@ impl SiteKey {
         SiteKey::YoutubeVideos,
         SiteKey::TwitchVods,
         SiteKey::TwitterX,
+        SiteKey::Instagram,
     ];
 
     /// The stored form of the key.
@@ -47,6 +49,7 @@ impl SiteKey {
             SiteKey::YoutubeVideos => "youtube_videos",
             SiteKey::TwitchVods => "twitch_vods",
             SiteKey::TwitterX => "twitter_x",
+            SiteKey::Instagram => "instagram",
         }
     }
 

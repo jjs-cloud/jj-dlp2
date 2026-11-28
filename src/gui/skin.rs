@@ -484,6 +484,15 @@ pub fn input_required(s: Skin, invalid: bool) -> impl Fn(&Theme, text_input::Sta
 /// Multi-line editor style matching the text inputs.
 pub fn editor(s: Skin) -> impl Fn(&Theme, text_editor::Status) -> text_editor::Style {
     move |_, status| {
+        if matches!(status, text_editor::Status::Disabled) {
+            return text_editor::Style {
+                background: Background::Color(with_alpha(s.muted, 0.12)),
+                border: Border { color: with_alpha(s.border, 0.5), width: 1.0, radius: Radius::from(s.radius * 0.6) },
+                placeholder: with_alpha(s.muted, 0.5),
+                value: with_alpha(s.muted, 0.5),
+                selection: with_alpha(s.muted, 0.2),
+            };
+        }
         let focused = matches!(status, text_editor::Status::Focused { .. });
         let hovered = matches!(status, text_editor::Status::Hovered | text_editor::Status::Focused { is_hovered: true });
         text_editor::Style {

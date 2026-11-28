@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 4;
+pub const CONFIG_REV: u32 = 5;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -55,12 +55,14 @@ pub const RESETS: &[Reset] = &[
     // Turns "Use TikTok Photos scraper" on for the TikTok posts site.
     Reset::if_equals(2, Key::Posts(PostsField::UseTiktokPhotos), Val::Flag(false)).site(SiteKey::Tiktok),
     // Switches the Twitter/X posts site to the gallery-dl helper.
-    Reset::always(3, Key::Posts(PostsField::XHelper)).site(SiteKey::TwitterX),
+    Reset::always(3, Key::Posts(PostsField::PostLister)).site(SiteKey::TwitterX),
     // Sets the Twitter/X posts site to check every 900 seconds.
     Reset::always(3, Key::Posts(PostsField::IntervalSecs)).site(SiteKey::TwitterX),
     // Sets the Twitter/X posts site's checker and downloader arguments to the template values.
     Reset::always(4, Key::Posts(PostsField::CheckerArgs)).site(SiteKey::TwitterX),
     Reset::always(4, Key::Posts(PostsField::DownloadArgs)).site(SiteKey::TwitterX),
+    // Sets the Twitter/X posts site's gallery-dl listing arguments to the template value (--post-range counts posts, not files).
+    Reset::always(5, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::TwitterX),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -143,7 +145,8 @@ pub enum PostsField {
     CheckerArgs,
     DownloadArgs,
     UrlTemplate,
-    XHelper,
+    PostLister,
+    GalleryDlArgs,
     UseTiktokPhotos,
     AutoDownload,
     AutoDownloadLimitMb,
@@ -255,7 +258,7 @@ impl Resettable for f32 {
     }
 }
 
-impl Resettable for posts::XHelper {
+impl Resettable for posts::PostLister {
     fn eq_val(&self, _: &Val) -> bool {
         false
     }
@@ -388,7 +391,10 @@ fn reset_post_site(site: &mut PostSite, field: PostsField, when: &When) -> Optio
         PostsField::CheckerArgs => reset_preset(&mut site.checker_args, p.map(|p| p.checker_args), "checker_args", when),
         PostsField::DownloadArgs => reset_preset(&mut site.download_args, p.map(|p| p.download_args), "download_args", when),
         PostsField::UrlTemplate => reset_preset(&mut site.url_template, p.map(|p| p.url_template), "url_template", when),
-        PostsField::XHelper => reset_preset(&mut site.x_helper, p.map(|p| p.x_helper), "x_helper", when),
+        PostsField::PostLister => reset_preset(&mut site.post_lister, p.map(|p| p.post_lister), "post_lister", when),
+        PostsField::GalleryDlArgs => {
+            reset_preset(&mut site.gallery_dl_args, p.map(|p| p.gallery_dl_args), "gallery_dl_args", when)
+        }
         PostsField::UseTiktokPhotos => {
             reset_preset(&mut site.use_tiktok_photos, p.map(|p| p.use_tiktok_photos), "use_tiktok_photos", when)
         }
@@ -769,7 +775,7 @@ mod tests {
     }
 
     #[test]
-    fn x_helper_and_interval_resets_only_touch_the_twitter_x_site() {
+    fn post_lister_and_interval_resets_only_touch_the_twitter_x_site() {
         let mut x = post_site("Twitter/X");
         x.interval_secs = Some(60);
         let mut tiktok = post_site("TikTok");
@@ -777,12 +783,12 @@ mod tests {
         let mut mine = post_site("Mine");
         mine.interval_secs = Some(60);
         let mut cfg = PostsConfig { sites: vec![x, tiktok, mine] };
-        let r1 = Reset::always(3, Key::Posts(PostsField::XHelper)).site(SiteKey::TwitterX);
+        let r1 = Reset::always(3, Key::Posts(PostsField::PostLister)).site(SiteKey::TwitterX);
         let r2 = Reset::always(3, Key::Posts(PostsField::IntervalSecs)).site(SiteKey::TwitterX);
         let log = reset_posts(&mut cfg, &[&r1, &r2]);
-        assert_eq!((cfg.sites[0].x_helper, cfg.sites[0].interval_secs), (posts::XHelper::GalleryDl, Some(900)));
-        assert_eq!((cfg.sites[1].x_helper, cfg.sites[1].interval_secs), (posts::XHelper::Off, Some(60)));
-        assert_eq!((cfg.sites[2].x_helper, cfg.sites[2].interval_secs), (posts::XHelper::Off, Some(60)));
+        assert_eq!((cfg.sites[0].post_lister, cfg.sites[0].interval_secs), (posts::PostLister::GalleryDl, Some(900)));
+        assert_eq!((cfg.sites[1].post_lister, cfg.sites[1].interval_secs), (posts::PostLister::Off, Some(60)));
+        assert_eq!((cfg.sites[2].post_lister, cfg.sites[2].interval_secs), (posts::PostLister::Off, Some(60)));
         assert_eq!(log.len(), 2);
     }
 
@@ -805,11 +811,27 @@ mod tests {
     }
 
     #[test]
+    fn gallery_dl_args_reset_restores_the_template_only_on_the_twitter_x_site() {
+        let tpl = PostSite::from_preset(PostsPreset::TwitterX);
+        let mut x = post_site("Twitter/X");
+        x.gallery_dl_args = "-j --range 1-5 {url}".into();
+        let mut tiktok = post_site("TikTok");
+        tiktok.gallery_dl_args = "custom".into();
+        let mut cfg = PostsConfig { sites: vec![x, tiktok] };
+        let r = Reset::always(5, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::TwitterX);
+        let log = reset_posts(&mut cfg, &[&r]);
+        assert_eq!(cfg.sites[0].gallery_dl_args, tpl.gallery_dl_args);
+        assert!(tpl.gallery_dl_args.contains("--dump-json") && tpl.gallery_dl_args.contains("--post-range 1-5"));
+        assert_eq!(cfg.sites[1].gallery_dl_args, "custom");
+        assert_eq!(log.len(), 1);
+    }
+
+    #[test]
     fn x_resets_are_skipped_when_already_applied() {
         let mut x = PostSite::from_preset(PostsPreset::TwitterX);
         x.interval_secs = Some(900);
         let mut cfg = PostsConfig { sites: vec![x] };
-        let r1 = Reset::always(3, Key::Posts(PostsField::XHelper)).site(SiteKey::TwitterX);
+        let r1 = Reset::always(3, Key::Posts(PostsField::PostLister)).site(SiteKey::TwitterX);
         let r2 = Reset::always(3, Key::Posts(PostsField::IntervalSecs)).site(SiteKey::TwitterX);
         assert!(reset_posts(&mut cfg, &[&r1, &r2]).is_empty());
     }
