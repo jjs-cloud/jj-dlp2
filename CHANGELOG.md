@@ -1,5 +1,9 @@
 ## v2.0.5
-- Added a Web UI. You can now add/remove streamers from a mobile device on the same wifi.
+- Added a Web UI. You can now add/remove streamers from any device on the same wifi.
+- Custom sites can now be removed.
+- Added "Instagram" to the Posts tab.
+- Added the ability to check a single account on the Posts tab by pressing the ⟳ button next to the username. 
+- Posts usernames are now highlighted while they are actively being checked.
 
 ## v2.0.4
 - Added this changelog

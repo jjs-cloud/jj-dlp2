@@ -40,6 +40,10 @@ pub struct PostsMonitor {
     account_queue: HashMap<SiteId, VecDeque<String>>,
     /// The account whose single-account check is running, per site.
     account_running: HashMap<SiteId, String>,
+    /// Accounts whose checker or lister is running right now.
+    checking_accounts: HashSet<AccountKey>,
+    /// Queued single-account checks started by the user, which run even on a paused site.
+    manual: HashSet<AccountKey>,
     errors: HashMap<AccountKey, String>,
     /// Ids of X posts found to have no video; not saved.
     no_video: HashSet<String>,
@@ -61,6 +65,8 @@ impl PostsMonitor {
             next_check: cfg.sites.iter().map(|s| (s.id, soon)).collect(),
             account_queue: HashMap::new(),
             account_running: HashMap::new(),
+            checking_accounts: HashSet::new(),
+            manual: HashSet::new(),
             cfg,
             posts: store::load_library(),
             events,
@@ -183,7 +189,9 @@ impl PostsMonitor {
         errors.sort_by(|a, b| (a.site_id, &a.name).cmp(&(b.site_id, &b.name)));
         let mut checking: Vec<SiteId> = self.checking.iter().copied().collect();
         checking.sort();
-        self.emit(PostsEvent::Status(PostsStatus { checking, next_checks, errors }));
+        let mut checking_accounts: Vec<AccountKey> = self.checking_accounts.iter().cloned().collect();
+        checking_accounts.sort();
+        self.emit(PostsEvent::Status(PostsStatus { checking, checking_accounts, next_checks, errors }));
     }
 
     fn post(&self, id: &str) -> Option<&Post> {
@@ -270,7 +278,8 @@ impl PostsMonitor {
         let known: HashSet<String> = self.posts.iter().map(|p| p.id.clone()).collect();
         let (no_video, tx) = (self.no_video.clone(), self.tx.clone());
         tokio::spawn(async move {
-            let _ = tx.send(PostsMsg::Checked(runner::check_cycle(vec![site], known, no_video).await));
+            let report = runner::check_cycle(vec![site], known, no_video, &tx).await;
+            let _ = tx.send(PostsMsg::Checked(report));
         });
         self.emit_status();
     }
@@ -281,6 +290,17 @@ impl PostsMonitor {
         if !queue.iter().any(|n| n == name) {
             queue.push_back(name.to_string());
         }
+    }
+
+    /// Queues a user-requested check of one enabled account, unless it is already being covered.
+    fn check_account_now(&mut self, site_id: SiteId, name: &str) {
+        let key = (site_id, name.to_string());
+        let eligible = self.cfg.site(site_id).is_some_and(|s| s.accounts.iter().any(|a| a.enabled && a.name == name));
+        if !eligible || self.checking.contains(&site_id) || self.checking_accounts.contains(&key) {
+            return;
+        }
+        self.manual.insert(key);
+        self.queue_account_check(site_id, name);
     }
 
     /// Queues the check of a newly added account; a site that had nothing to check waits a full interval for its next full check.
@@ -306,7 +326,8 @@ impl PostsMonitor {
 
     /// Runs a check of one enabled account on an active site; false when there is nothing to check.
     fn begin_account_check(&mut self, site_id: SiteId, name: &str) -> bool {
-        let Some(mut site) = self.cfg.site(site_id).filter(|s| Self::active(s)).cloned() else { return false };
+        let manual = self.manual.remove(&(site_id, name.to_string()));
+        let Some(mut site) = self.cfg.site(site_id).filter(|s| manual || Self::active(s)).cloned() else { return false };
         site.accounts.retain(|a| a.enabled && a.name == name);
         if site.accounts.is_empty() {
             return false;
@@ -315,7 +336,7 @@ impl PostsMonitor {
         let known: HashSet<String> = self.posts.iter().map(|p| p.id.clone()).collect();
         let (no_video, tx) = (self.no_video.clone(), self.tx.clone());
         tokio::spawn(async move {
-            let mut report = runner::check_cycle(vec![site], known, no_video).await;
+            let mut report = runner::check_cycle(vec![site], known, no_video, &tx).await;
             report.site_ids.clear();
             let _ = tx.send(PostsMsg::Checked(report));
         });
@@ -357,6 +378,13 @@ impl PostsMonitor {
     pub(crate) fn on_msg(&mut self, msg: PostsMsg) {
         match msg {
             PostsMsg::Checked(report) => self.on_checked(report),
+            PostsMsg::AccountChecking { site_id, name, on } => {
+                let key = (site_id, name);
+                let changed = if on { self.checking_accounts.insert(key) } else { self.checking_accounts.remove(&key) };
+                if changed {
+                    self.emit_status();
+                }
+            }
             PostsMsg::Downloaded(id, outcome) => self.on_downloaded(&id, outcome),
             PostsMsg::Stream { id, result: Ok(url) } => self.open_stream(&id, &url),
             PostsMsg::Stream { result: Err(e), .. } => {
@@ -373,6 +401,7 @@ impl PostsMonitor {
     fn on_checked(&mut self, report: CycleReport) {
         let now = Instant::now();
         let mut changed: Vec<String> = Vec::new();
+        self.checking_accounts.retain(|(sid, n)| !report.accounts.iter().any(|a| a.site_id == *sid && a.name == *n));
         if report.site_ids.is_empty() {
             for a in &report.accounts {
                 self.account_running.remove(&a.site_id);
@@ -626,6 +655,7 @@ impl PostsMonitor {
             PostsCommand::AddAccount { site_id, input } => self.add_account(site_id, &input),
             PostsCommand::AddAccountToPreset { preset, input } => self.add_account_to_preset(preset, &input),
             PostsCommand::RemoveAccount { site_id, name } => self.remove_account(site_id, &name),
+            PostsCommand::CheckAccount { site_id, name } => self.check_account_now(site_id, &name),
             PostsCommand::SetLog { site_id, target, stderr, on } => self.set_log(site_id, &target, stderr, on),
             PostsCommand::OpenOutputDir(id) => {
                 if let Some(site) = self.cfg.site(id) {
@@ -679,6 +709,8 @@ impl PostsMonitor {
         self.next_check.remove(&site_id);
         self.account_queue.remove(&site_id);
         self.account_running.remove(&site_id);
+        self.checking_accounts.retain(|(sid, _)| *sid != site_id);
+        self.manual.retain(|(sid, _)| *sid != site_id);
         self.errors.retain(|(sid, _), _| *sid != site_id);
         let running: Vec<String> = self.posts.iter().filter(|p| p.site_id == site_id && p.state == PostState::Downloading).map(|p| p.id.clone()).collect();
         for id in running {
@@ -803,6 +835,8 @@ impl PostsMonitor {
             site.accounts.retain(|a| a.name != name);
         }
         self.errors.remove(&(site_id, name.to_string()));
+        self.checking_accounts.remove(&(site_id, name.to_string()));
+        self.manual.remove(&(site_id, name.to_string()));
         if let Some(queue) = self.account_queue.get_mut(&site_id) {
             queue.retain(|n| n != name);
         }
@@ -1117,5 +1151,56 @@ mod tests {
         let edited = PostSite { id: site_id, name: "Test".into(), paused: true, ..Default::default() };
         m.handle(PostsCommand::UpdateSite(edited));
         assert!(m.cfg.site(site_id).unwrap().log_download_stdout);
+    }
+
+    fn monitor_with_account() -> (PostsMonitor, UnboundedReceiver<PolicyEvent>, SiteId) {
+        let (mut m, rx) = monitor();
+        m.handle(PostsCommand::AddSite(paused_site("Test")));
+        let site_id = m.cfg.sites[0].id;
+        m.handle(PostsCommand::AddAccount { site_id, input: "alice".into() });
+        (m, rx, site_id)
+    }
+
+    #[test]
+    fn a_manual_account_check_runs_even_on_a_paused_site() {
+        let _sb = Sandbox::new("posts-manual-check");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx, site_id) = monitor_with_account();
+        assert!(m.account_running.is_empty());
+        m.handle(PostsCommand::CheckAccount { site_id, name: "alice".into() });
+        assert_eq!(m.account_running.get(&site_id).map(String::as_str), Some("alice"));
+        assert!(m.manual.is_empty());
+    }
+
+    #[test]
+    fn a_manual_account_check_is_ignored_while_its_site_is_checking_or_the_account_is_off() {
+        let _sb = Sandbox::new("posts-manual-ignored");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx, site_id) = monitor_with_account();
+        m.checking.insert(site_id);
+        m.handle(PostsCommand::CheckAccount { site_id, name: "alice".into() });
+        assert!(m.account_running.is_empty() && m.account_queue.is_empty() && m.manual.is_empty());
+        m.checking.clear();
+        m.cfg.site_mut(site_id).unwrap().accounts[0].enabled = false;
+        m.handle(PostsCommand::CheckAccount { site_id, name: "alice".into() });
+        assert!(m.account_running.is_empty() && m.account_queue.is_empty() && m.manual.is_empty());
+    }
+
+    #[test]
+    fn account_progress_messages_set_and_clear_the_checking_status() {
+        let _sb = Sandbox::new("posts-account-progress");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, mut rx, site_id) = monitor_with_account();
+        let last_status = |rx: &mut UnboundedReceiver<PolicyEvent>| {
+            drain(rx).into_iter().rev().find_map(|e| if let PostsEvent::Status(st) = e { Some(st) } else { None })
+        };
+        let _ = drain(&mut rx);
+        m.on_msg(PostsMsg::AccountChecking { site_id, name: "alice".into(), on: true });
+        assert_eq!(last_status(&mut rx).unwrap().checking_accounts, vec![(site_id, "alice".to_string())]);
+        m.on_msg(PostsMsg::AccountChecking { site_id, name: "alice".into(), on: false });
+        assert!(last_status(&mut rx).unwrap().checking_accounts.is_empty());
     }
 }

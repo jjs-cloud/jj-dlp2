@@ -47,6 +47,8 @@ pub enum PostsCommand {
     AddAccountToPreset { preset: Preset, input: String },
     /// Removes an account with its posts.
     RemoveAccount { site_id: SiteId, name: String },
+    /// Checks one account now, even when its site is paused.
+    CheckAccount { site_id: SiteId, name: String },
     /// Opens a site's download folder, creating it when missing.
     OpenOutputDir(SiteId),
     /// Turns the stdout or stderr log of an account's checker or a site's downloader on or off.
@@ -75,6 +77,8 @@ pub struct AccountError {
 pub struct PostsStatus {
     /// Sites whose check is running.
     pub checking: Vec<SiteId>,
+    /// Accounts whose checker or lister is running right now.
+    pub checking_accounts: Vec<(SiteId, String)>,
     /// Unix time of each active site's next check.
     pub next_checks: Vec<(SiteId, u64)>,
     pub errors: Vec<AccountError>,
@@ -101,6 +105,8 @@ pub enum PostsEvent {
 /// Results of background work, fed back into the policy loop.
 pub(crate) enum PostsMsg {
     Checked(CycleReport),
+    /// An account's checker or lister started (`on`) or finished.
+    AccountChecking { site_id: SiteId, name: String, on: bool },
     Downloaded(String, DownloadOutcome),
     Stream { id: String, result: Result<String, String> },
     Notified(Vec<String>),

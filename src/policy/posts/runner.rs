@@ -1,6 +1,7 @@
 //! Background work of the Posts monitor: yt-dlp calls, thumbnails and notifications.
 
 use super::model::*;
+use super::PostsMsg;
 use super::gallerydl::{self, GalleryPost, Source};
 use super::store::{sidecar_path, thumbs_dir};
 use super::tiktokphoto::{self, ImageError, PageKind};
@@ -16,6 +17,7 @@ use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tokio::process::Command;
+use tokio::sync::mpsc::UnboundedSender;
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(180);
 const INFO_TIMEOUT: Duration = Duration::from_secs(90);
@@ -145,12 +147,17 @@ pub async fn resolve_channel_id(exe: String, user_agent: Option<String>, url: St
     }
 }
 
-/// Checks every enabled account of the given sites once, sequentially.
-pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_video: HashSet<String>) -> CycleReport {
+/// Checks every enabled account of the given sites once, sequentially, reporting each account's start and end on `progress`.
+pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_video: HashSet<String>, progress: &UnboundedSender<PostsMsg>) -> CycleReport {
     let mut accounts = Vec::new();
     for site in &sites {
         for acct in site.accounts.iter().filter(|a| a.enabled) {
+            let signal = |on| {
+                let _ = progress.send(PostsMsg::AccountChecking { site_id: site.id, name: acct.name.clone(), on });
+            };
+            signal(true);
             let report = check_account(site, acct, &known, &no_video).await;
+            signal(false);
             known.extend(report.new_posts.iter().map(|p| p.id.clone()));
             accounts.push(report);
         }

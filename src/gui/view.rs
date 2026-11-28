@@ -914,6 +914,7 @@ impl App {
             || crate::settings::load_problem().is_some()
             || crate::policy::posts::load_problem().is_some()
             || self.monitor_alert()
+            || (self.tab == Tab::Posts && !p.checking_accounts.is_empty())
             || (p.add_choice().is_some() && p.cfg.sites.iter().all(|x| x.accounts.is_empty()))
             || (self.tab == Tab::Livestreams && self.settings.streamers.is_empty())
     }

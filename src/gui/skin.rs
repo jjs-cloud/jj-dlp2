@@ -406,6 +406,19 @@ pub fn tile(s: Skin, color: Color, selected: bool) -> impl Fn(&Theme, button::St
     }
 }
 
+/// A `tile` whose border pulses with `ph` (0..1) when it is set.
+pub fn tile_pulse(s: Skin, selected: bool, ph: Option<f32>) -> impl Fn(&Theme, button::Status) -> button::Style {
+    let base = tile(s, s.muted, selected);
+    move |th, st| {
+        let mut style = base(th, st);
+        if let Some(ph) = ph {
+            style.border.color = with_alpha(s.accent, 0.3 + 0.7 * ph);
+            style.border.width = 2.0;
+        }
+        style
+    }
+}
+
 /// Faint row background for dense lists; `shaded` alternates rows and `tint` overrides it.
 pub fn stripe_tinted(s: Skin, shaded: bool, tint: Option<Color>) -> impl Fn(&Theme) -> container::Style {
     move |_| container::Style {

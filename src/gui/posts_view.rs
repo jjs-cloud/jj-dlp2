@@ -1,6 +1,6 @@
 //! Views of the Posts monitor and its settings.
 
-use super::posts::{AddOption, AddTarget, PostsMsg, Section, SiteDraft, SiteField, NEW_SITE};
+use super::posts::{AccountKey, AddOption, AddTarget, PostsMsg, Section, SiteDraft, SiteField, NEW_SITE};
 use super::prefs;
 use super::skin::{self, BtnKind, Skin};
 use super::view::{btn_label, card_box, chip, clip, fmt_ago, muted, t, warn_text};
@@ -54,8 +54,8 @@ fn photo_badge<'a>() -> Element<'a, Msg> {
     iced::widget::image::<iced::widget::image::Handle>(handle.clone()).width(28.0).height(20.0).into()
 }
 
-/// One entry of the sidebar lists.
-fn nav_item<'a>(s: Skin, label: String, count: usize, selected: bool, msg: PostsMsg) -> Element<'a, Msg> {
+/// One entry of the sidebar lists; its border pulses with `pulse` (0..1) when that is set.
+fn nav_item<'a>(s: Skin, label: String, count: usize, selected: bool, pulse: Option<f32>, msg: PostsMsg) -> Element<'a, Msg> {
     let count_color = if count > 0 && !selected { s.accent2 } else { s.muted };
     button(
         row![
@@ -68,8 +68,17 @@ fn nav_item<'a>(s: Skin, label: String, count: usize, selected: bool, msg: Posts
     .on_press(send(msg))
     .padding([7.0, 10.0])
     .width(Length::Fill)
-    .style(skin::tile(s, s.muted, selected))
+    .style(skin::tile_pulse(s, selected, pulse))
     .into()
+}
+
+/// The small button that checks one account now; greyed out when `enabled` is false.
+fn refresh_btn<'a>(s: Skin, key: AccountKey, enabled: bool) -> Element<'a, Msg> {
+    button(btn_label(&s, "⟳").size(14))
+        .on_press_maybe(enabled.then(|| send(PostsMsg::CheckAccount(key.0, key.1))))
+        .padding([6.0, 8.0])
+        .style(skin::btn(s, BtnKind::Ghost))
+        .into()
 }
 
 fn card_btn<'a>(s: Skin, label: &'static str, msg: PostsMsg, kind: BtnKind) -> Element<'a, Msg> {
@@ -95,15 +104,15 @@ impl App {
         let acct = p.account.as_ref().map(|(sid, n)| (*sid, n.as_str()));
         let mut nav = Column::new().spacing(4).push(self.section_title(s, "LIBRARY"));
         for sec in [Section::Unviewed, Section::Viewed, Section::Starred] {
-            nav = nav.push(nav_item(s, sec.label().to_string(), p.count(sec, acct), p.section == sec, PostsMsg::SetSection(sec)));
+            nav = nav.push(nav_item(s, sec.label().to_string(), p.count(sec, acct), p.section == sec, None, PostsMsg::SetSection(sec)));
         }
         let failed = p.count(Section::Failed, acct);
         if failed > 0 {
-            nav = nav.push(nav_item(s, "Failed".into(), failed, p.section == Section::Failed, PostsMsg::SetSection(Section::Failed)));
+            nav = nav.push(nav_item(s, "Failed".into(), failed, p.section == Section::Failed, None, PostsMsg::SetSection(Section::Failed)));
         }
         let counted = if matches!(p.section, Section::Viewed | Section::Starred) { p.section } else { Section::Unviewed };
         nav = nav.push(Space::new().height(8)).push(self.section_title(s, "ACCOUNTS"));
-        nav = nav.push(nav_item(s, "All accounts".into(), p.count(counted, None), acct.is_none(), PostsMsg::SetAccount(None)));
+        nav = nav.push(nav_item(s, "All accounts".into(), p.count(counted, None), acct.is_none(), None, PostsMsg::SetAccount(None)));
         for site in &p.cfg.sites {
             if !site.accounts.is_empty() {
                 let name = clip(&site.name, 16);
@@ -114,12 +123,15 @@ impl App {
                 nav = nav.push(muted(&s, title).size(11));
             }
             for a in &site.accounts {
-                let mark = if p.errors.contains_key(&(site.id, a.name.clone())) { "⚠ " } else { "" };
+                let key = (site.id, a.name.clone());
+                let mark = if p.errors.contains_key(&key) { "⚠ " } else { "" };
                 let off = if a.enabled { "" } else { " (off)" };
-                let label = format!("{mark}@{}{off}", clip(&a.name, 16));
+                let label = format!("{mark}{}{off}", clip(&a.name, 14));
                 let selected = p.account.as_ref().is_some_and(|(sid, n)| *sid == site.id && n.eq_ignore_ascii_case(&a.name));
                 let shown = p.count(counted, Some((site.id, a.name.as_str())));
-                nav = nav.push(nav_item(s, label, shown, selected, PostsMsg::SetAccount(Some((site.id, a.name.clone())))));
+                let pulse = p.checking_accounts.contains(&key).then(|| skin::pulse(self.phase));
+                let tile = nav_item(s, label, shown, selected, pulse, PostsMsg::SetAccount(Some(key.clone())));
+                nav = nav.push(row![refresh_btn(s, key, a.enabled), tile].spacing(4).width(Length::Fill).align_y(Alignment::Center));
             }
         }
         let controls = column![
@@ -133,7 +145,7 @@ impl App {
         let mut bottom = Column::new().spacing(10);
         if let Some((sid, name)) = &p.account {
             bottom = bottom.push(
-                button(btn_label(&s, format!("Remove @{}", clip(name, 14))).size(12).width(Length::Fill).align_x(Alignment::Center))
+                button(btn_label(&s, format!("Remove {}", clip(name, 14))).size(12).width(Length::Fill).align_x(Alignment::Center))
                     .on_press(send(PostsMsg::RemoveAccount(*sid, name.clone())))
                     .padding([6.0, 10.0])
                     .width(Length::Fill)
@@ -176,7 +188,7 @@ impl App {
         let mut errors: Vec<(&(posts::SiteId, String), &String)> = p.errors.iter().collect();
         errors.sort();
         for ((_, name), e) in errors {
-            col = col.push(warn_text(&s, format!("⚠ @{name}: {}", clip(e, 200))));
+            col = col.push(warn_text(&s, format!("⚠ {name}: {}", clip(e, 200))));
         }
         if visible.is_empty() {
             let empty = container(self.posts_empty(s)).height(Length::Fill);
@@ -313,7 +325,7 @@ impl App {
 
         let ago = fmt_ago(self.now.saturating_sub(post.sort_time()));
         let meta = row![
-            iced::widget::text(format!("@{}", clip(&post.account, 14))).font(s.font).size(12).color(s.accent2),
+            iced::widget::text(clip(&post.account, 14)).font(s.font).size(12).color(s.accent2),
             muted(&s, ago).size(11),
         ]
         .spacing(6);

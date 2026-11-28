@@ -265,6 +265,7 @@ pub struct PostsState {
     pub confirm_remove: Option<SiteId>,
     pub errors: HashMap<AccountKey, String>,
     pub checking: HashSet<SiteId>,
+    pub checking_accounts: HashSet<AccountKey>,
     next_checks: HashMap<SiteId, u64>,
     pub newest_first: bool,
     pub card_w: f32,
@@ -290,6 +291,7 @@ impl PostsState {
             confirm_remove: None,
             errors: HashMap::new(),
             checking: HashSet::new(),
+            checking_accounts: HashSet::new(),
             next_checks: HashMap::new(),
             newest_first: prefs.newest_first,
             card_w: prefs.card_w,
@@ -447,6 +449,7 @@ impl PostsState {
             PostsEvent::Removed(ids) => self.posts.retain(|p| !ids.contains(&p.id)),
             PostsEvent::Status(st) => {
                 self.checking = st.checking.into_iter().collect();
+                self.checking_accounts = st.checking_accounts.into_iter().collect();
                 self.next_checks = st.next_checks.into_iter().collect();
                 self.errors = st.errors.into_iter().map(|e| ((e.site_id, e.name), e.message)).collect();
             }
@@ -535,6 +538,7 @@ pub enum PostsMsg {
     RemoveSite(SiteId),
     Site(SiteId, SiteField),
     RemoveAccount(SiteId, String),
+    CheckAccount(SiteId, String),
     PickAddSite(AddTarget),
     AddName(String),
     AddAccount,
@@ -664,6 +668,7 @@ impl App {
                 }
                 self.posts_send(PostsCommand::RemoveAccount { site_id: id, name });
             }
+            PostsMsg::CheckAccount(id, name) => self.posts_send(PostsCommand::CheckAccount { site_id: id, name }),
             PostsMsg::PickAddSite(target) => self.posts.add_site = Some(target),
             PostsMsg::AddName(v) => self.posts.add_name = v,
             PostsMsg::AddAccount => self.posts_add_account(),
