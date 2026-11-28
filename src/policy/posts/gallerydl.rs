@@ -82,12 +82,20 @@ fn instagram_user(url: &str) -> Option<String> {
     (valid && tail_ok).then(|| user.to_string())
 }
 
-/// The URL gallery-dl lists for an account: X profiles get `/tweets`, Instagram profiles `/posts/`; others are unchanged.
-pub fn list_url(url: &str) -> String {
+/// The profile URL of an account: Instagram profiles lose a trailing `/posts` and end in `/`; others are unchanged.
+pub fn profile_url(url: &str) -> String {
     let base = url.trim().trim_end_matches('/');
     match source_of(url) {
-        Some(Source::Twitter(_)) => format!("{base}/tweets"),
-        Some(Source::Instagram(_)) => format!("{}/posts/", base.strip_suffix("/posts").unwrap_or(base)),
+        Some(Source::Instagram(_)) => format!("{}/", base.strip_suffix("/posts").unwrap_or(base)),
+        _ => url.trim().to_string(),
+    }
+}
+
+/// The URL gallery-dl lists for an account: X profiles get `/tweets`, Instagram profiles `/posts/`; others are unchanged.
+pub fn list_url(url: &str) -> String {
+    match source_of(url) {
+        Some(Source::Twitter(_)) => format!("{}/tweets", url.trim().trim_end_matches('/')),
+        Some(Source::Instagram(_)) => format!("{}posts/", profile_url(url)),
         None => url.trim().to_string(),
     }
 }
@@ -167,7 +175,7 @@ fn add_instagram(posts: &mut Vec<GalleryPost>, user: &str, url: Option<&str>, me
     }
 }
 
-/// The posts of `user` in `gallery-dl --dump-json` output, in listing order without repeats.
+/// The posts of `user` in `gallery-dl --dump-json` or `--resolve-json` output, in listing order without repeats.
 pub fn parse_listing(json: &str, user: &str) -> Result<Vec<GalleryPost>, String> {
     if json.trim().is_empty() {
         return Ok(Vec::new());
@@ -201,6 +209,31 @@ pub fn newest(mut posts: Vec<GalleryPost>) -> Vec<GalleryPost> {
     posts.sort_by_key(|p| std::cmp::Reverse(p.id.parse::<u64>().unwrap_or(0)));
     posts.truncate(MAX_CANDIDATES);
     posts
+}
+
+/// The id of the newest post by numeric id.
+pub fn latest_id(posts: &[GalleryPost]) -> Option<String> {
+    posts.iter().max_by_key(|p| p.id.parse::<u64>().unwrap_or(0)).map(|p| p.id.clone())
+}
+
+/// What a fast check's listing says about the newest post.
+#[derive(Debug, Clone, PartialEq)]
+pub enum FastResult {
+    /// The newest post is the stored one.
+    Unchanged,
+    /// The newest post differs from the stored one.
+    Changed,
+    /// The listing holds no post of the account.
+    NoPost,
+}
+
+/// Compares the newest post of a fast check's `listed` posts with the `stored` id.
+pub fn fast_result(listed: &[GalleryPost], stored: &str) -> FastResult {
+    match latest_id(listed) {
+        None => FastResult::NoPost,
+        Some(id) if id == stored => FastResult::Unchanged,
+        Some(_) => FastResult::Changed,
+    }
 }
 
 /// The most useful error line of gallery-dl's output, if it printed one.
@@ -302,6 +335,37 @@ mod tests {
         assert_eq!(list_url("https://www.instagram.com/a"), "https://www.instagram.com/a/posts/");
         assert_eq!(list_url("https://www.instagram.com/a/posts"), "https://www.instagram.com/a/posts/");
         assert_eq!(list_url("https://example.com/a/"), "https://example.com/a/");
+    }
+
+    #[test]
+    fn profile_urls_drop_the_posts_tab() {
+        assert_eq!(profile_url("https://www.instagram.com/a"), "https://www.instagram.com/a/");
+        assert_eq!(profile_url("https://www.instagram.com/a/posts/"), "https://www.instagram.com/a/");
+        assert_eq!(profile_url("https://x.com/a/"), "https://x.com/a/");
+    }
+
+    #[test]
+    fn fast_result_compares_the_newest_id() {
+        let post = |id: &str| GalleryPost { id: id.into(), ..Default::default() };
+        let listed = [post("9"), post("12"), post("10")];
+        assert_eq!(latest_id(&listed).as_deref(), Some("12"));
+        assert_eq!(fast_result(&listed, "12"), FastResult::Unchanged);
+        assert_eq!(fast_result(&listed, "9"), FastResult::Changed);
+        assert_eq!(fast_result(&[], "9"), FastResult::NoPost);
+    }
+
+    #[test]
+    fn resolved_listing_of_posts_and_reels_has_no_repeats() {
+        let meta = |id: &str, sub: &str| format!(r#"{{"category": "instagram", "subcategory": "{sub}", "post_id": "{id}", "post_url": "https://www.instagram.com/p/{id}/", "username": "ash", "post_date": "2026-11-27 10:00:00"}}"#);
+        let json = format!(
+            r#"[[2, {a}], [3, "https://cdn.example/a.jpg", {a}], [2, {b}], [3, "ytdl:https://www.instagram.com/reel/b/1.mp4", {b}], [2, {b2}], [3, "ytdl:https://www.instagram.com/reel/b/1.mp4", {b2}]]"#,
+            a = meta("1", "posts"),
+            b = meta("2", "posts"),
+            b2 = meta("2", "reels"),
+        );
+        let posts = parse_listing(&json, "ash").unwrap();
+        assert_eq!(posts.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["1", "2"]);
+        assert!(posts[1].has_video && !posts[0].has_video);
     }
 
     #[test]

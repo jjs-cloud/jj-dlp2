@@ -80,6 +80,11 @@ fn lacks_url(args: &str) -> bool {
     !args.trim().is_empty() && !args.contains("{url}")
 }
 
+/// True for filled-in arguments that have neither `{url}` nor `{profile}`.
+fn lacks_target(args: &str) -> bool {
+    !args.trim().is_empty() && !args.contains("{url}") && !args.contains("{profile}")
+}
+
 /// Unsaved edits to one site's settings card.
 pub struct SiteDraft {
     pub name: String,
@@ -97,6 +102,8 @@ pub struct SiteDraft {
     pub gallery_photos: bool,
     pub gallery_exe: String,
     pub gallery_args: String,
+    pub gallery_fast: bool,
+    pub gallery_fast_args: String,
     pub gallery_download: bool,
     pub gallery_download_args: String,
     pub tiktok_photos: bool,
@@ -131,6 +138,8 @@ impl SiteDraft {
             gallery_photos: site.gallery_dl_photos,
             gallery_exe: site.gallery_dl_path.clone(),
             gallery_args: site.gallery_dl_args.clone(),
+            gallery_fast: site.gallery_dl_fast,
+            gallery_fast_args: site.gallery_dl_fast_args.clone(),
             gallery_download: site.gallery_dl_download,
             gallery_download_args: site.gallery_dl_download_args.clone(),
             tiktok_photos: site.use_tiktok_photos,
@@ -159,7 +168,7 @@ impl SiteDraft {
             "" => Some(None),
             t => t.parse::<u64>().ok().filter(|n| *n >= min).map(Some),
         };
-        if self.name.trim().is_empty() || self.url_template.trim().is_empty() || self.bad_gallery_args() || self.bad_gallery_download_args() {
+        if self.name.trim().is_empty() || self.url_template.trim().is_empty() || self.bad_gallery_args() || self.bad_gallery_fast_args() || self.bad_gallery_download_args() {
             return None;
         }
         Some(PostSite {
@@ -178,6 +187,8 @@ impl SiteDraft {
             gallery_dl_photos: self.gallery_photos,
             gallery_dl_path: self.gallery_exe.clone(),
             gallery_dl_args: self.gallery_args.clone(),
+            gallery_dl_fast: self.gallery_fast,
+            gallery_dl_fast_args: self.gallery_fast_args.clone(),
             gallery_dl_download: self.gallery_download,
             gallery_dl_download_args: self.gallery_download_args.clone(),
             use_tiktok_photos: self.tiktok_photos,
@@ -206,9 +217,14 @@ impl SiteDraft {
         self.gallery_on() && self.gallery_download
     }
 
-    /// True while gallery-dl lists and its listing arguments are filled in without `{url}`.
+    /// True while gallery-dl lists and its listing arguments are filled in without `{url}` or `{profile}`.
     pub fn bad_gallery_args(&self) -> bool {
-        self.gallery_on() && lacks_url(&self.gallery_args)
+        self.gallery_on() && lacks_target(&self.gallery_args)
+    }
+
+    /// True while the fast check is on and its arguments are blank or have neither `{url}` nor `{profile}`.
+    pub fn bad_gallery_fast_args(&self) -> bool {
+        self.gallery_on() && self.gallery_fast && (self.gallery_fast_args.trim().is_empty() || lacks_target(&self.gallery_fast_args))
     }
 
     /// True while gallery-dl downloads and its download arguments are filled in without `{url}`.
@@ -470,6 +486,8 @@ pub enum SiteField {
     GalleryPhotos(bool),
     GalleryExe(String),
     GalleryArgs(String),
+    GalleryFast(bool),
+    GalleryFastArgs(String),
     GalleryDownload(bool),
     GalleryDownloadArgs(String),
     TiktokPhotos(bool),
@@ -695,6 +713,13 @@ impl App {
             SiteField::GalleryPhotos(v) => d.gallery_photos = v,
             SiteField::GalleryExe(v) => d.gallery_exe = v,
             SiteField::GalleryArgs(v) => d.gallery_args = v,
+            SiteField::GalleryFast(v) => {
+                d.gallery_fast = v;
+                if !v {
+                    d.gallery_fast_args.clear();
+                }
+            }
+            SiteField::GalleryFastArgs(v) => d.gallery_fast_args = v,
             SiteField::GalleryDownload(v) => d.gallery_download = v,
             SiteField::GalleryDownloadArgs(v) => d.gallery_download_args = v,
             SiteField::TiktokPhotos(v) => d.tiktok_photos = v,
@@ -768,6 +793,24 @@ mod tests {
         assert!(in_section(&p, Section::Viewed) && in_section(&p, Section::Starred) && !in_section(&p, Section::Unviewed));
         p.state = PostState::Removed;
         assert!(!in_section(&p, Section::Viewed));
+    }
+
+    #[test]
+    fn fast_check_arguments_are_required_while_it_is_on() {
+        let mut d = SiteDraft::from_defaults("Instagram");
+        assert!(d.gallery_fast && !d.bad_gallery_fast_args() && d.build(&PostSite::default()).is_some());
+        d.gallery_fast_args = "  ".into();
+        assert!(d.bad_gallery_fast_args() && d.build(&PostSite::default()).is_none());
+        d.gallery_fast_args = "--post-range 1-1".into();
+        assert!(d.bad_gallery_fast_args());
+        d.gallery_fast_args = "--post-range 1-1 {profile}".into();
+        assert!(!d.bad_gallery_fast_args());
+        d.gallery_fast = false;
+        d.gallery_fast_args.clear();
+        assert!(!d.bad_gallery_fast_args() && d.build(&PostSite::default()).is_some());
+        d.post_lister = PostLister::Off;
+        d.gallery_fast = true;
+        assert!(!d.bad_gallery_fast_args());
     }
 
     #[test]

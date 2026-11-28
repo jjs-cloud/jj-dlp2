@@ -43,8 +43,10 @@ pub struct AccountReport {
     pub error: Option<String>,
     /// A TikTok channel ID that is new or changed, to be stored on the account.
     pub channel_id: Option<String>,
-    /// Log lines for posts whose details needed an extra yt-dlp call.
+    /// Log lines about extra work the check did, such as an extra yt-dlp call or a fast check fallback.
     pub lookups: Vec<String>,
+    /// The newest post id of a finished full gallery-dl listing, to be stored on the account.
+    pub latest_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -157,7 +159,7 @@ pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_vi
 }
 
 async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>, no_video: &HashSet<String>) -> AccountReport {
-    let fail = |e: String| AccountReport { site_id: site.id, name: acct.name.clone(), new_posts: Vec::new(), no_video: Vec::new(), error: Some(e), channel_id: None, lookups: Vec::new() };
+    let fail = |e: String| AccountReport { site_id: site.id, name: acct.name.clone(), new_posts: Vec::new(), no_video: Vec::new(), error: Some(e), channel_id: None, lookups: Vec::new(), latest_id: None };
     match site.post_lister {
         PostLister::GalleryDl => {
             return match gallerydl::source_of(&acct.url) {
@@ -199,12 +201,12 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
         new_posts.push(post);
         lookups.extend(lookup);
     }
-    AccountReport { site_id: site.id, name: acct.name.clone(), new_posts, no_video: Vec::new(), error: None, channel_id, lookups }
+    AccountReport { site_id: site.id, name: acct.name.clone(), new_posts, no_video: Vec::new(), error: None, channel_id, lookups, latest_id: None }
 }
 
 /// Checks an X account with the basic HTML scraper: lists its recent posts from the profile page and keeps those yt-dlp finds a video in.
 async fn check_x_account(site: &PostSite, acct: &Account, user: &str, known: &HashSet<String>, no_video: &HashSet<String>) -> AccountReport {
-    let mut report = AccountReport { site_id: site.id, name: acct.name.clone(), new_posts: Vec::new(), no_video: Vec::new(), error: None, channel_id: None, lookups: Vec::new() };
+    let mut report = AccountReport { site_id: site.id, name: acct.name.clone(), new_posts: Vec::new(), no_video: Vec::new(), error: None, channel_id: None, lookups: Vec::new(), latest_id: None };
     let html = match xprofile::fetch_profile(acct.url.clone(), site.user_agent()).await {
         Ok(h) => h,
         Err(e) => return AccountReport { error: Some(e), ..report },
@@ -234,11 +236,34 @@ fn gallery_entry(post: &GalleryPost, images: bool) -> Entry {
     }
 }
 
-/// Checks an account with gallery-dl: new posts are made from its listing, and X videos are first checked by yt-dlp unless gallery-dl downloads.
+/// Checks an account with gallery-dl: the fast check runs first when on, and the full listing only when the newest post changed.
+/// New posts are made from the listing; X videos are first checked by yt-dlp unless gallery-dl downloads.
 async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: &HashSet<String>, no_video: &HashSet<String>) -> AccountReport {
-    let mut report = AccountReport { site_id: site.id, name: acct.name.clone(), new_posts: Vec::new(), no_video: Vec::new(), error: None, channel_id: None, lookups: Vec::new() };
+    let mut report = AccountReport { site_id: site.id, name: acct.name.clone(), new_posts: Vec::new(), no_video: Vec::new(), error: None, channel_id: None, lookups: Vec::new(), latest_id: None };
     let fail = |report: AccountReport, e: String| AccountReport { error: Some(e), ..report };
-    let out = match run(site.gallery_dl_exe_or_default(), &gallery_cmd(site, &acct.url), LIST_TIMEOUT, &checker_log(site, acct)).await {
+    let log = checker_log(site, acct);
+    if let (Some(cmd), Some(stored)) = (gallery_fast_cmd(site, &acct.url), acct.latest_id.as_deref()) {
+        let out = match run(site.gallery_dl_exe_or_default(), &cmd, LIST_TIMEOUT, &log).await {
+            Ok(o) => o,
+            Err(e) => return fail(report, e.replacen(TIMEOUT_PREFIX, "gallery-dl timed out", 1)),
+        };
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let listed = match gallerydl::parse_listing(&String::from_utf8_lossy(&out.stdout), source.user()) {
+            Ok(t) => t,
+            Err(e) => return fail(report, gallerydl::error_line(&stderr).unwrap_or(e)),
+        };
+        match gallerydl::fast_result(&listed, stored) {
+            gallerydl::FastResult::Unchanged => return report,
+            gallerydl::FastResult::Changed => {}
+            gallerydl::FastResult::NoPost => {
+                if let Some(e) = gallerydl::error_line(&stderr) {
+                    return fail(report, e);
+                }
+                report.lookups.push(format!("Posts: {} @{}: fast check found no post of the account, running the full listing", site.name, acct.name));
+            }
+        }
+    }
+    let out = match run(site.gallery_dl_exe_or_default(), &gallery_cmd(site, &acct.url), LIST_TIMEOUT, &log).await {
         Ok(o) => o,
         Err(e) => return fail(report, e.replacen(TIMEOUT_PREFIX, "gallery-dl timed out", 1)),
     };
@@ -251,6 +276,7 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
         let why = gallerydl::error_line(&stderr).unwrap_or_else(|| "gallery-dl found no posts; the account may be private or Firefox is not logged in".into());
         return fail(report, why);
     }
+    let latest = gallerydl::latest_id(&listed);
     let x_videos_by_ytdlp = matches!(source, Source::Twitter(_)) && !site.gallery_dl_download;
     let mut video_ids = Vec::new();
     for post in gallerydl::newest(listed).into_iter().filter(|p| !known.contains(&p.id) && !no_video.contains(&p.id)) {
@@ -279,6 +305,7 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
         }
     }
     let last_error = check_x_videos(site, acct, source.user(), video_ids, &mut report).await;
+    report.latest_id = latest.filter(|_| last_error.is_none());
     if report.new_posts.is_empty() && report.no_video.is_empty() {
         report.error = last_error;
     }

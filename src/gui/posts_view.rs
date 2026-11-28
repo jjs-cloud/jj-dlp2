@@ -472,12 +472,20 @@ impl App {
             ]
             .spacing(8),
             input_when(
-                "gallery-dl listing arguments ({url} = profile posts URL)",
+                "gallery-dl listing arguments ({url} = profile posts URL, {profile} = profile URL)",
                 posts::DEFAULT_GALLERY_DL_ARGS,
                 &d.gallery_args,
                 SiteField::GalleryArgs,
                 d.bad_gallery_args(),
                 gallery,
+            ),
+            input_when(
+                "Fast check arguments ({url} = profile posts URL, {profile} = profile URL)",
+                "",
+                &d.gallery_fast_args,
+                SiteField::GalleryFastArgs,
+                d.bad_gallery_fast_args(),
+                gallery && d.gallery_fast,
             ),
             input_when(
                 "gallery-dl download arguments ({url} = post URL)",
@@ -492,6 +500,7 @@ impl App {
 
         let toggles = Column::new()
             .spacing(6)
+            .push(toggle_when("Fast check latest post", d.gallery_fast, SiteField::GalleryFast, gallery))
             .push(toggle_when("Download posts with gallery-dl", d.gallery_download, SiteField::GalleryDownload, gallery))
             .push(toggle_when("Download photos directly", d.gallery_photos, SiteField::GalleryPhotos, gallery && !downloads))
             .push(toggle("Use TikTok Photos scraper", d.tiktok_photos, SiteField::TiktokPhotos))

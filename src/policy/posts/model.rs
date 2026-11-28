@@ -24,6 +24,10 @@ pub const DEFAULT_CHECKER_ARGS: &str = "--no-warnings --ignore-errors --flat-pla
 pub const DEFAULT_DOWNLOAD_ARGS: &str = r#"--no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
 /// gallery-dl listing arguments used when a site's own are blank; `{url}` is the profile's posts URL.
 pub const DEFAULT_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --dump-json --post-range 1-5 {url}";
+/// Instagram listing arguments: posts and reels without pinned posts; `{profile}` is the profile URL.
+const INSTAGRAM_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts,reels --option pinned=false --post-range 1-5 {profile}";
+/// Fast check arguments of the Instagram template: the newest post and reel.
+const INSTAGRAM_GALLERY_DL_FAST_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts,reels --option pinned=false --post-range 1-1 {profile}";
 /// gallery-dl download arguments used when a site's own are blank; `{url}` is the post URL.
 pub const DEFAULT_GALLERY_DL_DOWNLOAD_ARGS: &str = "--cookies-from-browser firefox {url}";
 /// gallery-dl path used when a site's own is blank: the bundled binary on Windows/Linux, else PATH.
@@ -154,6 +158,9 @@ pub struct Account {
     /// TikTok channel ID, used when the profile page cannot be resolved by username.
     #[serde(default)]
     pub channel_id: Option<String>,
+    /// Id of the newest post the last full gallery-dl listing found, compared by the fast check.
+    #[serde(default)]
+    pub latest_id: Option<String>,
 }
 
 /// Shown when TikTok will not resolve a username and no channel ID is stored.
@@ -215,6 +222,10 @@ pub struct PostSite {
     pub gallery_dl_path: String,
     /// Blank uses `DEFAULT_GALLERY_DL_ARGS`.
     pub gallery_dl_args: String,
+    /// Lists only the newest post first and runs the full listing when it changes.
+    pub gallery_dl_fast: bool,
+    /// Arguments of the fast check; required while it is on.
+    pub gallery_dl_fast_args: String,
     /// Downloads posts with gallery-dl instead of yt-dlp or direct image downloads.
     pub gallery_dl_download: bool,
     /// Blank uses `DEFAULT_GALLERY_DL_DOWNLOAD_ARGS`.
@@ -269,6 +280,8 @@ impl Default for PostSite {
             gallery_dl_photos: true,
             gallery_dl_path: String::new(),
             gallery_dl_args: String::new(),
+            gallery_dl_fast: false,
+            gallery_dl_fast_args: String::new(),
             gallery_dl_download: false,
             gallery_dl_download_args: String::new(),
             use_tiktok_photos: false,
@@ -353,7 +366,9 @@ impl PostSite {
                 interval_secs: Some(INSTAGRAM_INTERVAL_SECS),
                 url_template: INSTAGRAM_URL_TEMPLATE.into(),
                 post_lister: PostLister::GalleryDl,
-                gallery_dl_args: DEFAULT_GALLERY_DL_ARGS.into(),
+                gallery_dl_args: INSTAGRAM_GALLERY_DL_ARGS.into(),
+                gallery_dl_fast: true,
+                gallery_dl_fast_args: INSTAGRAM_GALLERY_DL_FAST_ARGS.into(),
                 gallery_dl_download: true,
                 gallery_dl_download_args: DEFAULT_GALLERY_DL_DOWNLOAD_ARGS.into(),
                 ..Default::default()
@@ -437,7 +452,7 @@ impl PostSite {
     pub fn account_from_input(&self, input: &str) -> Option<Account> {
         let (name, url) = self.parse_input(input)?;
         let dup = self.accounts.iter().any(|a| a.name.eq_ignore_ascii_case(&name) || a.url == url);
-        (!dup).then_some(Account { name, url, enabled: true, baselined: false, log_stdout: false, log_stderr: false, channel_id: None })
+        (!dup).then_some(Account { name, url, enabled: true, baselined: false, log_stdout: false, log_stderr: false, channel_id: None, latest_id: None })
     }
 
     /// The notice for input `account_from_input` rejected: already added, or not a valid username or URL.
@@ -677,9 +692,25 @@ pub fn checker_cmd(site: &PostSite, url: &str) -> Vec<String> {
     expand(site.checker_or_default(), url, "")
 }
 
+/// Replaces `{url}` (the posts URL) and `{profile}` (the profile URL); the posts URL is appended if neither is present.
+fn expand_gallery(template: &str, url: &str) -> Vec<String> {
+    let (list, profile) = (super::gallerydl::list_url(url), super::gallerydl::profile_url(url));
+    let mut args: Vec<String> = tokenize(template).into_iter().map(|t| t.replace("{url}", &list).replace("{profile}", &profile)).collect();
+    if !template.contains("{url}") && !template.contains("{profile}") {
+        args.push(list);
+    }
+    args
+}
+
 /// gallery-dl arguments that list the posts of a profile URL.
 pub fn gallery_cmd(site: &PostSite, url: &str) -> Vec<String> {
-    expand(site.gallery_dl_args_or_default(), &super::gallerydl::list_url(url), "")
+    expand_gallery(site.gallery_dl_args_or_default(), url)
+}
+
+/// gallery-dl arguments of the fast check; `None` while it is off or has no arguments.
+pub fn gallery_fast_cmd(site: &PostSite, url: &str) -> Option<Vec<String>> {
+    let args = site.gallery_dl_fast_args.trim();
+    (site.gallery_dl_fast && !args.is_empty()).then(|| expand_gallery(args, url))
 }
 
 /// gallery-dl arguments that download one post into `dir` as `{stem}_N.ext`, capped at `max_mb`.
@@ -925,6 +956,33 @@ mod tests {
         assert_eq!(insta.last().map(String::as_str), Some("https://www.instagram.com/a/posts/"));
         site.gallery_dl_args = "--dump-json {url} --post-range 1-5".into();
         assert_eq!(gallery_cmd(&site, "https://x.com/a"), ["--dump-json", "https://x.com/a/tweets", "--post-range", "1-5"]);
+    }
+
+    #[test]
+    fn instagram_preset_lists_posts_and_reels_from_the_profile_url() {
+        let site = PostSite::from_preset(Preset::Instagram);
+        let args = gallery_cmd(&site, "https://www.instagram.com/a/posts/");
+        assert_eq!(args.last().map(String::as_str), Some("https://www.instagram.com/a/"));
+        assert_eq!(args.iter().filter(|a| a.contains("instagram.com")).count(), 1);
+        for flag in ["--resolve-json", "include=posts,reels", "pinned=false", "1-5"] {
+            assert!(args.iter().any(|a| a == flag), "missing {flag}");
+        }
+    }
+
+    #[test]
+    fn fast_check_command_needs_the_toggle_and_arguments() {
+        let mut site = PostSite::from_preset(Preset::Instagram);
+        let fast = gallery_fast_cmd(&site, "https://www.instagram.com/a/").unwrap();
+        assert_eq!(fast.last().map(String::as_str), Some("https://www.instagram.com/a/"));
+        assert!(fast.iter().any(|a| a == "1-1") && !fast.iter().any(|a| a == "1-5"));
+        assert_eq!(gallery_fast_cmd(&PostSite::from_preset(Preset::TwitterX), "https://x.com/a"), None);
+        site.gallery_dl_fast_args = "  ".into();
+        assert_eq!(gallery_fast_cmd(&site, "https://www.instagram.com/a/"), None);
+        site.gallery_dl_fast_args = INSTAGRAM_GALLERY_DL_FAST_ARGS.into();
+        site.gallery_dl_fast = false;
+        assert_eq!(gallery_fast_cmd(&site, "https://www.instagram.com/a/"), None);
+        let (x, blank) = (PostSite::from_preset(Preset::TwitterX), PostSite::default());
+        assert!(!x.gallery_dl_fast && x.gallery_dl_fast_args.is_empty() && !blank.gallery_dl_fast);
     }
 
     #[test]

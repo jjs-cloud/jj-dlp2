@@ -401,6 +401,9 @@ impl PostsMonitor {
             if ar.channel_id.is_some() {
                 acct.channel_id = ar.channel_id.clone();
             }
+            if ar.latest_id.is_some() {
+                acct.latest_id = ar.latest_id.clone();
+            }
             let first = !acct.baselined;
             acct.baselined = true;
             let mut added = Vec::new();
@@ -986,6 +989,34 @@ mod tests {
         assert_eq!(m.account_queue.get(&site_id).map(|q| q.len()), Some(1));
         m.handle(PostsCommand::RemoveAccount { site_id, name: "alice".into() });
         assert!(m.account_queue.get(&site_id).is_none_or(|q| q.is_empty()));
+    }
+
+    #[test]
+    fn a_checked_report_stores_the_latest_post_id_and_keeps_it_when_absent() {
+        let _sb = Sandbox::new("posts-latest-id");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx) = monitor();
+        m.handle(PostsCommand::AddSite(paused_site("Test")));
+        let site_id = m.cfg.sites[0].id;
+        m.handle(PostsCommand::AddAccount { site_id, input: "alice".into() });
+        let report = |latest: Option<&str>| CycleReport {
+            site_ids: vec![site_id],
+            accounts: vec![runner::AccountReport {
+                site_id,
+                name: "alice".into(),
+                new_posts: Vec::new(),
+                no_video: Vec::new(),
+                error: None,
+                channel_id: None,
+                lookups: Vec::new(),
+                latest_id: latest.map(String::from),
+            }],
+        };
+        m.on_checked(report(Some("7")));
+        assert_eq!(m.cfg.sites[0].accounts[0].latest_id.as_deref(), Some("7"));
+        m.on_checked(report(None));
+        assert_eq!(m.cfg.sites[0].accounts[0].latest_id.as_deref(), Some("7"));
     }
 
     #[test]
