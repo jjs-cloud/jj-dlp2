@@ -31,13 +31,7 @@ const INSTAGRAM_GALLERY_DL_FAST_ARGS: &str = "--cookies-from-browser firefox --r
 /// gallery-dl download arguments used when a site's own are blank; `{url}` is the post URL.
 pub const DEFAULT_GALLERY_DL_DOWNLOAD_ARGS: &str = "--cookies-from-browser firefox {url}";
 /// gallery-dl path used when a site's own is blank: the bundled binary on Windows/Linux, else PATH.
-pub const DEFAULT_GALLERY_DL_EXE: &str = if cfg!(windows) {
-    r"bin\gallery-dl\windows\gallery-dl.exe"
-} else if cfg!(target_os = "linux") {
-    "bin/gallery-dl/linux/gallery-dl.bin"
-} else {
-    "gallery-dl"
-};
+pub use crate::api::DEFAULT_GALLERY_DL_EXE;
 /// Arguments used when a site's own are blank; `{url}` is the post URL and the printed line is the stream playlist.
 pub const DEFAULT_M3U8_ARGS: &str = "--no-warnings --no-playlist --get-url {url}";
 const TWITCH_VODS_URL_TEMPLATE: &str = "https://www.twitch.tv/{username}/videos?filter=archives";

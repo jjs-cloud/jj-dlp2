@@ -4,6 +4,7 @@
 // Any changes to the engine should first be approved by the owner.
 // Consider "approval" to be an explicit "engine changes are approved" statement by the owner.
 
+mod broadcast;
 mod checker;
 mod diagnose;
 pub(crate) mod exepath;
@@ -905,6 +906,9 @@ mod e2e {
                 quick_check: false,
                 quick_check_secs: None,
                 restart_stalled: true,
+                stream_checker: Default::default(),
+                gallery_dl_exe: String::new(),
+                gallery_dl_args: String::new(),
             }],
             streamers: vec![Streamer {
                 id: 2,
@@ -1126,6 +1130,9 @@ mod e2e {
                 quick_check: false,
                 quick_check_secs: None,
                 restart_stalled: true,
+                stream_checker: Default::default(),
+                gallery_dl_exe: String::new(),
+                gallery_dl_args: String::new(),
             }],
             streamers: vec![streamer(2, "offline1"), streamer(3, "broken1"), streamer(4, "live1")],
         };

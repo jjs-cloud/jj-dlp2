@@ -337,7 +337,7 @@ impl App {
             let line = line.trim_end();
             if let Some(h) = line.strip_prefix("## ") {
                 lines = lines.push(Space::new().height(8));
-                lines = lines.push(iced::widget::text(format!("v{}", h.trim())).font(s.font).size(16).color(s.accent2));
+                lines = lines.push(iced::widget::text(format!("{}", h.trim())).font(s.font).size(16).color(s.accent2));
             } else if let Some(b) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
                 lines = lines.push(t(&s, format!("•  {b}")).size(13));
             } else if !line.trim().is_empty() {
@@ -2587,6 +2587,38 @@ impl App {
             templates = templates.push(warn_text(&s, CHECKER_FLAG_WARNING));
         }
 
+        let gallery_on = d.gallery_on();
+        let gallery_input = |placeholder: &str, value: &str, f: fn(String) -> DraftField, invalid: bool| -> Element<'a, Msg> {
+            text_input(if gallery_on { placeholder } else { "" }, if gallery_on { value } else { "" })
+                .on_input_maybe(gallery_on.then(|| move |v: String| Msg::Draft(id, f(v))))
+                .padding(5)
+                .size(13)
+                .style(skin::input_required(s, invalid && gallery_on))
+                .into()
+        };
+        let stream_pick = pick_list(StreamChecker::ALL, Some(d.stream_checker), move |c| Msg::Draft(id, DraftField::StreamChecker(c)))
+            .padding(5)
+            .text_size(13)
+            .width(Length::Fill);
+        let stream_col = column![
+            row![
+                cell(labeled("Stream checker", stream_pick.into()), Length::Fixed(200.0)),
+                cell(
+                    labeled(
+                        "Path to gallery-dl executable",
+                        gallery_input(DEFAULT_GALLERY_DL_EXE, &d.gallery_exe, DraftField::GalleryExe, false)
+                    ),
+                    Length::FillPortion(1)
+                ),
+            ]
+            .spacing(8),
+            labeled(
+                "gallery-dl arguments ( {url} = streamer's posts URL )",
+                gallery_input("", &d.gallery_args, DraftField::GalleryArgs, d.gallery_args_missing())
+            ),
+        ]
+        .spacing(2);
+
         let mut recorder_col = column![labeled(
             "Recorder arguments ( {url} = the streamer's URL )",
             field(DEFAULT_RECORDER_ARGS, &d.recorder, DraftField::Recorder)
@@ -2673,6 +2705,7 @@ impl App {
             .push(quick_check)
             .push(color_row)
             .push(templates)
+            .push(stream_col)
             .push(recorder_col)
             .push(actions);
         let form = match saved.filter(|site| site.key().is_none()) {

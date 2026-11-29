@@ -1,7 +1,7 @@
 //! Presets for new sites; only site-specific fields are pre-filled, the rest fall back at run time.
 
 use super::NewSite;
-use crate::api::{FolderLayout, SiteKey};
+use crate::api::{FolderLayout, SiteKey, StreamChecker};
 
 /// Colour given to new blank sites.
 pub const DEFAULT_SITE_COLOR: &str = "#7AA2F7";
@@ -13,6 +13,12 @@ const DEFAULT_ERROR_PATTERNS: &str = "timestamp discontinuity|Packet corrupt";
 const TWITCH_INTERRUPT_PATTERNS: &str =
     "EXT-X-DISCONTINUITY|amazon|twitch-ad|/ad/|admanifest|/ads/|EXT-X-TWITCH-AD|twitch-stitched-ad";
 
+/// Seconds between checks of the Twitter/X preset, which lists a profile's posts each time.
+const TWITTER_X_INTERVAL_SECS: u64 = 300;
+
+/// gallery-dl arguments of the Twitter/X preset: the newest 3 posts, with live cards kept as items.
+const TWITTER_X_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}";
+
 /// Starting point for a new site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Preset {
@@ -21,12 +27,13 @@ pub enum Preset {
     Chaturbate,
     Kick,
     Youtube,
+    TwitterX,
     Blank,
 }
 
 impl Preset {
     /// Every named preset, in dropdown order.
-    pub const NAMED: [Preset; 5] = [Preset::Twitch, Preset::Tiktok, Preset::Chaturbate, Preset::Kick, Preset::Youtube];
+    pub const NAMED: [Preset; 6] = [Preset::Twitch, Preset::Tiktok, Preset::Chaturbate, Preset::Kick, Preset::Youtube, Preset::TwitterX];
 
     /// The key stored on sites made from this preset; `None` for blank.
     pub fn site_key(self) -> Option<SiteKey> {
@@ -36,6 +43,7 @@ impl Preset {
             Preset::Chaturbate => Some(SiteKey::Chaturbate),
             Preset::Kick => Some(SiteKey::Kick),
             Preset::Youtube => Some(SiteKey::Youtube),
+            Preset::TwitterX => Some(SiteKey::TwitterX),
             Preset::Blank => None,
         }
     }
@@ -59,7 +67,7 @@ pub fn key_for_name(name: &str) -> String {
     preset_for_name(name).site_key().map(|k| k.slug().to_string()).unwrap_or_default()
 }
 
-/// A new site for `preset`: name, URL template, checker/recorder arguments and colour; everything else is blank.
+/// A new site for `preset`: name, URL template, checker/recorder arguments and colour (Twitter/X also sets the interval and gallery-dl checker); the rest is blank.
 pub fn new_site(preset: Preset) -> NewSite {
     let (name, url_template, checker, recorder, color) = match preset {
         Preset::Twitch => (
@@ -97,12 +105,19 @@ pub fn new_site(preset: Preset) -> NewSite {
             r#"--fixup never --no-part --replace-in-metadata uploader_id "^@" "" --output "%(uploader_id)s %(epoch>%Y-%m-%d %H_%M_%S)s [%(id)s].%(ext)s" {url}"#,
             "#FF0000",
         ),
+        Preset::TwitterX => (
+            "Twitter/X",
+            "https://x.com/{username}",
+            "--cookies-from-browser firefox --dump-json {urls}",
+            r#"--cookies-from-browser firefox --fixup never --no-part --output "%(uploader_id)s %(epoch>%Y-%m-%d %H_%M_%S)s [%(id)s].%(ext)s" {url}"#,
+            "#1D9BF0",
+        ),
         Preset::Blank => ("", "", "", "", DEFAULT_SITE_COLOR),
     };
     NewSite {
         name: name.into(),
         exe_path: String::new(),
-        interval_secs: None,
+        interval_secs: matches!(preset, Preset::TwitterX).then_some(TWITTER_X_INTERVAL_SECS),
         checker_args: checker.into(),
         recorder_args: recorder.into(),
         url_template: url_template.into(),
@@ -151,6 +166,9 @@ pub fn new_site(preset: Preset) -> NewSite {
         quick_check: matches!(preset, Preset::Tiktok),
         quick_check_secs: None,
         restart_stalled: true,
+        stream_checker: if matches!(preset, Preset::TwitterX) { StreamChecker::GalleryDl } else { StreamChecker::YtDlp },
+        gallery_dl_exe: String::new(),
+        gallery_dl_args: if matches!(preset, Preset::TwitterX) { TWITTER_X_GALLERY_DL_ARGS.into() } else { String::new() },
     }
 }
 
@@ -197,6 +215,20 @@ mod tests {
             assert!(!new_site(preset).quick_check);
         }
         assert!(new_site(Preset::Tiktok).quick_check);
+    }
+
+    #[test]
+    fn twitter_x_preset_lists_with_gallery_dl_every_five_minutes() {
+        let x = new_site(Preset::TwitterX);
+        assert_eq!((x.stream_checker, x.interval_secs), (StreamChecker::GalleryDl, Some(300)));
+        assert!(x.gallery_dl_args.contains("cards=ytdl") && x.gallery_dl_args.contains("--post-range 1-3") && x.gallery_dl_args.contains("{url}"));
+        assert!(x.gallery_dl_exe.is_empty());
+        assert!(matches!(preset_for_name("twitter/x"), Preset::TwitterX));
+        for preset in [Preset::Twitch, Preset::Tiktok, Preset::Chaturbate, Preset::Kick, Preset::Youtube, Preset::Blank] {
+            let site = new_site(preset);
+            assert_eq!(site.stream_checker, StreamChecker::YtDlp);
+            assert!(site.gallery_dl_args.is_empty() && site.interval_secs.is_none());
+        }
     }
 
     #[test]

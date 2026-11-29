@@ -2,7 +2,7 @@
 
 use crate::api::{
     now_secs, Command, Control, EngineClient, Event, FolderLayout, GlobalNotify, ProcessInfo, Quality, RecorderId, RecorderState, Settings,
-    Site, SiteId, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, LOG_HISTORY_MAX,
+    Site, SiteId, StreamChecker, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, LOG_HISTORY_MAX,
 };
 use crate::engine::{logfile, EngineParts};
 use crate::settings;
@@ -107,6 +107,9 @@ pub struct NewSite {
     pub quick_check: bool,
     pub quick_check_secs: Option<u64>,
     pub restart_stalled: bool,
+    pub stream_checker: StreamChecker,
+    pub gallery_dl_exe: String,
+    pub gallery_dl_args: String,
 }
 
 impl NewSite {
@@ -166,6 +169,9 @@ impl NewSite {
             quick_check: self.quick_check,
             quick_check_secs: self.quick_check_secs,
             restart_stalled: self.restart_stalled,
+            stream_checker: self.stream_checker,
+            gallery_dl_exe: self.gallery_dl_exe,
+            gallery_dl_args: self.gallery_dl_args,
         }
     }
 }
@@ -2100,6 +2106,9 @@ mod tests {
             quick_check: false,
             quick_check_secs: None,
             restart_stalled: true,
+            stream_checker: StreamChecker::default(),
+            gallery_dl_exe: String::new(),
+            gallery_dl_args: String::new(),
         }
     }
 
@@ -2210,6 +2219,9 @@ mod e2e {
                 quick_check: false,
                 quick_check_secs: None,
                 restart_stalled: true,
+                stream_checker: StreamChecker::default(),
+                gallery_dl_exe: String::new(),
+                gallery_dl_args: String::new(),
             }));
             let ev = wait_for(&mut p, 10, |e| matches!(e, PolicyEvent::Settings(s) if !s.sites.is_empty())).await;
             let PolicyEvent::Settings(s) = ev else { unreachable!() };

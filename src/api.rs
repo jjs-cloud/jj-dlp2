@@ -94,6 +94,14 @@ pub const DEFAULT_EXE: &str = if cfg!(windows) {
 } else {
     "yt-dlp"
 };
+/// gallery-dl path used when a site's own is blank: the bundled binary on Windows/Linux, else PATH.
+pub const DEFAULT_GALLERY_DL_EXE: &str = if cfg!(windows) {
+    r"bin\gallery-dl\windows\gallery-dl.exe"
+} else if cfg!(target_os = "linux") {
+    "bin/gallery-dl/linux/gallery-dl.bin"
+} else {
+    "gallery-dl"
+};
 pub const DEFAULT_INTERVAL_SECS: u64 = 60;
 pub const DEFAULT_END_AFTER_MINUTES: u64 = 30;
 pub const DEFAULT_FILE_EXISTS_GRACE_SECS: u64 = 60;
@@ -136,6 +144,27 @@ impl std::fmt::Display for FolderLayout {
             FolderLayout::Site => write!(f, "site{sep}"),
             FolderLayout::StreamerSite => write!(f, "streamer{sep}site{sep}"),
             FolderLayout::SiteStreamer => write!(f, "site{sep}streamer{sep}"),
+        }
+    }
+}
+
+/// What finds a streamer's live broadcast: yt-dlp checks the streamer's URL, gallery-dl lists the profile's newest posts for broadcast links.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum StreamChecker {
+    #[default]
+    YtDlp,
+    GalleryDl,
+}
+
+impl StreamChecker {
+    pub const ALL: [StreamChecker; 2] = [StreamChecker::YtDlp, StreamChecker::GalleryDl];
+}
+
+impl std::fmt::Display for StreamChecker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            StreamChecker::YtDlp => write!(f, "yt-dlp"),
+            StreamChecker::GalleryDl => write!(f, "gallery-dl"),
         }
     }
 }
@@ -261,6 +290,15 @@ pub struct Site {
     /// Stop and restart a recording that has stalled.
     #[serde(default = "default_true")]
     pub restart_stalled: bool,
+    /// What finds live broadcasts: yt-dlp alone, or gallery-dl listing the profile's posts first.
+    #[serde(default)]
+    pub stream_checker: StreamChecker,
+    /// Blank uses `DEFAULT_GALLERY_DL_EXE`; only used with the gallery-dl stream checker.
+    #[serde(default)]
+    pub gallery_dl_exe: String,
+    /// gallery-dl listing arguments (`{url}` = the profile's posts URL); no fallback, required with the gallery-dl stream checker.
+    #[serde(default)]
+    pub gallery_dl_args: String,
 }
 
 /// Serde default for fields that are on unless a saved file says otherwise.
@@ -290,6 +328,10 @@ impl Site {
 
     pub fn recorder_or_default(&self) -> &str {
         or_default(&self.recorder_args, DEFAULT_RECORDER_ARGS)
+    }
+
+    pub fn gallery_dl_exe_or_default(&self) -> &str {
+        or_default(&self.gallery_dl_exe, DEFAULT_GALLERY_DL_EXE)
     }
 
     pub fn interval_or_default(&self) -> u64 {
@@ -695,6 +737,18 @@ mod tests {
     }
 
     #[test]
+    fn old_sites_json_without_gallery_dl_fields_loads_as_yt_dlp() {
+        let mut v = serde_json::to_value(site_with(false, None)).unwrap();
+        for k in ["stream_checker", "gallery_dl_exe", "gallery_dl_args"] {
+            v.as_object_mut().unwrap().remove(k);
+        }
+        let site: Site = serde_json::from_value(v).unwrap();
+        assert_eq!(site.stream_checker, StreamChecker::YtDlp);
+        assert!(site.gallery_dl_exe.is_empty() && site.gallery_dl_args.is_empty());
+        assert_eq!(site.gallery_dl_exe_or_default(), DEFAULT_GALLERY_DL_EXE);
+    }
+
+    #[test]
     fn old_sites_json_without_site_key_still_loads() {
         let mut v = serde_json::to_value(site_with(false, None)).unwrap();
         v.as_object_mut().unwrap().remove("site_key");
@@ -757,6 +811,9 @@ mod tests {
             quick_check: false,
             quick_check_secs: None,
             restart_stalled: true,
+            stream_checker: StreamChecker::default(),
+            gallery_dl_exe: String::new(),
+            gallery_dl_args: String::new(),
         }
     }
 

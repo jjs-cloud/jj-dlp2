@@ -10,6 +10,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - All of a site's streamers are checked in a single yt-dlp call, except streamers that set their own check interval, which are checked separately from the batch (see [Streamer settings](#streamer-settings))
 - Check interval - How often to run the yt-dlp checker command for that site, counted from when the previous check has finished. A streamer can set its own interval
 - Checker command - The yt-dlp arguments or options to pass when checking for livestreams. Whether it uses `--dump-json` or `--simulate` is detected from the arguments (see [Settings tab](#settings-tab))
+- Stream checker - A site can find livestreams with yt-dlp alone, or with gallery-dl listing an X profile's newest posts for livestream links that yt-dlp then checks (see [Twitter/X livestreams](#twitterx-livestreams))
 - Live time - Shows how long each live streamer has been live (see [Live time](#live-time))
 - Last live - Shows how long ago each offline streamer was last live, and looks up the time for Twitch streamers at launch (see [Last live](#last-live))
 - Consider a stream ended after (minutes) - How long a streamer must go unseen live before the live time resets, per site
@@ -434,7 +435,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 - Checker problems
     - An unexpected yt-dlp error is shown as a warning line under the site header, and the last check is shown as failed
-    - A channel that is simply offline is not a problem
+    - A channel that is simply offline is not a problem. A Twitter/X livestream that X reports as no longer available is not a problem either
+    - A gallery-dl listing that fails, for example because Firefox is not logged in to X, is shown the same way. The error names the streamer, so only that streamer's live time stops ending (see [Twitter/X livestreams](#twitterx-livestreams))
     - An error that names a streamer, such as a channel that does not exist, only stops that streamer's live time from ending. The other streamers of the site carry on as normal. An error that does not name a streamer, and a check that fails without printing any error, stops it for every streamer of the site (see [Live time](#live-time))
     - A check that fails without printing any error is also reported
     - Checker arguments that contain neither `--dump-json` nor `--simulate` are shown the same way, with a hint to add one of them. The checker is not run until the arguments are fixed (see [Settings tab](#settings-tab))
@@ -839,6 +841,19 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - A message that the limit has been reached - Once for each live time
     - A message that the check failed, with the reason - When the checker cannot be run or reports an error
 - A change to the setting applies from the next recording that ends, and turning it off also cancels a quick check that is waiting
+
+## Twitter/X livestreams
+
+- How it works - A site whose **Stream checker** is **gallery-dl** checks each streamer in two steps
+    - gallery-dl lists the newest posts of the streamer's X profile, and jj-dlp looks in the posts' text for livestream links (`x.com/i/broadcasts/...`)
+    - yt-dlp checks each link found, using the site's **Checker arguments**. A link that is live makes the streamer live, and the recording is made from that link
+- The streamer must post - A livestream is only found when the streamer's post for it contains the livestream link. X has no other way to list a profile's livestreams, so a livestream started without a post is not found
+- Twitter/X template - Uses the URL template `https://x.com/{username}`, **Check every** 300 seconds, and the gallery-dl arguments `--cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}`. Firefox must be logged in to X
+    - The newest 3 posts are listed, so a livestream post is still found when the streamer posts something else after it
+- While a streamer is live, only yt-dlp is run for it. The profile is listed again after the livestream ends, which keeps the number of requests to X low
+- A livestream that X reports as no longer available is not checked again while it is in the newest posts. This is kept in memory only, so after jj-dlp starts, each link in the newest posts is checked once more
+- A live link that belongs to another account, such as a livestream the streamer shared, is ignored
+- X may limit how often a profile can be listed. With many streamers on one site, use a longer **Check every**
 
 ## Intro delay
 
@@ -1538,7 +1553,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Site list - Chooses the site whose Site card is shown. Shown at the top of the page, above the Site card
         - It lists every site you have set up and every site template that has no site yet, followed by **New site**
         - Site templates - Pre-created settings for some popular sites. A template does not need to be chosen before streamers can be added. Its site is created when the first streamer is added to it from the Livestreams tab, and choosing the template here is for editing the site's settings first (see [Livestreams tab](#livestreams-tab))
-        - A template fills in the site name, URL template, checker arguments, recorder arguments, site color and the interrupt and error patterns. Every other field is left blank, so it uses the default (see [Site defaults](#site-defaults))
+        - A template fills in the site name, URL template, checker arguments, recorder arguments, site color and the interrupt and error patterns. Every other field is left blank, so it uses the default (see [Site defaults](#site-defaults)). The **Twitter/X** template also fills in **Check every** (300 seconds), **Stream checker** and the gallery-dl arguments (see [Twitter/X livestreams](#twitterx-livestreams))
         - Choosing a template that has no site yet adds the site and shows its Site card
         - Choosing a template for a site that already exists does not add a second site (names are compared ignoring case). The Site card of the existing site is shown instead
         - While no site is chosen, such as before any site has been added, the list shows `Site` and no Site card is shown
@@ -1556,7 +1571,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - A field that can be left blank shows its default as grey hint text (see [Site defaults](#site-defaults))
         - Site name (example) - The display name for the site. Required, with no default. The field has a red border while it is blank, and Save changes is unavailable until it has a name
         - URL template (example) - The stream address for the site, with `{username}` where the streamer's name goes. Set this before adding streamers to the site. Required, with no default. The field has a red border while it is blank, and Save changes is unavailable until it has a value
-        - Check every (seconds) - How often to run the yt-dlp checker command for that site, in seconds, from 5 up (default 60). The time is counted from when the previous check has finished, so a slow check does not shorten it. Save changes is unavailable until it is blank or a whole number of at least 5. A streamer can set its own value in its settings (see [Streamer settings](#streamer-settings))
+        - Check every (seconds) - How often to run the yt-dlp checker command for that site, in seconds, from 5 up (default 60, and 300 for the Twitter/X template). The time is counted from when the previous check has finished, so a slow check does not shorten it. Save changes is unavailable until it is blank or a whole number of at least 5. A streamer can set its own value in its settings (see [Streamer settings](#streamer-settings))
 																														  
         - Consider a stream ended after (minutes) - How many minutes the checker must go without seeing the streamer live before the live time is cleared, from 1 up (default 30). Save changes is unavailable until it is blank or a whole number of at least 1 (see [Live time](#live-time))
 																																																																																									
@@ -1594,6 +1609,13 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Checker arguments - The yt-dlp arguments or options to pass when checking for livestreams. Leave blank to use `--dump-json {urls}`
             - The output format is detected from the arguments. `--dump-json` (or `-j`) reads one JSON line per live stream, and `--simulate` (or `-s`) reads the lines printed by `--print`. If both are present, `--dump-json` is used
             - A warning is shown under the field when the arguments have neither, because no live streams can be detected without one of them (see [Problems](#problems))
+            - While **Stream checker** is **gallery-dl**, these arguments are used to check the livestream links that gallery-dl finds, with `{urls}` standing for those links
+        - Stream checker - Chooses what finds a streamer's livestream. **yt-dlp** (the default) checks each streamer's URL directly. **gallery-dl** lists the newest posts of the streamer's X profile for a livestream link, and yt-dlp then checks each link found (see [Twitter/X livestreams](#twitterx-livestreams))
+            - Choosing **yt-dlp** blanks the two gallery-dl fields below and turns them off. The text in them is cleared, so it is gone if **gallery-dl** is chosen again before the card is reverted
+            - The **Twitter/X** template starts with **gallery-dl**
+        - Path to gallery-dl executable - The full path to gallery-dl, just `gallery-dl` if it is on your `PATH`, or a relative path (see [gallery-dl path](#gallery-dl-path)). Leave blank to use the bundled gallery-dl for your platform. The hint shows the path that will be used. Blank and turned off while **Stream checker** is **yt-dlp**
+        - gallery-dl arguments ( {url} = streamer's posts URL ) - The gallery-dl arguments that list a streamer's profile posts, with `{url}` where the profile's posts address goes (it is added at the end if the arguments have no `{url}`). The listing must be printed with `--dump-json`. Required while **Stream checker** is **gallery-dl**, and there is no default: the field has a red border, and Save changes (or Add site) is unavailable, while it is blank. Blank and turned off while **Stream checker** is **yt-dlp**
+            - Use `-o cards=ytdl` so a post that only holds a livestream card is listed, and `--post-range 1-3` to list only the newest 3 posts
         - Recorder arguments - The yt-dlp arguments or options to pass when downloading a livestream. Leave blank to use the default`
             - A warning is shown under the field when `--no-part` is missing, because the recording file cannot be verified without it. Not shown while the field is blank, because the default has `--no-part` (see [Recording file checks](#recording-file-checks))
         - Output folder - The path to save the livestream file. Leave blank to use the global output folder, and the hint shows the full path of the global output folder
@@ -1738,6 +1760,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Blank fields - Most Site card fields can be left blank. A blank field uses the default shown as grey hint text in the field
     - The default is applied each time it is needed and is not saved in the site, so a default changed in a later version applies to every site that leaves the field blank
     - A value typed in the field is used instead of the default
+    - **gallery-dl arguments** have no default. They start blank, and they are required while **Stream checker** is **gallery-dl** (see [Settings tab](#settings-tab))
     - **Site name** and **URL template** have no defaults and start blank. **Output folder** uses the global output folder when blank (see [Settings tab](#settings-tab))
     - **Interrupt patterns** and **Error patterns** are the exception. A blank field is only possible while both switches of its row are off, and it is not replaced by a default (see [Output warnings](#output-warnings))
 - Site templates only fill in the site-specific fields, so a site made from a template uses the defaults for everything else (see [Settings tab](#settings-tab))
@@ -1764,6 +1787,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Linux - `bin/gallery-dl/linux/gallery-dl.bin`
     - Other systems - `gallery-dl`, found through your `PATH`
 - A relative path is searched, and Linux files are made executable, in the same way as for yt-dlp (see [yt-dlp path](#yt-dlp-path))
+- A Site card's **Path to gallery-dl executable** is used while its **Stream checker** is **gallery-dl** (see [Twitter/X livestreams](#twitterx-livestreams)). It is separate from the path of a Posts site
 
 ## Process panel
 

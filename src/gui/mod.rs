@@ -204,6 +204,9 @@ pub struct SiteDraft {
     pub quick_check_secs: String,
     pub restart_stalled: bool,
     pub paused: bool,
+    pub stream_checker: StreamChecker,
+    pub gallery_exe: String,
+    pub gallery_args: String,
 }
 
 impl SiteDraft {
@@ -261,6 +264,9 @@ impl SiteDraft {
             quick_check_secs: opt_text(s.quick_check_secs),
             restart_stalled: s.restart_stalled,
             paused: s.paused,
+            stream_checker: s.stream_checker,
+            gallery_exe: s.gallery_dl_exe.clone(),
+            gallery_args: s.gallery_dl_args.clone(),
         }
     }
 
@@ -320,6 +326,9 @@ impl SiteDraft {
             quick_check_secs: opt_text(n.quick_check_secs),
             restart_stalled: n.restart_stalled,
             paused: n.paused,
+            stream_checker: n.stream_checker,
+            gallery_exe: n.gallery_dl_exe,
+            gallery_args: n.gallery_dl_args,
         }
     }
 
@@ -414,6 +423,16 @@ impl SiteDraft {
             || (self.errors_active(parsing_off) && self.error_patterns.trim().is_empty())
     }
 
+    /// True while gallery-dl is the stream checker.
+    pub fn gallery_on(&self) -> bool {
+        self.stream_checker == StreamChecker::GalleryDl
+    }
+
+    /// True while gallery-dl is the stream checker and its arguments are blank.
+    pub fn gallery_args_missing(&self) -> bool {
+        self.gallery_on() && self.gallery_args.trim().is_empty()
+    }
+
     /// Takes every field shown on the Notifications tab from `d`, leaving the rest.
     fn copy_notify_from(&mut self, d: &SiteDraft) {
         self.notify = d.notify;
@@ -467,6 +486,7 @@ impl SiteDraft {
             || !self.ntfy_ok(global_topic)
             || self.split_invalid()
             || self.patterns_missing(parsing_off)
+            || self.gallery_args_missing()
         {
             return None;
         }
@@ -522,6 +542,9 @@ impl SiteDraft {
             quick_check_secs: self.quick_check_secs()?,
             restart_stalled: self.restart_stalled,
             paused: self.paused,
+            stream_checker: self.stream_checker,
+            gallery_dl_exe: if self.gallery_on() { self.gallery_exe.trim().to_string() } else { String::new() },
+            gallery_dl_args: if self.gallery_on() { self.gallery_args.trim().to_string() } else { String::new() },
         })
     }
 }
@@ -565,6 +588,9 @@ pub enum DraftField {
     FileCheckInterval(String),
     Checker(String),
     Recorder(String),
+    StreamChecker(StreamChecker),
+    GalleryExe(String),
+    GalleryArgs(String),
     UrlTemplate(String),
     Output(String),
     Paused(bool),
@@ -1674,6 +1700,15 @@ impl App {
                         DraftField::FileCheckInterval(v) => d.file_check_interval = v,
                         DraftField::Checker(v) => d.checker = v,
                         DraftField::Recorder(v) => d.recorder = v,
+                        DraftField::StreamChecker(v) => {
+                            d.stream_checker = v;
+                            if v == StreamChecker::YtDlp {
+                                d.gallery_exe.clear();
+                                d.gallery_args.clear();
+                            }
+                        }
+                        DraftField::GalleryExe(v) => d.gallery_exe = v,
+                        DraftField::GalleryArgs(v) => d.gallery_args = v,
                         DraftField::UrlTemplate(v) => d.url_template = v,
                         DraftField::Output(v) => d.output = v,
                         DraftField::Paused(v) => d.paused = v,
@@ -2208,6 +2243,21 @@ mod tests {
         d.interval = "30".into();
         assert_eq!(d.to_options().interval_secs, Some(30));
         assert!(!d.invalid());
+    }
+
+    #[test]
+    fn gallery_checker_needs_arguments_and_yt_dlp_keeps_its_fields_blank() {
+        let mut d = SiteDraft::from_defaults("Mine", Preset::Blank);
+        d.url_template = "https://x.com/{username}".into();
+        assert!(!d.gallery_on() && d.to_new_site("", false).is_some());
+        d.stream_checker = StreamChecker::GalleryDl;
+        assert!(d.gallery_args_missing() && d.to_new_site("", false).is_none());
+        d.gallery_args = " --dump-json {url} ".into();
+        let site = d.to_new_site("", false).unwrap();
+        assert_eq!((site.stream_checker, site.gallery_dl_args.as_str()), (StreamChecker::GalleryDl, "--dump-json {url}"));
+        d.stream_checker = StreamChecker::YtDlp;
+        let site = d.to_new_site("", false).unwrap();
+        assert!(site.gallery_dl_args.is_empty() && site.gallery_dl_exe.is_empty());
     }
 
     #[test]

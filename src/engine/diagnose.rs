@@ -3,7 +3,15 @@
 use super::preflight;
 
 /// ERROR text that is normal during checks because the channel is simply offline.
-const BENIGN: [&str; 6] = ["not currently live", "currently offline", "currently away", "live event will begin", "private show", "hidden session"];
+const BENIGN: [&str; 7] = [
+    "not currently live",
+    "currently offline",
+    "currently away",
+    "live event will begin",
+    "private show",
+    "hidden session",
+    "this broadcast is no longer available",
+];
 
 /// An unexpected yt-dlp error, with a fix when it is a known setup problem.
 #[derive(Debug, Clone, PartialEq)]
@@ -142,6 +150,13 @@ mod tests {
     fn offline_errors_are_not_problems() {
         assert!(is_benign(OFFLINE));
         assert!(check_problem(&lines(&[OFFLINE]), false, Some(1), false).is_none());
+    }
+
+    #[test]
+    fn an_ended_x_broadcast_is_not_a_problem() {
+        let ended = "ERROR: [twitter:broadcast] 2QnyVQbvzpRAEp: This broadcast is no longer available";
+        assert!(check_problem(&lines(&[ended]), false, Some(1), false).is_none());
+        assert!(error_problems(&lines(&[ended])).is_empty());
     }
 
     #[test]
