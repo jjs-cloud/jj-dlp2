@@ -16,7 +16,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Consider a stream ended after (minutes) - How long a streamer must go unseen live before the live time resets, per site
 - Pause checking - Stops a site's streamers from being checked, per site or per streamer, while recordings that are already running carry on (see [Settings tab](#settings-tab) and [Streamer settings](#streamer-settings))
 - Quick check - Checks a streamer again on its own shortly after its recording ends, so a stream that starts again is picked up without waiting for the site's next check, per site and per streamer (see [Quick check](#quick-check))
-- Checking outline - Outlines the streamer the checker is on right now, one at a time as each result comes in. (see [Livestreams tab](#livestreams-tab))
+- Checking outline - Outlines the streamer the checker is on right now, one at a time as each result comes in. Can be turned off, for the Livestreams tab and for the Posts tab separately (see [Livestreams tab](#livestreams-tab) and [Settings tab](#settings-tab))
 
 ### Recording
 
@@ -210,7 +210,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
                 - `STALLED N×` - Hides the chip and keeps the streamer's stall count, in the same way as the **Clear warnings** button (see [Recording file checks](#recording-file-checks))
                 - The row color goes back to normal once no warning chip is left showing on the row
         - Row color - The whole row turns red while a recording is stalled, and yellow while `STALLED N×` is shown after the recording has recovered, or while `RESTARTED N×`, `INTERRUPT N×` or `ERROR N×` is shown. Red is used when a recording is stalled together with a yellow chip, and the row returns to its normal color when the chips disappear. A chip colors the row only while **Flash** is turned on for its kind on the site (see [Settings tab](#settings-tab))
-        - Checking outline - The border of the row pulses while the checker is on that streamer. A site's streamers are checked one at a time, so during its regular check the outline moves down the list as each result comes in, and it stops when the check ends
+        - Checking outline - The border of the row pulses while the checker is on that streamer, unless **Outline the streamer being checked** is off (see [Settings tab](#settings-tab)). A site's streamers are checked one at a time, so during its regular check the outline moves down the list as each result comes in, and it stops when the check ends
             - Only the streamer being checked is outlined, never the ones still waiting. It also shows during a quick check, and during the first check of a newly added streamer (see [Quick check](#quick-check))
             - The row's red or yellow color is kept, and only its border changes to the outline
             - Twitter/X sites with gallery-dl - A profile is outlined while its newest posts are listed, and while the livestream links found in them are checked (see [Twitter/X livestreams](#twitterx-livestreams))
@@ -1062,7 +1062,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Library - **Unviewed**, **Viewed** and **Starred**, each with the number of posts in it, and **Failed** while at least one download has failed. The numbers follow the selected account
         - Accounts - **All accounts** and each account, with the number of unviewed posts, or the number of viewed or starred posts while **Viewed** or **Starred** is selected. The accounts are grouped under the name of their site, with the time to that site's next check beside the name (example: `<site> • 59s`). The time is replaced by `checking…` while that site's check is running, and by `paused` while checking is paused for the site. A site with no accounts is not shown, and a site whose accounts are all turned off shows only its name. An account whose last check failed is marked with `⚠`, and an account that is paused is marked `(off)`
         - Refresh button - The `⟳` button to the left of each account's name. It checks only that account right away, without checking the site's other accounts, and it works while the site's checking is paused. It is unavailable for an account that is turned off. Nothing happens when the account's site is already being checked or the account is already being checked, and no message is shown when the check finishes
-        - Checking pulse - The border of an account's entry pulses while that account's checker or lister is running, whether it was started by the refresh button, by adding the account or by the site's regular check. During a site's regular check only the account being checked pulses, and the pulse stops when its check ends. The pulse is paused while another tab is showing
+        - Checking pulse - The border of an account's entry pulses, unless **Outline the account being checked on Posts** is off (see [Settings tab](#settings-tab)), while that account's checker or lister is running, whether it was started by the refresh button, by adding the account or by the site's regular check. During a site's regular check only the account being checked pulses, and the pulse stops when its check ends. The pulse is paused while another tab is showing
         - Remove button - Shown at the bottom of the sidebar while an account is selected, as `Remove <username>`. Pressing it stops watching that account right away, without asking, and the sidebar goes back to **All accounts**. The posts that were already found are removed from the list too, along with their thumbnails. Downloaded files stay where they were saved
         - **Check all now** - Checks every site right away
         - **Pause all** and **Resume all** - Pause or resume checking on every site at once. The button shows **Resume all** while every site is paused. The setting is saved per site, so it matches the **Pause checking** switch of each site (see [Posts site settings](#posts-site-settings))
@@ -1718,6 +1718,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Only the size is remembered, not the position, so the window always opens centered on the screen
         - A window that would not fit the screen, such as with a large display scale setting, opens smaller, leaving room for the title bar and the taskbar, and stays centered
         - Reset button - Shown in the card header. Resizes the window to the standard size right away. If **Remember window size** is on, that size is also saved
+    - Checking outline card - Turns the outline of the item the checker is on on and off, for the Livestreams tab and for the Posts tab. Changes apply immediately and are saved in `gui.json`
+        - Outline the streamer being checked - Outlines the streamer row that is being checked, in the normal view and in Compact view (default on) (see [Livestreams tab](#livestreams-tab))
+        - Outline the account being checked on Posts - Outlines the account in the Posts sidebar that is being checked (default on) (see [Posts](#posts))
+        - With a toggle off, nothing is outlined on that tab, and the fast animation tick is not started for it
     - Log card - Sets how many messages the Log tab keeps and which words color them (see [Log tab](#log-tab)). Changes apply immediately
         - Buffer Length - How many messages the Log tab shows, from 100 to 5000 in steps of 100 (default 500)
         - Values are saved when you release the slider
@@ -1726,7 +1730,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - A message that contains any word of a list is colored with it. The match is not case sensitive. If a message matches more than one list, red wins over amber and amber over green
         - Empty entries are ignored, and an empty list colors nothing
         - Reset colors button - Shown in the card header. Sets the three lists back to their defaults
-    - The Compact view card is shown beside the Display, Updates, Window and Log cards when the window is at least 1000 px wide. When it is narrower, the cards are stacked
+    - The Compact view card is shown beside the Display, Updates, Window, Checking outline and Log cards when the window is at least 1000 px wide. When it is narrower, the cards are stacked
 
 		   
 											   

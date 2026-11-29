@@ -130,6 +130,8 @@ struct Prefs {
     win_h: f32,
     wrap_output: bool,
     wrap_logs: bool,
+    outline_streamers: bool,
+    outline_posts: bool,
     files: FilesPrefs,
     posts: PostsPrefs,
     extra_drives: Vec<String>,
@@ -199,6 +201,8 @@ impl Default for Prefs {
             win_h: WIN_DEFAULT_H,
             wrap_output: true,
             wrap_logs: true,
+            outline_streamers: true,
+            outline_posts: true,
             files: FilesPrefs::default(),
             posts: PostsPrefs::default(),
             extra_drives: Vec::new(),
@@ -507,6 +511,30 @@ pub fn load_wrap_logs() -> bool {
 pub fn save_wrap_logs(on: bool) {
     let mut prefs = read();
     prefs.wrap_logs = on;
+    write(&prefs);
+}
+
+/// Reads whether the streamer being checked is outlined on the Livestreams tab.
+pub fn load_outline_streamers() -> bool {
+    read().outline_streamers
+}
+
+/// Saves whether the streamer being checked is outlined on the Livestreams tab.
+pub fn save_outline_streamers(on: bool) {
+    let mut prefs = read();
+    prefs.outline_streamers = on;
+    write(&prefs);
+}
+
+/// Reads whether the account being checked is outlined on the Posts tab.
+pub fn load_outline_posts() -> bool {
+    read().outline_posts
+}
+
+/// Saves whether the account being checked is outlined on the Posts tab.
+pub fn save_outline_posts(on: bool) {
+    let mut prefs = read();
+    prefs.outline_posts = on;
     write(&prefs);
 }
 

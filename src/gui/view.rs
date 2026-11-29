@@ -914,8 +914,8 @@ impl App {
             || crate::settings::load_problem().is_some()
             || crate::policy::posts::load_problem().is_some()
             || self.monitor_alert()
-            || (self.tab == Tab::Posts && !p.checking_accounts.is_empty())
-            || (self.tab == Tab::Livestreams && !self.checking.is_empty())
+            || (self.outline_posts && self.tab == Tab::Posts && !p.checking_accounts.is_empty())
+            || (self.outline_streamers && self.tab == Tab::Livestreams && !self.checking.is_empty())
             || (p.add_choice().is_some() && p.cfg.sites.iter().all(|x| x.accounts.is_empty()))
             || (self.tab == Tab::Livestreams && self.settings.streamers.is_empty())
     }
@@ -1098,7 +1098,7 @@ impl App {
             .width(Length::Fill)
             .padding([0.0, m.pad_h])
             .clip(true)
-            .style(skin::outlined(s, self.checking.contains(&st.id).then_some(ph), skin::stripe_tinted(s, shaded, self.row_tint(s, st))))
+            .style(skin::outlined(s, (self.outline_streamers && self.checking.contains(&st.id)).then_some(ph), skin::stripe_tinted(s, shaded, self.row_tint(s, st))))
             .into()
     }
 
@@ -1644,7 +1644,7 @@ impl App {
         container(body)
             .padding([8.0, 12.0])
             .width(Length::Fill)
-            .style(skin::outlined(s, self.checking.contains(&st.id).then_some(ph), skin::inset_tinted(s, self.row_tint(s, st))))
+            .style(skin::outlined(s, (self.outline_streamers && self.checking.contains(&st.id)).then_some(ph), skin::inset_tinted(s, self.row_tint(s, st))))
             .into()
     }
 
@@ -2322,6 +2322,20 @@ impl App {
         ]
         .spacing(8);
 
+        let outline = column![
+            self.section_title(s, "CHECKING OUTLINE"),
+            toggler(self.outline_streamers)
+                .label("Outline the streamer being checked")
+                .on_toggle(Msg::SetOutlineStreamers)
+                .text_size(12),
+            toggler(self.outline_posts)
+                .label("Outline the account being checked on Posts")
+                .on_toggle(Msg::SetOutlinePosts)
+                .text_size(12),
+            muted(&s, "Pulses a border around the streamer or account the checker is on right now."),
+        ]
+        .spacing(8);
+
         let ui_scale_row: Element<'_, Msg> = if self.ui_scale_auto {
             muted(&s, format!("Using {:.0}% for this monitor.", self.auto_scale * 100.0)).into()
         } else {
@@ -2360,13 +2374,14 @@ impl App {
         let display = card_box(s, display);
         let updates = card_box(s, updates);
         let window = card_box(s, window);
+        let outline = card_box(s, outline);
         let log_card = card_box(s, log_card);
         if self.win_w >= 1000.0 {
             let left = column![compact, log_card].spacing(12).width(Length::Fill);
-            let right = column![display, updates, window].spacing(12).width(Length::Fill);
+            let right = column![display, updates, window, outline].spacing(12).width(Length::Fill);
             col = col.push(row![left, right].spacing(12));
         } else {
-            col = col.push(compact).push(display).push(updates).push(window).push(log_card);
+            col = col.push(compact).push(display).push(updates).push(window).push(outline).push(log_card);
         }
         scrollable(col).height(Length::Fill).into()
     }

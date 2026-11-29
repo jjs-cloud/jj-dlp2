@@ -906,6 +906,8 @@ pub enum Msg {
     SetLogWords(logcolor::WordList, String),
     ResetLogWords,
     SetRememberSize(bool),
+    SetOutlineStreamers(bool),
+    SetOutlinePosts(bool),
     ResetWindowSize,
     ResetRowRange,
     Resized(Size),
@@ -1104,6 +1106,10 @@ pub struct App {
     log_words: prefs::LogWords,
     log_match: logcolor::Matcher,
     remember_size: bool,
+    /// Outline the streamer being checked on the Livestreams tab.
+    outline_streamers: bool,
+    /// Outline the account being checked on the Posts tab.
+    outline_posts: bool,
     win_w: f32,
     win_h: f32,
     update: Option<UpdateInfo>,
@@ -1208,6 +1214,8 @@ impl App {
             log_words: log_words.clone(),
             log_match: logcolor::Matcher::new(&log_words),
             remember_size: prefs::load_remember_size(),
+            outline_streamers: prefs::load_outline_streamers(),
+            outline_posts: prefs::load_outline_posts(),
             win_w,
             win_h,
             update: None,
@@ -1927,6 +1935,14 @@ impl App {
                 if on {
                     prefs::save_window_size(self.win_w, self.win_h);
                 }
+            }
+            Msg::SetOutlineStreamers(on) => {
+                self.outline_streamers = on;
+                prefs::save_outline_streamers(on);
+            }
+            Msg::SetOutlinePosts(on) => {
+                self.outline_posts = on;
+                prefs::save_outline_posts(on);
             }
             Msg::ResetWindowSize => {
                 let (w, h) = (prefs::WIN_DEFAULT_W, prefs::WIN_DEFAULT_H);

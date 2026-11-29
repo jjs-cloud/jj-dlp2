@@ -1,10 +1,11 @@
 ## v2.0.5
-- Added a Web UI. You can now add/remove streamers from any device on the same wifi.
-- Custom sites can now be removed.
 - Added "Instagram" to the Posts tab.
+- Added "Twitter/X" to the Livestreams tab. (Note: Twitter/X livestreams can only be detected when the user submits a post containing a live card.)
+- Added a Web UI. You can now add/remove streamers from any device on the same wifi.
 - Added the ability to check a single account on the Posts tab by pressing the ⟳ button next to the username. 
-- Posts usernames are now highlighted while they are actively being checked.
 - Added the ability to skip recording only the current stream by pressing the "Skip this stream" button on the Streamer Settings.
+- Streamers and accounts are now outlined while they are being checked. This feature can be turned on/off in Settings > General.
+- Custom sites can now be removed.
 
 ## v2.0.4
 - Added this changelog
