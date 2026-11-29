@@ -337,7 +337,7 @@ impl App {
             let line = line.trim_end();
             if let Some(h) = line.strip_prefix("## ") {
                 lines = lines.push(Space::new().height(8));
-                lines = lines.push(iced::widget::text(format!("{}", h.trim())).font(s.font).size(16).color(s.accent2));
+                lines = lines.push(iced::widget::text(format!("v{}", h.trim())).font(s.font).size(16).color(s.accent2));
             } else if let Some(b) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
                 lines = lines.push(t(&s, format!("•  {b}")).size(13));
             } else if !line.trim().is_empty() {

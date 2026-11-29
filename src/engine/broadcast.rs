@@ -164,6 +164,21 @@ pub fn ended_ids(lines: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// The ids of the broadcasts that yt-dlp's `--dump-json` lines report as over (`was_live`).
+pub fn finished_ids(stdout: &str) -> Vec<String> {
+    stdout
+        .lines()
+        .filter_map(|line| {
+            let v: Value = serde_json::from_str(line.trim()).ok()?;
+            if v.get("live_status")?.as_str()? != "was_live" {
+                return None;
+            }
+            let id = v.get("id")?.as_str()?;
+            (!id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric())).then(|| id.to_string())
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,6 +235,20 @@ mod tests {
             "ERROR: [twitter:broadcast] 2YRlEpajXmQzLd: Unable to download JSON metadata".to_string(),
         ];
         assert_eq!(ended_ids(&lines), vec!["2QnyVQbvzpRAEp"]);
+    }
+
+    #[test]
+    fn finished_broadcasts_are_read_from_yt_dlp_json() {
+        let out = concat!(
+            r#"{"id": "2YRlEpajXmQzLd", "is_live": false, "live_status": "was_live"}"#,
+            "\n",
+            r#"{"id": "2YRlEpajXmQzLe", "is_live": true, "live_status": "is_live"}"#,
+            "\n",
+            r#"{"id": "2YRlEpajXmQzLf", "is_live": false, "live_status": "is_upcoming"}"#,
+            "\nnot json\n"
+        );
+        assert_eq!(finished_ids(out), vec!["2YRlEpajXmQzLd"]);
+        assert!(finished_ids("").is_empty());
     }
 
     #[test]

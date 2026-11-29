@@ -102,6 +102,8 @@ async fn run_check(snap: &SiteSnapshot, internal: &UnboundedSender<Internal>) ->
 struct YtdlpRun {
     entries: Vec<LiveEntry>,
     stderr: Vec<String>,
+    /// Ids of the X broadcasts the output reports as over.
+    finished: Vec<String>,
     success: bool,
     code: Option<i32>,
 }
@@ -149,7 +151,8 @@ async fn exec_ytdlp(snap: &SiteSnapshot, urls: &[String], kind: CheckOutput, int
     let stdout = String::from_utf8_lossy(&output.stdout);
     let entries = parse_output(kind, &stdout);
     let stderr: Vec<String> = String::from_utf8_lossy(&output.stderr).lines().map(str::to_string).collect();
-    Ok(YtdlpRun { entries, stderr, success: output.status.success(), code: output.status.code() })
+    let finished = broadcast::finished_ids(&stdout);
+    Ok(YtdlpRun { entries, stderr, finished, success: output.status.success(), code: output.status.code() })
 }
 
 /// Lists a profile's newest posts with gallery-dl and returns the broadcast links in them, newest first.
@@ -219,7 +222,8 @@ async fn run_gallery_check(snap: &SiteSnapshot, internal: &UnboundedSender<Inter
             }
         }
         let run = exec_ytdlp(snap, &all, kind, internal).await?;
-        let ended = broadcast::ended_ids(&run.stderr);
+        let mut ended = broadcast::ended_ids(&run.stderr);
+        ended.extend(run.finished.iter().cloned());
         for (url, key, links) in &plan {
             let live = run
                 .entries

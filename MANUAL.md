@@ -851,7 +851,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Twitter/X template - Uses the URL template `https://x.com/{username}`, **Check every** 300 seconds, and the gallery-dl arguments `--cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}`. Firefox must be logged in to X
     - The newest 3 posts are listed, so a livestream post is still found when the streamer posts something else after it
 - While a streamer is live, only yt-dlp is run for it. The profile is listed again after the livestream ends, which keeps the number of requests to X low
-- A livestream that X reports as no longer available is not checked again while it is in the newest posts. This is kept in memory only, so after jj-dlp starts, each link in the newest posts is checked once more
+- A livestream that has ended, whether X still offers its replay or reports it as no longer available, is not checked again while it is in the newest posts. This is kept in memory only, so after jj-dlp starts, each link in the newest posts is checked once more
 - A live link that belongs to another account, such as a livestream the streamer shared, is ignored
 - X may limit how often a profile can be listed. With many streamers on one site, use a longer **Check every**
 
