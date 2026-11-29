@@ -16,6 +16,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Consider a stream ended after (minutes) - How long a streamer must go unseen live before the live time resets, per site
 - Pause checking - Stops a site's streamers from being checked, per site or per streamer, while recordings that are already running carry on (see [Settings tab](#settings-tab) and [Streamer settings](#streamer-settings))
 - Quick check - Checks a streamer again on its own shortly after its recording ends, so a stream that starts again is picked up without waiting for the site's next check, per site and per streamer (see [Quick check](#quick-check))
+- Checking outline - Outlines the streamer the checker is on right now, one at a time as each result comes in. (see [Livestreams tab](#livestreams-tab))
 
 ### Recording
 
@@ -123,7 +124,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Group by site - Turns the grouping of the streamers by site on or off, in the normal view and in Compact view, from the second entry of the sort list (see [Sorting](#sorting))
 - Site order - Moves a site up or down with the **▲** and **▼** buttons on its panel on the Livestreams tab, which sets the order of the sites in the normal view and in Compact view while **Group by site** is on (see [Livestreams tab](#livestreams-tab))
 - Warning pulse - Pulses the **Livestreams** tab button with an amber-to-red gradient while a warning chip is showing, on every tab, unless **Flash** is turned off for the kind of the chip that is showing (see [Livestreams tab](#livestreams-tab))
-- Idle animation - The pulsing in the title and on the status dots only runs while something is live, recording or needs attention, so jj-dlp uses very little CPU while it is idle. It also pauses while the window is minimized
+- Idle animation - The pulsing in the title and on the status dots only runs while something is live, recording, being checked or needs attention, so jj-dlp uses very little CPU while it is idle. It also pauses while the window is minimized
 - Row colors - Turns a streamer's row red while a recording is stalled and yellow while `STALLED N×` is still shown after the recording has recovered, or while `RESTARTED N×`, `INTERRUPT N×` or `ERROR N×` is shown, in both the streamer row and Compact view, unless **Flash** is turned off for the kind of the chip (see [Livestreams tab](#livestreams-tab) and [Compact view](#compact-view))
 - Flash switches - Turn the pulsing of the **Livestreams** tab button and the coloring of a streamer's row off for one kind of warning (**Stalled**, **Restarts**, **Interrupts** or **Errors**) of a site, while its warning chips and the **Clear warnings** button still work as normal, set per site on the Notifications page (see [Settings tab](#settings-tab))
 - Settings sub-tabs - Switches the Settings tab between **Livestreams**, **Posts**, **Priority**, **Notifications**, **Web UI** and **General** (see [Settings tab](#settings-tab))
@@ -209,6 +210,11 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
                 - `STALLED N×` - Hides the chip and keeps the streamer's stall count, in the same way as the **Clear warnings** button (see [Recording file checks](#recording-file-checks))
                 - The row color goes back to normal once no warning chip is left showing on the row
         - Row color - The whole row turns red while a recording is stalled, and yellow while `STALLED N×` is shown after the recording has recovered, or while `RESTARTED N×`, `INTERRUPT N×` or `ERROR N×` is shown. Red is used when a recording is stalled together with a yellow chip, and the row returns to its normal color when the chips disappear. A chip colors the row only while **Flash** is turned on for its kind on the site (see [Settings tab](#settings-tab))
+        - Checking outline - The border of the row pulses while the checker is on that streamer. A site's streamers are checked one at a time, so during its regular check the outline moves down the list as each result comes in, and it stops when the check ends
+            - Only the streamer being checked is outlined, never the ones still waiting. It also shows during a quick check, and during the first check of a newly added streamer (see [Quick check](#quick-check))
+            - The row's red or yellow color is kept, and only its border changes to the outline
+            - Twitter/X sites with gallery-dl - A profile is outlined while its newest posts are listed, and while the livestream links found in them are checked (see [Twitter/X livestreams](#twitterx-livestreams))
+            - The pulse is only drawn while the Livestreams tab is showing
         - Warning line - Shown under the row when a known setup problem is stopping the recording (see [Problems](#problems))
         - Resolution - The width and height of the recording, followed by its frame rate when it is known, in grey, shown right before the live time (example: `1920 x 1080 · 60 fps`). Only shown once the recording file is confirmed (see [Resolution](#resolution))
         - Live time - `live for` and how long the streamer has been live, shown right after the streamer name, on the same line. Only shown while the streamer is live (see [Live time](#live-time))
@@ -261,6 +267,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - `REC` - Becomes a button that glows once the recording file is confirmed, and opens the file in the same way as the `RECORDING` chip
         - `STALLED N×`, `RESTARTED N×`, `INTERRUPT N×` and `ERROR N×` - Glowing buttons in the same way as on the streamer row. Clicking one dismisses that warning for that streamer only (see [Livestreams tab](#livestreams-tab))
     - Row color - The whole row is colored red or yellow in the same way as the streamer row (see [Livestreams tab](#livestreams-tab)). The color replaces the alternating row shading while it is shown, and a chip's color is not shown while **Flash** is turned off for its kind on the site
+    - Checking outline - The row is outlined while the checker is on that streamer, in the same way as the streamer row (see [Livestreams tab](#livestreams-tab))
     - Site column - Sized to fit the longest site name, up to 12 characters, so the name column starts right after it. Longer names are cut off. The site is shown as a tag in its site color (see [Site color](#site-color))
         - The tag is a button. Clicking it opens the stream URL of the streamer in your default browser, and it glows while the pointer is over it
     - Name column - Takes the width left over by the other columns, so the time, the status chips and the Record toggle are never pushed out of the row. Names longer than the **Name length** are shortened to that length and end with `…`, and hovering a shortened name shows the full name

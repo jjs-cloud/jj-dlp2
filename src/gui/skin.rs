@@ -192,6 +192,18 @@ pub fn inset(s: Skin) -> impl Fn(&Theme) -> container::Style {
     }
 }
 
+/// Wraps a container style so it draws a pulsing accent outline while `pulse` is `Some`.
+pub fn outlined(s: Skin, pulse: Option<f32>, base: impl Fn(&Theme) -> container::Style) -> impl Fn(&Theme) -> container::Style {
+    move |th| {
+        let mut style = base(th);
+        if let Some(ph) = pulse {
+            style.border.color = with_alpha(s.accent, 0.3 + 0.7 * ph);
+            style.border.width = 2.0;
+        }
+        style
+    }
+}
+
 /// Like `inset`, but a `tint` recolors the fill and border.
 pub fn inset_tinted(s: Skin, tint: Option<Color>) -> impl Fn(&Theme) -> container::Style {
     move |_| match tint {

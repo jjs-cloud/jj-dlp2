@@ -3,8 +3,9 @@
 use super::{broadcast, diagnose, exepath, hide_window, logfile, template, Internal};
 use crate::api::{now_secs, CheckOutput, Quality, Site, StreamChecker, StreamerId};
 use serde_json::Value;
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Command;
 use tokio::sync::{mpsc::UnboundedSender, watch};
 use tokio::task::JoinHandle;
@@ -19,6 +20,13 @@ pub struct SiteSnapshot {
     pub urls: Vec<String>,
     /// Set when the worker checks a group of streamers that share this own interval instead of the site's batch.
     pub group: Option<u64>,
+}
+
+/// Which check a progress report belongs to: a site batch or own-interval group, or a one-streamer quick check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Slot {
+    Batch(Option<u64>),
+    Quick,
 }
 
 /// A live stream reported by the checker.
@@ -60,7 +68,7 @@ pub fn spawn_worker(snap: SiteSnapshot, internal: UnboundedSender<Internal>) -> 
 pub fn spawn_quick_check(snap: SiteSnapshot, streamer_id: StreamerId, internal: UnboundedSender<Internal>) {
     tokio::spawn(async move {
         let started = now_secs();
-        let result = run_check(&snap, &internal).await;
+        let result = run_check(&snap, Slot::Quick, &internal).await;
         let msg = Internal::StreamerCheckResult { site_id: snap.site.id, streamer_id, started, at: now_secs(), result };
         let _ = internal.send(msg);
     });
@@ -71,7 +79,7 @@ async fn worker_loop(mut rx: watch::Receiver<SiteSnapshot>, internal: UnboundedS
         let snap = rx.borrow_and_update().clone();
         if !snap.urls.is_empty() && !snap.site.paused {
             let started = now_secs();
-            let result = run_check(&snap, &internal).await;
+            let result = run_check(&snap, Slot::Batch(snap.group), &internal).await;
             let (site_id, at) = (snap.site.id, now_secs());
             let msg = Internal::CheckResult { site_id, group: snap.group, started, at, result };
             if internal.send(msg).is_err() {
@@ -87,14 +95,14 @@ async fn worker_loop(mut rx: watch::Receiver<SiteSnapshot>, internal: UnboundedS
     }
 }
 
-async fn run_check(snap: &SiteSnapshot, internal: &UnboundedSender<Internal>) -> Result<CheckReport, String> {
+async fn run_check(snap: &SiteSnapshot, slot: Slot, internal: &UnboundedSender<Internal>) -> Result<CheckReport, String> {
     if snap.site.stream_checker == StreamChecker::GalleryDl {
-        return run_gallery_check(snap, internal).await;
+        return run_gallery_check(snap, slot, internal).await;
     }
     let Some(kind) = CheckOutput::detect(snap.site.checker_or_default()) else {
         return Ok(CheckReport { entries: Vec::new(), problem: Some(diagnose::missing_output_flag()), errors: Vec::new() });
     };
-    let run = exec_ytdlp(snap, &snap.urls, kind, internal).await?;
+    let run = exec_ytdlp(snap, slot, &snap.urls, &snap.urls, kind, internal).await?;
     Ok(report_of(run.entries, &run.stderr, run.success, run.code))
 }
 
@@ -120,8 +128,117 @@ fn checker_log(site: &Site) -> logfile::CmdLog {
     logfile::CmdLog::new(site.log_checker_stdout, site.log_checker_stderr, |k| logfile::checker_path(&site.name, k))
 }
 
-/// Runs the site's yt-dlp checker once on `urls`.
-async fn exec_ytdlp(snap: &SiteSnapshot, urls: &[String], kind: CheckOutput, internal: &UnboundedSender<Internal>) -> Result<YtdlpRun, String> {
+/// Tells the engine which streamer URL a check is on now; `None` when it is between steps.
+fn report_progress(internal: &UnboundedSender<Internal>, snap: &SiteSnapshot, slot: Slot, url: Option<&str>) {
+    let _ = internal.send(Internal::CheckProgress { site_id: snap.site.id, slot, url: url.map(str::to_string) });
+}
+
+/// Follows a yt-dlp run through its URLs, which it checks one at a time in order.
+struct Sweep {
+    urls: Vec<String>,
+    /// The streamer URL to report for each entry of `urls`.
+    shown: Vec<String>,
+    done: Vec<bool>,
+}
+
+impl Sweep {
+    fn new(urls: &[String], shown: &[String]) -> Self {
+        Sweep { urls: urls.to_vec(), shown: shown.to_vec(), done: vec![false; urls.len()] }
+    }
+
+    /// Index of the URL being checked: the first one without a result yet.
+    fn current(&self) -> Option<usize> {
+        self.done.iter().position(|d| !d)
+    }
+
+    /// The streamer URL being checked now.
+    fn owner(&self) -> Option<&str> {
+        self.current().map(|i| self.shown[i].as_str())
+    }
+
+    /// Marks the URL that one output line is the result for; stderr lines are errors, stdout lines are results.
+    fn feed(&mut self, kind: CheckOutput, stderr: bool, line: &str) {
+        let hit = if stderr { self.error_target(line) } else { self.stdout_target(kind, line) };
+        if let Some(i) = hit {
+            self.done[i] = true;
+        }
+    }
+
+    fn pending(&self, mut matches: impl FnMut(&str) -> bool) -> Option<usize> {
+        (0..self.urls.len()).find(|&i| !self.done[i] && matches(&self.urls[i]))
+    }
+
+    /// A live result belongs to the URL it matches, else to the URL being checked.
+    fn stdout_target(&self, kind: CheckOutput, line: &str) -> Option<usize> {
+        let current = self.current()?;
+        let line = line.trim();
+        let entry = match kind {
+            CheckOutput::Json => line.starts_with('{').then(|| parse_json_line(line)),
+            CheckOutput::Simulate => parse_simulate_line(line).map(Some),
+        }?;
+        Some(entry.and_then(|e| self.pending(|u| e.matches(u))).unwrap_or(current))
+    }
+
+    /// An error belongs to the URL whose name it gives, else to the URL being checked when it names some streamer.
+    fn error_target(&self, line: &str) -> Option<usize> {
+        let current = self.current()?;
+        let subject = error_subject(line);
+        if let Some(name) = &subject {
+            if let Some(i) = self.pending(|u| url_name(u) == *name) {
+                return Some(i);
+            }
+        }
+        let low = line.to_lowercase();
+        if !low.trim_start().starts_with("error:") {
+            return None;
+        }
+        if let Some(i) = self.pending(|u| low.contains(&norm_url(u))) {
+            return Some(i);
+        }
+        subject.map(|_| current)
+    }
+}
+
+/// The name in an `ERROR: [extractor] name: reason` line, lowercased.
+fn error_subject(line: &str) -> Option<String> {
+    let rest = line.trim().strip_prefix("ERROR:")?.trim_start().strip_prefix('[')?;
+    let (_, rest) = rest.split_once(']')?;
+    let (name, _) = rest.split_once(':')?;
+    Some(name.trim().trim_start_matches('@').to_lowercase())
+}
+
+/// The last path segment of a URL, lowercased and without a leading `@`.
+fn url_name(url: &str) -> String {
+    let norm = norm_url(url);
+    norm.split('?').next().unwrap_or("").rsplit('/').next().unwrap_or("").trim_start_matches('@').to_string()
+}
+
+/// Sends each line a pipe produces, as raw bytes, until the pipe closes.
+async fn pump<R: AsyncRead + Unpin>(pipe: R, is_err: bool, tx: UnboundedSender<(bool, Vec<u8>)>) {
+    let mut reader = BufReader::new(pipe);
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        match reader.read_until(b'\n', &mut buf).await {
+            Ok(0) | Err(_) => return,
+            Ok(_) => {
+                if tx.send((is_err, buf.clone())).is_err() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// Runs the site's yt-dlp checker once on `urls`, reporting `shown[i]` while it works on `urls[i]`.
+async fn exec_ytdlp(
+    snap: &SiteSnapshot,
+    slot: Slot,
+    urls: &[String],
+    shown: &[String],
+    kind: CheckOutput,
+    internal: &UnboundedSender<Internal>,
+) -> Result<YtdlpRun, String> {
     let args = template::expand(snap.site.checker_or_default(), "urls", urls);
     let exe = exepath::resolve(snap.site.exe_or_default());
     if let Some(note) = exe.note {
@@ -136,17 +253,56 @@ async fn exec_ytdlp(snap: &SiteSnapshot, urls: &[String], kind: CheckOutput, int
     hide_window(&mut cmd);
     let log = checker_log(&snap.site);
     let started = Instant::now();
-    let output = match tokio::time::timeout(CHECK_TIMEOUT, cmd.output()).await {
-        Ok(Ok(output)) => output,
-        Ok(Err(e)) => {
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => {
             log.failure(&exe.exe, &args, &format!("failed to start: {e}"));
             return Err(format!("failed to start '{}': {e}", exe.exe));
         }
+    };
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(bool, Vec<u8>)>();
+    if let Some(pipe) = child.stdout.take() {
+        tokio::spawn(pump(pipe, false, tx.clone()));
+    }
+    if let Some(pipe) = child.stderr.take() {
+        tokio::spawn(pump(pipe, true, tx.clone()));
+    }
+    drop(tx);
+    let mut sweep = Sweep::new(urls, shown);
+    let mut last = sweep.owner().map(str::to_string);
+    report_progress(internal, snap, slot, last.as_deref());
+    let run = async {
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        while let Some((is_err, bytes)) = rx.recv().await {
+            sweep.feed(kind, is_err, &String::from_utf8_lossy(&bytes));
+            let now = sweep.owner().map(str::to_string);
+            if now != last {
+                report_progress(internal, snap, slot, now.as_deref());
+                last = now;
+            }
+            if is_err {
+                err.extend_from_slice(&bytes);
+            } else {
+                out.extend_from_slice(&bytes);
+            }
+        }
+        let status = child.wait().await?;
+        Ok::<Output, std::io::Error>(Output { status, stdout: out, stderr: err })
+    };
+    let output = match tokio::time::timeout(CHECK_TIMEOUT, run).await {
+        Ok(Ok(output)) => output,
+        Ok(Err(e)) => {
+            report_progress(internal, snap, slot, None);
+            log.failure(&exe.exe, &args, &format!("failed to run: {e}"));
+            return Err(format!("failed to run '{}': {e}", exe.exe));
+        }
         Err(_) => {
+            report_progress(internal, snap, slot, None);
             log.failure(&exe.exe, &args, &format!("timed out after {}s", CHECK_TIMEOUT.as_secs()));
             return Err(format!("checker timed out after {}s", CHECK_TIMEOUT.as_secs()));
         }
     };
+    report_progress(internal, snap, slot, None);
     log.output(&exe.exe, &args, &output, started.elapsed());
     let stdout = String::from_utf8_lossy(&output.stdout);
     let entries = parse_output(kind, &stdout);
@@ -191,7 +347,7 @@ async fn list_broadcasts(snap: &SiteSnapshot, profile_url: &str, internal: &Unbo
 }
 
 /// Checks a gallery-dl site: each streamer's newest posts are listed for broadcast links, and yt-dlp checks those links.
-async fn run_gallery_check(snap: &SiteSnapshot, internal: &UnboundedSender<Internal>) -> Result<CheckReport, String> {
+async fn run_gallery_check(snap: &SiteSnapshot, slot: Slot, internal: &UnboundedSender<Internal>) -> Result<CheckReport, String> {
     let Some(kind) = CheckOutput::detect(snap.site.checker_or_default()) else {
         return Ok(CheckReport { entries: Vec::new(), problem: Some(diagnose::missing_output_flag()), errors: Vec::new() });
     };
@@ -205,13 +361,16 @@ async fn run_gallery_check(snap: &SiteSnapshot, internal: &UnboundedSender<Inter
             let key = broadcast::key(url);
             let (links, tracked) = match broadcast::live_url(&key) {
                 Some(live) => (vec![live], true),
-                None => match list_broadcasts(snap, url, internal).await {
-                    Ok(listed) => (broadcast::unfinished(&key, listed), false),
-                    Err(e) => {
-                        lines.push(format!("ERROR: [gallery-dl] {url}: {e}"));
-                        continue;
+                None => {
+                    report_progress(internal, snap, slot, Some(url));
+                    match list_broadcasts(snap, url, internal).await {
+                        Ok(listed) => (broadcast::unfinished(&key, listed), false),
+                        Err(e) => {
+                            lines.push(format!("ERROR: [gallery-dl] {url}: {e}"));
+                            continue;
+                        }
                     }
-                },
+                }
             };
             if !links.is_empty() {
                 plan.push((url.clone(), key, links, tracked));
@@ -226,7 +385,8 @@ async fn run_gallery_check(snap: &SiteSnapshot, internal: &UnboundedSender<Inter
                 all.push(link.clone());
             }
         }
-        let run = exec_ytdlp(snap, &all, kind, internal).await?;
+        let shown: Vec<String> = all.iter().map(|link| plan.iter().find(|p| p.2.contains(link)).map_or_else(|| link.clone(), |p| p.0.clone())).collect();
+        let run = exec_ytdlp(snap, slot, &all, &shown, kind, internal).await?;
         let mut ended = broadcast::ended_ids(&run.stderr);
         ended.extend(run.finished.iter().cloned());
         round_urls = Vec::new();
@@ -392,6 +552,41 @@ mod tests {
         assert_eq!(parse_json_line(audio).unwrap().quality, None);
         let bare = r#"{"is_live":true,"webpage_url":"https://x.test/a"}"#;
         assert_eq!(parse_json_line(bare).unwrap().quality, None);
+    }
+
+    fn sweep(urls: &[&str]) -> Sweep {
+        let urls: Vec<String> = urls.iter().map(|u| u.to_string()).collect();
+        Sweep::new(&urls, &urls)
+    }
+
+    #[test]
+    fn sweep_moves_on_after_each_error_line() {
+        let mut s = sweep(&["https://twitch.tv/bonniealt", "https://twitch.tv/bonnie", "https://twitch.tv/emiru"]);
+        assert_eq!(s.current(), Some(0));
+        s.feed(CheckOutput::Json, true, "ERROR: [twitch:stream] bonniealt: The channel is not currently live\r\n");
+        assert_eq!(s.current(), Some(1));
+        s.feed(CheckOutput::Json, true, "ERROR: [Chaturbate] bonnie: Room is currently in a private show");
+        assert_eq!(s.current(), Some(2));
+    }
+
+    #[test]
+    fn sweep_marks_a_live_result_by_its_url() {
+        let mut s = sweep(&["https://twitch.tv/a", "https://twitch.tv/emiru"]);
+        let live = r#"{"is_live":true,"webpage_url":"https://twitch.tv/emiru","original_url":"https://twitch.tv/emiru"}"#;
+        s.feed(CheckOutput::Json, false, live);
+        assert_eq!(s.current(), Some(0));
+        s.feed(CheckOutput::Json, true, "ERROR: [twitch:stream] a: The channel is not currently live");
+        assert_eq!(s.current(), None);
+    }
+
+    #[test]
+    fn sweep_falls_back_to_order_for_an_unknown_name_and_ignores_global_errors() {
+        let mut s = sweep(&["https://youtube.com/@a", "https://youtube.com/@b"]);
+        s.feed(CheckOutput::Json, true, "ERROR: Could not find firefox cookies database in /x");
+        assert_eq!(s.current(), Some(0));
+        s.feed(CheckOutput::Json, true, "ERROR: [youtube] abc123: Video unavailable");
+        assert_eq!(s.current(), Some(1));
+        assert_eq!(s.owner(), Some("https://youtube.com/@b"));
     }
 
     #[test]

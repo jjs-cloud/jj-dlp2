@@ -915,6 +915,7 @@ impl App {
             || crate::policy::posts::load_problem().is_some()
             || self.monitor_alert()
             || (self.tab == Tab::Posts && !p.checking_accounts.is_empty())
+            || (self.tab == Tab::Livestreams && !self.checking.is_empty())
             || (p.add_choice().is_some() && p.cfg.sites.iter().all(|x| x.accounts.is_empty()))
             || (self.tab == Tab::Livestreams && self.settings.streamers.is_empty())
     }
@@ -1097,7 +1098,7 @@ impl App {
             .width(Length::Fill)
             .padding([0.0, m.pad_h])
             .clip(true)
-            .style(skin::stripe_tinted(s, shaded, self.row_tint(s, st)))
+            .style(skin::outlined(s, self.checking.contains(&st.id).then_some(ph), skin::stripe_tinted(s, shaded, self.row_tint(s, st))))
             .into()
     }
 
@@ -1643,7 +1644,7 @@ impl App {
         container(body)
             .padding([8.0, 12.0])
             .width(Length::Fill)
-            .style(skin::inset_tinted(s, self.row_tint(s, st)))
+            .style(skin::outlined(s, self.checking.contains(&st.id).then_some(ph), skin::inset_tinted(s, self.row_tint(s, st))))
             .into()
     }
 

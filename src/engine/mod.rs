@@ -17,7 +17,7 @@ pub(crate) mod template;
 
 use crate::api::*;
 use crate::settings;
-use checker::{CheckReport, LiveEntry, SiteSnapshot, SiteWorker};
+use checker::{CheckReport, LiveEntry, SiteSnapshot, SiteWorker, Slot};
 use diagnose::Problem;
 #[cfg(windows)]
 pub(crate) use recorder::send_ctrl_c;
@@ -36,6 +36,8 @@ pub(crate) enum Internal {
     CheckResult { site_id: SiteId, group: Option<u64>, started: u64, at: u64, result: Result<CheckReport, String> },
     /// The result of a `Command::QuickCheck` for one streamer.
     StreamerCheckResult { site_id: SiteId, streamer_id: StreamerId, started: u64, at: u64, result: Result<CheckReport, String> },
+    /// The streamer URL a running check is on now; `None` when it is between steps.
+    CheckProgress { site_id: SiteId, slot: Slot, url: Option<String> },
     RecorderGone(RecorderId),
     Log(String),
     /// An informational line from a recorder, logged once per live session.
@@ -152,6 +154,8 @@ struct Engine {
     notices: Vec<Notice>,
     quick_queue: HashMap<SiteId, VecDeque<StreamerId>>,
     quick_running: HashSet<SiteId>,
+    /// The streamer each running check is on now.
+    checking: HashMap<(SiteId, Slot), StreamerId>,
 }
 
 impl Engine {
@@ -178,6 +182,7 @@ impl Engine {
             notices: Vec::new(),
             quick_queue: HashMap::new(),
             quick_running: HashSet::new(),
+            checking: HashMap::new(),
         }
     }
 
@@ -346,8 +351,13 @@ impl Engine {
 
     fn handle_internal(&mut self, msg: Internal) {
         match msg {
-            Internal::CheckResult { site_id, group, started, at, result } => self.on_check_result(site_id, group, started, at, result),
+            Internal::CheckResult { site_id, group, started, at, result } => {
+                self.clear_checking(site_id, Slot::Batch(group));
+                self.on_check_result(site_id, group, started, at, result);
+            }
+            Internal::CheckProgress { site_id, slot, url } => self.on_check_progress(site_id, slot, url),
             Internal::StreamerCheckResult { site_id, streamer_id, started, at, result } => {
+                self.clear_checking(site_id, Slot::Quick);
                 self.on_streamer_check_result(streamer_id, started, at, result, "quick check");
                 self.quick_running.remove(&site_id);
                 self.pump_quick_checks(site_id);
@@ -405,6 +415,11 @@ impl Engine {
             if let Some(w) = self.workers.remove(&id) {
                 w.handle.abort();
             }
+            let before = self.checking.len();
+            self.checking.retain(|(site_id, _), _| *site_id != id);
+            if self.checking.len() != before {
+                self.emit_checking();
+            }
         }
         for site in self.settings.sites.clone() {
             let snap = self.snapshot_for(&site);
@@ -420,10 +435,37 @@ impl Engine {
             if let Some(w) = self.group_workers.remove(&key) {
                 w.handle.abort();
             }
+            self.clear_checking(key.0, Slot::Batch(Some(key.1)));
         }
         for (key, snap) in groups {
             Self::sync_worker(&mut self.group_workers, key, snap, &self.internal_tx);
         }
+    }
+
+    /// Records the streamer a check is on now and tells the UI when the set of checked streamers changes.
+    fn on_check_progress(&mut self, site_id: SiteId, slot: Slot, url: Option<String>) {
+        let id = url.and_then(|u| self.settings.streamers.iter().find(|s| s.site_id == site_id && s.url == u).map(|s| s.id));
+        let changed = match id {
+            Some(id) => self.checking.insert((site_id, slot), id) != Some(id),
+            None => self.checking.remove(&(site_id, slot)).is_some(),
+        };
+        if changed {
+            self.emit_checking();
+        }
+    }
+
+    /// Forgets the streamer a finished check was on.
+    fn clear_checking(&mut self, site_id: SiteId, slot: Slot) {
+        if self.checking.remove(&(site_id, slot)).is_some() {
+            self.emit_checking();
+        }
+    }
+
+    fn emit_checking(&self) {
+        let mut ids: Vec<StreamerId> = self.checking.values().copied().collect();
+        ids.sort_unstable();
+        ids.dedup();
+        self.emit(Event::Checking(ids));
     }
 
     /// The distinct (site, own interval) pairs set by streamers.

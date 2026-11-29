@@ -1035,6 +1035,8 @@ pub struct App {
     kind: ThemeKind,
     tab: Tab,
     statuses: HashMap<StreamerId, StreamerStatus>,
+    /// Streamers a checker is on right now.
+    checking: HashSet<StreamerId>,
     restarts: HashMap<StreamerId, u32>,
     stalls: HashMap<StreamerId, u32>,
     warnings: HashMap<StreamerId, Warnings>,
@@ -1143,6 +1145,7 @@ impl App {
             kind: prefs::load_theme(),
             tab: Tab::Livestreams,
             statuses: HashMap::new(),
+            checking: HashSet::new(),
             restarts: HashMap::new(),
             stalls: HashMap::new(),
             warnings: HashMap::new(),
@@ -2090,6 +2093,7 @@ impl App {
                     self.output.remove(&id);
                 }
                 Event::Output { .. } => {}
+                Event::Checking(ids) => self.checking = ids.into_iter().collect(),
                 Event::Log(line) => self.push_log(line),
             },
         }
@@ -2171,6 +2175,7 @@ impl App {
             }
         }
         self.statuses.retain(|id, _| s.streamers.iter().any(|x| x.id == *id));
+        self.checking.retain(|id| s.streamers.iter().any(|x| x.id == *id));
         self.open_streamer_settings.retain(|id| s.streamers.iter().any(|x| x.id == *id));
         self.checks.retain(|id, _| s.sites.iter().any(|x| x.id == *id));
         self.issues.retain(|id, _| s.streamers.iter().any(|x| x.id == *id));

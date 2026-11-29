@@ -694,6 +694,8 @@ pub enum Event {
     ProcessRemoved(RecorderId),
     /// One line of a recorder's output; sent only for sites with output forwarding on.
     Output { id: StreamerId, recorder: RecorderId, line: String },
+    /// The streamers a checker is on right now; the full set, sent whenever it changes.
+    Checking(Vec<StreamerId>),
     Log(String),
 }
 
