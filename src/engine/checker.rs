@@ -196,25 +196,30 @@ async fn run_gallery_check(snap: &SiteSnapshot, internal: &UnboundedSender<Inter
         return Ok(CheckReport { entries: Vec::new(), problem: Some(diagnose::missing_output_flag()), errors: Vec::new() });
     };
     let mut lines: Vec<String> = Vec::new();
-    let mut plan: Vec<(String, String, Vec<String>)> = Vec::new();
-    for url in &snap.urls {
-        let key = broadcast::key(url);
-        let links = match broadcast::live_url(&key) {
-            Some(live) => vec![live],
-            None => match list_broadcasts(snap, url, internal).await {
-                Ok(listed) => broadcast::unfinished(&key, listed),
-                Err(e) => {
-                    lines.push(format!("ERROR: [gallery-dl] {url}: {e}"));
-                    continue;
-                }
-            },
-        };
-        if !links.is_empty() {
-            plan.push((url.clone(), key, links));
-        }
-    }
     let (mut entries, mut success, mut code) = (Vec::new(), true, Some(0));
-    if !plan.is_empty() {
+    let mut round_urls = snap.urls.clone();
+    // A second round lists the profiles whose tracked broadcast just ended, so a new broadcast is found in the same check.
+    for _ in 0..2 {
+        let mut plan: Vec<(String, String, Vec<String>, bool)> = Vec::new();
+        for url in &round_urls {
+            let key = broadcast::key(url);
+            let (links, tracked) = match broadcast::live_url(&key) {
+                Some(live) => (vec![live], true),
+                None => match list_broadcasts(snap, url, internal).await {
+                    Ok(listed) => (broadcast::unfinished(&key, listed), false),
+                    Err(e) => {
+                        lines.push(format!("ERROR: [gallery-dl] {url}: {e}"));
+                        continue;
+                    }
+                },
+            };
+            if !links.is_empty() {
+                plan.push((url.clone(), key, links, tracked));
+            }
+        }
+        if plan.is_empty() {
+            break;
+        }
         let mut all: Vec<String> = Vec::new();
         for link in plan.iter().flat_map(|p| p.2.iter()) {
             if !all.contains(link) {
@@ -224,7 +229,8 @@ async fn run_gallery_check(snap: &SiteSnapshot, internal: &UnboundedSender<Inter
         let run = exec_ytdlp(snap, &all, kind, internal).await?;
         let mut ended = broadcast::ended_ids(&run.stderr);
         ended.extend(run.finished.iter().cloned());
-        for (url, key, links) in &plan {
+        round_urls = Vec::new();
+        for (url, key, links, tracked) in &plan {
             let live = run
                 .entries
                 .iter()
@@ -235,10 +241,19 @@ async fn run_gallery_check(snap: &SiteSnapshot, internal: &UnboundedSender<Inter
                 over.extend(broadcast::live_url(key).and_then(|prev| broadcast::id_of(&prev).map(str::to_string)));
             }
             broadcast::record(key, live.map(String::as_str), &over);
+            if *tracked && live.is_none() {
+                round_urls.push(url.clone());
+            }
         }
-        entries = run.entries.into_iter().filter(|e| snap.urls.iter().any(|u| e.matches(u))).collect();
+        entries.extend(run.entries.into_iter().filter(|e| snap.urls.iter().any(|u| e.matches(u))));
         lines.extend(run.stderr);
-        (success, code) = (run.success, run.code);
+        success &= run.success;
+        if !run.success {
+            code = run.code;
+        }
+        if round_urls.is_empty() {
+            break;
+        }
     }
     Ok(report_of(entries, &lines, success, code))
 }
