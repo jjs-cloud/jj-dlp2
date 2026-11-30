@@ -437,9 +437,7 @@ impl Policy {
         let live = LiveTracker::load(&settings, now_secs());
         let mut posts = posts::PostsMonitor::new(events.clone(), posts_tx, settings.default_output_dir.clone());
         posts.set_global_notify(&settings.notifications);
-        if settings.startup_delay.posts {
-            posts.delay_first_checks();
-        }
+        posts.time_first_checks(settings.startup_delay.posts);
         let (probe_tx, probe_rx) = mpsc::unbounded_channel();
         Self {
             settings,

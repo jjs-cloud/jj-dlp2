@@ -152,8 +152,8 @@ struct Engine {
     quick_running: HashSet<SiteId>,
     /// The streamer each running check is on now.
     checking: HashMap<(SiteId, Slot), StreamerId>,
-    /// True during the first `sync_workers`, so the workers it spawns wait out the startup delay.
-    delay_first_check: bool,
+    /// How workers spawned by the current `sync_workers` time their first check.
+    first_start: crate::delay::Start,
 }
 
 impl Engine {
@@ -181,16 +181,16 @@ impl Engine {
             quick_queue: HashMap::new(),
             quick_running: HashSet::new(),
             checking: HashMap::new(),
-            delay_first_check: false,
+            first_start: crate::delay::Start::Now,
         }
     }
 
     async fn run(mut self, mut cmd_rx: UnboundedReceiver<Command>) {
         let mut internal_rx = self.internal_rx.take().expect("internal rx");
         sampler::spawn_sampler(self.tracked.clone(), self.events.clone(), self.internal_tx.clone());
-        self.delay_first_check = self.settings.startup_delay.live;
+        self.first_start = crate::delay::Start::at_launch(self.settings.startup_delay.live);
         self.sync_workers();
-        self.delay_first_check = false;
+        self.first_start = crate::delay::Start::Now;
         self.start_preflight(false);
         let mut cmds_open = true;
         loop {
@@ -424,7 +424,7 @@ impl Engine {
         }
         for site in self.settings.sites.clone() {
             let snap = self.snapshot_for(&site);
-            Self::sync_worker(&mut self.workers, site.id, snap, &self.internal_tx, self.delay_first_check);
+            Self::sync_worker(&mut self.workers, site.id, snap, &self.internal_tx, self.first_start);
         }
         let groups: Vec<((SiteId, u64), SiteSnapshot)> = self.group_keys().into_iter().filter_map(|(site_id, secs)| {
             let site = self.settings.sites.iter().find(|x| x.id == site_id)?;
@@ -439,7 +439,7 @@ impl Engine {
             self.clear_checking(key.0, Slot::Batch(Some(key.1)));
         }
         for (key, snap) in groups {
-            Self::sync_worker(&mut self.group_workers, key, snap, &self.internal_tx, self.delay_first_check);
+            Self::sync_worker(&mut self.group_workers, key, snap, &self.internal_tx, self.first_start);
         }
     }
 
@@ -480,7 +480,7 @@ impl Engine {
         key: K,
         snap: SiteSnapshot,
         internal: &UnboundedSender<Internal>,
-        delay_first: bool,
+        start: crate::delay::Start,
     ) {
         match workers.get(&key) {
             Some(w) => {
@@ -494,7 +494,7 @@ impl Engine {
                 });
             }
             None => {
-                let w = checker::spawn_worker(snap, internal.clone(), delay_first);
+                let w = checker::spawn_worker(snap, internal.clone(), start);
                 workers.insert(key, w);
             }
         }

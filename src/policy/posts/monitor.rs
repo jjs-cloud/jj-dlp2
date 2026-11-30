@@ -85,11 +85,12 @@ impl PostsMonitor {
         }
     }
 
-    /// Makes each site's first check wait out the startup delay instead of the short launch delay.
-    pub fn delay_first_checks(&mut self) {
-        let now = Instant::now();
+    /// Times each site's first check after launch: a random 1 to 30 seconds, or the startup delay when `delayed`.
+    pub fn time_first_checks(&mut self, delayed: bool) {
+        let (now, start) = (Instant::now(), crate::delay::Start::at_launch(delayed));
         for s in &self.cfg.sites {
-            self.next_check.insert(s.id, now + crate::delay::startup_delay(s.interval_or_default()));
+            let wait = start.wait(s.interval_or_default()).unwrap_or(FIRST_CHECK_DELAY);
+            self.next_check.insert(s.id, now + wait);
         }
     }
 

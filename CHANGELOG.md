@@ -8,6 +8,7 @@
 - Custom sites can now be removed.
 - Viewed posts are now kept in the unviewed tab (and dimmed) until you switch away from the Posts tab.
 - Added "Enable vsync" and "Enable antialiasing" toggles in Settings > Graphics.
+- Checks now start randomly when the app start, instead of all at once.
 - Added "Delay checking livestreams on startup" and "Delay checking posts on startup" toggles in Settings > Startup. This can be useful if you have a lot of streamers/accounts, or you restart the app a lot.
 
 ## v2.0.4
