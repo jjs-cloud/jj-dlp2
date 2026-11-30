@@ -296,7 +296,17 @@ fn proc_totals(p: &ProcessInfo) -> (f32, u64) {
 
 impl App {
     pub(super) fn view(&self) -> Element<'_, Msg> {
-        let _t = crate::perf::timer("gui.view", 30);
+        let label = match self.tab {
+            Tab::Livestreams => "gui.view[livestreams]",
+            Tab::Posts => "gui.view[posts]",
+            Tab::Processes => "gui.view[processes]",
+            Tab::Files => "gui.view[files]",
+            Tab::Settings => "gui.view[settings]",
+            Tab::Log => "gui.view[log]",
+        };
+        let _t = crate::perf::timer(label, 30);
+        let _p = crate::perf::view_phase(label);
+        crate::perf::count("gui.view");
         self.view_inner()
     }
 

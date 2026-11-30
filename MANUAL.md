@@ -2039,7 +2039,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Each copy has its own global output folder, so set a different one in each copy if the recordings should be kept apart
 - `jj-dlp --perf` - Writes timing information to `perf.log` in the settings folder
     - Lists operations in the engine, the window and the file writer that took long, and how many messages the window handled in each few seconds
-    - A `gui stalled` line is added whenever the window did not respond for about a second and a half or more, with how long it was
+    - A `gui stalled` line is added whenever the window did not respond for about a second and a half or more, with how long it was and how much processor time the window's thread used during it
+    - A `gui stall in progress` line is added every few seconds while the window is unresponsive, showing what the window was doing, how many updates and redraws happened since the last tick, and a summary of what the window was showing
+    - An `executor lag` line is added when background tasks of the window wake up late, and an `engine_stream send blocked` line when the window stops taking messages from the engine
+    - Slow updates and redraws are labelled by message kind or tab, and redraws are counted along with updates
     - Can be combined with `--config-dir`, `--no-gui` and `--engine-only`
     - After an update, jj-dlp starts again with the same option (see [Updates](#updates))
 - `jj-dlp --backend=<name>` - Chooses how the window is drawn. The names are `dx12`, `vulkan`, `gl` and `software`, where `software` draws on the processor instead of the graphics card

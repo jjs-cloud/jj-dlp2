@@ -1294,6 +1294,7 @@ impl App {
     fn subscription(&self) -> Subscription<Msg> {
         Subscription::batch([
             Subscription::run(engine_stream),
+            if crate::perf::enabled() { Subscription::run(perf_probe_stream) } else { Subscription::none() },
             iced::time::every(Duration::from_secs(1)).map(Msg::Tick),
             if self.animating() && !self.minimized { iced::time::every(Duration::from_millis(200)).map(Msg::Anim) } else { Subscription::none() },
             window::resize_events().map(on_resize),
@@ -1463,9 +1464,29 @@ impl App {
     }
 
     fn update(&mut self, msg: Msg) -> Task<Msg> {
-        let _t = crate::perf::timer("gui.update", 30);
+        let label = update_label(&msg);
+        let _t = crate::perf::timer(label, 30);
+        let _p = crate::perf::update_phase(label);
         crate::perf::count("gui.update");
         self.update_inner(msg)
+    }
+
+    /// A one-line summary of what the window shows, for stall reports in perf.log.
+    fn perf_context(&self) -> String {
+        format!(
+            "tab={:?}/{:?} posts={} shown={} files_rows={} procs={} log_lines={} streamers={} size={}x{} minimized={}",
+            self.tab,
+            self.log_tab,
+            self.posts.posts.len(),
+            self.posts.shown,
+            self.files.rows.len(),
+            self.processes.len(),
+            self.log.len(),
+            self.settings.streamers.len(),
+            self.win_w as u32,
+            self.win_h as u32,
+            self.minimized
+        )
     }
 
     fn update_inner(&mut self, msg: Msg) -> Task<Msg> {
@@ -1492,6 +1513,9 @@ impl App {
             }
             Msg::Tick(_) => {
                 crate::perf::heartbeat();
+                if crate::perf::enabled() {
+                    crate::perf::set_context(self.perf_context());
+                }
                 self.now = now_secs();
                 if !self.animating() {
                     self.phase = 0.25;
@@ -2201,6 +2225,27 @@ impl App {
     }
 }
 
+/// Perf label naming the kind of message being handled.
+fn update_label(msg: &Msg) -> &'static str {
+    match msg {
+        Msg::PolicyBatch(_) => "gui.update[policy]",
+        Msg::Tick(_) => "gui.update[tick]",
+        Msg::Anim(_) => "gui.update[anim]",
+        Msg::Files(_) => "gui.update[files]",
+        Msg::Logs(_) => "gui.update[logs]",
+        Msg::Posts(_) => "gui.update[posts]",
+        Msg::Priority(_) => "gui.update[priority]",
+        _ => "gui.update[other]",
+    }
+}
+
+/// Runs the executor-lag probe; only subscribed to when --perf is on.
+fn perf_probe_stream() -> impl Stream<Item = Msg> {
+    iced::stream::channel(1, async |_out: iced::futures::channel::mpsc::Sender<Msg>| {
+        crate::perf::probe_executor().await;
+    })
+}
+
 fn on_resize((_, size): (window::Id, Size)) -> Msg {
     Msg::Resized(size)
 }
@@ -2230,8 +2275,12 @@ fn engine_stream() -> impl Stream<Item = Msg> {
         if let Some(mut rx) = rx {
             let mut batch = Vec::new();
             while rx.recv_many(&mut batch, 2048).await > 0 {
+                let sent = Instant::now();
                 if out.send(Msg::PolicyBatch(coalesce(std::mem::take(&mut batch)))).await.is_err() {
                     return;
+                }
+                if crate::perf::enabled() && sent.elapsed() >= Duration::from_millis(200) {
+                    crate::perf::note(&format!("engine_stream send blocked {} ms (gui not taking messages)", sent.elapsed().as_millis()));
                 }
             }
         }
