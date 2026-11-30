@@ -6,6 +6,7 @@
 - Added the ability to skip recording only the current stream by pressing the "Skip this stream" button on the Streamer Settings.
 - Streamers and accounts are now outlined while they are being checked. This feature can be turned on/off in Settings > General.
 - Custom sites can now be removed.
+- Viewed posts are now kept in the unviewed tab (and dimmed) until you switch away from the Posts tab.
 
 ## v2.0.4
 - Added this changelog

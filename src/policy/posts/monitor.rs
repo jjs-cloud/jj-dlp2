@@ -202,12 +202,11 @@ impl PostsMonitor {
         self.posts.iter_mut().find(|p| p.id == id)
     }
 
-    /// Starts due checks, queued downloads and delayed view marks; called regularly.
+    /// Starts due checks and queued downloads; called regularly.
     pub fn tick(&mut self) {
         self.flush_saves(false);
         runner::take_notes().into_iter().for_each(|n| self.log(n));
         let now = Instant::now();
-        self.mark_due_views();
         self.clear_stale_errors();
         if now >= self.next_sweep {
             self.next_sweep = now + SWEEP_EVERY;
@@ -902,26 +901,6 @@ impl PostsMonitor {
             }
             Ok(()) => {}
             Err(e) => self.notice(e),
-        }
-    }
-
-    /// Marks opened posts viewed once their site's delay has passed.
-    fn mark_due_views(&mut self) {
-        let now = now_secs();
-        let delays: HashMap<SiteId, u64> = self.cfg.sites.iter().map(|s| (s.id, s.mark_after_secs)).collect();
-        let mut ids = Vec::new();
-        for p in self.posts.iter_mut().filter(|p| !p.viewed) {
-            let Some(at) = p.opened_at else { continue };
-            if now >= at + delays.get(&p.site_id).copied().unwrap_or(crate::policy::posts::DEFAULT_MARK_AFTER_SECS) {
-                p.viewed = true;
-                p.viewed_at = Some(now);
-                p.opened_at = None;
-                ids.push(p.id.clone());
-            }
-        }
-        if !ids.is_empty() {
-            self.save_lib();
-            self.emit_changed(&ids);
         }
     }
 

@@ -1058,7 +1058,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 ## Posts
 
 - Posts tab - The **Posts** tab, to the right of the **Livestreams** tab. It shows the posts of the accounts you have added, with a thumbnail for each (see [Livestreams tab](#livestreams-tab))
-    - Sidebar - Lists the library and the accounts. Click an entry to choose which posts are shown
+    - Sidebar - Lists the library and the accounts. Click an entry to choose which posts are shown. The list scrolls when it is longer than the sidebar.
         - Library - **Unviewed**, **Viewed** and **Starred**, each with the number of posts in it, and **Failed** while at least one download has failed. The numbers follow the selected account
         - Accounts - **All accounts** and each account, with the number of unviewed posts, or the number of viewed or starred posts while **Viewed** or **Starred** is selected. The accounts are grouped under the name of their site, with the time to that site's next check beside the name (example: `<site> • 59s`). The time is replaced by `checking…` while that site's check is running, and by `paused` while checking is paused for the site. A site with no accounts is not shown, and a site whose accounts are all turned off shows only its name. An account whose last check failed is marked with `⚠`, and an account that is paused is marked `(off)`
         - Refresh button - The `⟳` button to the left of each account's name. It checks only that account right away, without checking the site's other accounts, and it works while the site's checking is paused. It is unavailable for an account that is turned off. Nothing happens when the account's site is already being checked or the account is already being checked, and no message is shown when the check finishes
@@ -1079,7 +1079,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Account errors - A warning line is shown above the posts for each account whose last check failed. It clears on the next check that succeeds. The Log tab gets one message when a problem appears or changes (see [Log tab](#log-tab))
     - Add bar - Shown at the bottom of the page
         - Site list - Chooses the site the account is added to. It lists every site template and every site you have set up on the Settings tab. A template that has no site yet gets its site, with the template's settings, when the first account is added to it
-        - Username - The account's username, or its profile URL. A typed username is added in lowercase letters. The profile URL is built from the site's **Profile URL template** (see [Posts site settings](#posts-site-settings))
+        - Username - The account's username, or its profile URL. The hint text is `Username`, except while **Instagram** is chosen in the site list, when it is `WARNING: Instagram is VERY strict with banning/rate limiting. No more than 5 accounts is recommended.` A typed username is added in lowercase letters. The profile URL is built from the site's **Profile URL template** (see [Posts site settings](#posts-site-settings))
             - A profile URL that ends in `/videos` is named after the part before it
             - Video URL - For a site that supports it, the URL of any video the account posted can be entered instead. The account is named after the user in the URL, not after the video (see [Account ID lookup](#account-id-lookup))
         - **Add** button - Adds the account and checks only that account right away. Unavailable while the box is blank. Pressing Enter in the box does the same
@@ -1111,11 +1111,11 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - **Delete** also removes the folder the file was in when it is left empty. The download folder itself is never removed
             - **Delete** on a photo removes its card from the list instead, since a single photo of a post cannot be downloaded again. The other photos of the post are not affected
             - The status message names the file that was sent to the recycle bin. When the saved file cannot be found, the post's id is looked for in the download folder. When there is no file, the message says so, and the post is still put back to `Not saved`
-    - Leaving the tab - Switching to another tab sets the list back to **Unviewed** and the account back to **All accounts**, so the tab is in that state the next time it is opened. The search and the sort are not changed
-- Opening a post - A post that is opened is dimmed at once and stays in the **Unviewed** list, then is moved to the viewed posts after the site's **Mark viewed after (seconds)**
+    - Leaving the tab - Switching to another tab sets the list back to **Unviewed** and the account back to **All accounts**, so the tab is in that state the next time it is opened. The search and the sort are not changed. Posts that were opened are moved to the viewed posts at that moment
+- Opening a post - A post that is opened is dimmed at once and stays in the **Unviewed** list until the list is switched, either to **Viewed**, **Starred** or **Failed** in the sidebar or to another tab. Then every opened post is moved to the viewed posts
     - Only applies while **Mark a post viewed when it is opened** is on for the site
     - A post that is played from its stream link is dimmed once the player has started
-    - The wait is kept when jj-dlp is closed, so a dimmed post is moved after the wait has passed. **Viewed** and **Unview** cancel the wait
+    - A dimmed post is kept dimmed when jj-dlp is closed, and is moved the next time the list or the tab is switched. **Viewed** and **Unview** also stop a post from being dimmed
 - First check of an account - The posts found on an account's first check are shown as unviewed, whether or not they are downloaded
     - While **Download existing posts when an account is first checked** is off, they are listed as `Not saved` and are not downloaded. They can be downloaded with **Save**
     - No notification is sent for the first check of an account
@@ -1190,8 +1190,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Use TikTok Photos scraper - Saves the pictures of TikTok photo posts from the post's page, with one card for each picture. The TikTok template has it on. (see [TikTok photos scraper](#tiktok-photos-scraper))
         - Download new posts automatically - Downloads new posts as soon as they are found
         - Download existing posts when an account is first checked - Also downloads the posts an account already has when it is first checked
-        - Mark a post viewed when it is opened - Dims a post when it is opened and moves it to the viewed posts later (see [Posts](#posts))
-        - Mark viewed after (seconds) - How long an opened post stays in the unviewed posts before it is moved. Shown to the right of **Delete files of unstarred posts after**. Default 30. Save changes is unavailable until it is blank or a whole number of at least 0; blank uses 30, and 0 moves the post at once
+        - Mark a post viewed when it is opened - Dims a post when it is opened and moves it to the viewed posts when the list or the tab is switched (see [Posts](#posts))
         - Open m3u8 instead of site - Plays a post that is not downloaded from its stream link, instead of opening its page (see [Open m3u8 instead of site](#open-m3u8-instead-of-site))
         - Size limit for auto-downloads (MB, blank = none) - Skips an automatic download that is larger than this many megabytes. Shown to the left of **Time limit for auto-downloads**. Save changes is unavailable until it is blank or a whole number of at least 1 (see [Auto-download limits](#auto-download-limits))
         - Time limit for auto-downloads (seconds, blank = none) - Cancels an automatic download that takes longer than this many seconds. Shown to the right of **Size limit for auto-downloads**. Save changes is unavailable until it is blank or a whole number of at least 1
@@ -1351,7 +1350,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - The link is not saved, so it is found again each time **Open** is pressed
 - Playing - The link opens in the program set in **Player for m3u8**
     - With that field blank, jj-dlp saves a small `.m3u8` file in your system's temporary folder and opens it with the system's default app for that file type. If that app is not a media player, set **Player for m3u8**
-    - The post is dimmed once the player has started, then moved to the viewed posts after **Mark viewed after (seconds)**, following **Mark a post viewed when it is opened**
+    - The post is dimmed once the player has started, then moved to the viewed posts when the list or the tab is switched, following **Mark a post viewed when it is opened**
 - Problems - A message is shown in the status line, and written to the Log tab, when the link cannot be found or the player cannot be started (see [Log tab](#log-tab))
 
 ## Processes tab

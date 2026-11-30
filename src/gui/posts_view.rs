@@ -152,7 +152,7 @@ impl App {
                     .style(skin::btn(s, BtnKind::Danger)),
             );
         }
-        container(column![scrollable(container(nav).padding(iced::Padding { right: 10.0, ..Default::default() })).height(Length::Fill), bottom.push(controls)].spacing(10))
+        container(column![scrollable(container(nav).padding(iced::Padding { right: 12.0, ..Default::default() })).height(Length::Fill), bottom.push(controls)].spacing(10))
             .padding(12)
             .width(SIDEBAR_W)
             .height(Length::Fill)
@@ -229,9 +229,14 @@ impl App {
         let can_add = selected.is_some() && !p.add_name.trim().is_empty();
         let pulsing = selected.is_some() && p.cfg.sites.iter().all(|x| x.accounts.is_empty());
         let (calm, pulse) = (skin::input(s), skin::input_pulse(s, skin::pulse(self.phase)));
+        let hint = if selected.as_ref().is_some_and(|c| c.name.trim().eq_ignore_ascii_case(Preset::Instagram.label())) {
+            "WARNING: Instagram is VERY strict with banning/rate limiting. No more than 5 accounts is recommended."
+        } else {
+            "Username"
+        };
         row![
             pick_list(choices, selected, |c: AddOption| send(PostsMsg::PickAddSite(c.target))).placeholder("Site").padding(6).text_size(13).width(150),
-            text_input("Username", &p.add_name)
+            text_input(hint, &p.add_name)
                 .on_input(|v| send(PostsMsg::AddName(v)))
                 .on_submit_maybe(can_add.then(|| send(PostsMsg::AddAccount)))
                 .padding(6)
@@ -466,10 +471,7 @@ impl App {
                 input("Delete files of unstarred posts after (days, blank = never)", "Never", &d.auto_delete, SiteField::AutoDelete, bad_number(&d.auto_delete, 1)),
                 Length::FillPortion(1),
             ),
-            cell(
-                input("Mark viewed after (seconds)", &posts::DEFAULT_MARK_AFTER_SECS.to_string(), &d.mark_after, SiteField::MarkAfter, bad_number(&d.mark_after, 0)),
-                Length::FillPortion(1),
-            ),
+            Space::new().width(Length::FillPortion(1)),
         ]
         .spacing(8);
 

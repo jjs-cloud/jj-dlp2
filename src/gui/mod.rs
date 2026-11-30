@@ -1514,6 +1514,7 @@ impl App {
                     self.expanded_procs.clear();
                 }
                 if self.tab == Tab::Posts && t != Tab::Posts {
+                    self.posts_mark_opened_viewed();
                     self.posts.reset_filters();
                 }
                 self.tab = t;

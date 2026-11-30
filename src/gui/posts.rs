@@ -2,7 +2,7 @@
 
 use super::{prefs, App, Msg};
 use crate::api::now_secs;
-use crate::policy::posts::{Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, DEFAULT_MARK_AFTER_SECS, MIN_INTERVAL_SECS};
+use crate::policy::posts::{Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, MIN_INTERVAL_SECS};
 use crate::policy::PolicyCommand;
 use iced::widget::text_editor::{Action, Content, Edit};
 use iced::Task;
@@ -95,7 +95,6 @@ pub struct SiteDraft {
     pub auto_delete: String,
     pub auto_limit: String,
     pub auto_secs: String,
-    pub mark_after: String,
     pub checker: Content,
     pub download: Content,
     pub post_lister: PostLister,
@@ -131,7 +130,6 @@ impl SiteDraft {
             auto_delete: site.auto_delete_days.map(|n| n.to_string()).unwrap_or_default(),
             auto_limit: site.auto_download_limit_mb.map(|n| n.to_string()).unwrap_or_default(),
             auto_secs: site.auto_download_secs.map(|n| n.to_string()).unwrap_or_default(),
-            mark_after: site.mark_after_secs.to_string(),
             checker: Content::with_text(&site.checker_args),
             download: Content::with_text(&site.download_args),
             post_lister: site.post_lister,
@@ -180,7 +178,6 @@ impl SiteDraft {
             auto_delete_days: number(&self.auto_delete, 1)?,
             auto_download_limit_mb: number(&self.auto_limit, 1)?,
             auto_download_secs: number(&self.auto_secs, 1)?,
-            mark_after_secs: number(&self.mark_after, 0)?.unwrap_or(DEFAULT_MARK_AFTER_SECS),
             checker_args: self.checker.text(),
             download_args: self.download.text(),
             post_lister: self.post_lister,
@@ -482,7 +479,6 @@ pub enum SiteField {
     AutoDelete(String),
     AutoLimit(String),
     AutoSecs(String),
-    MarkAfter(String),
     Checker(Action),
     Download(Action),
     PostLister(PostLister),
@@ -565,12 +561,23 @@ impl App {
         self.posts.apply(ev);
     }
 
+    /// Marks every opened post viewed.
+    pub(super) fn posts_mark_opened_viewed(&self) {
+        let ids: Vec<String> = self.posts.posts.iter().filter(|p| p.opened_at.is_some() && !p.viewed).map(|p| p.id.clone()).collect();
+        if !ids.is_empty() {
+            self.posts_send(PostsCommand::SetViewed { ids, viewed: true });
+        }
+    }
+
     pub(super) fn posts_update(&mut self, m: PostsMsg) -> Task<Msg> {
         if matches!(m, PostsMsg::PickSettingsSite(_)) {
             self.posts.confirm_remove = None;
         }
         match m {
             PostsMsg::SetSection(s) => {
+                if s != self.posts.section {
+                    self.posts_mark_opened_viewed();
+                }
                 self.posts.section = s;
                 self.posts.reset_view();
             }
@@ -713,7 +720,6 @@ impl App {
             SiteField::AutoDelete(v) => d.auto_delete = v,
             SiteField::AutoLimit(v) => d.auto_limit = v,
             SiteField::AutoSecs(v) => d.auto_secs = v,
-            SiteField::MarkAfter(v) => d.mark_after = v,
             SiteField::PostLister(v) => d.post_lister = v,
             SiteField::GalleryPhotos(v) => d.gallery_photos = v,
             SiteField::GalleryExe(v) => d.gallery_exe = v,
