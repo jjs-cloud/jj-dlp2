@@ -2275,6 +2275,14 @@ fn engine_stream() -> impl Stream<Item = Msg> {
         if let Some(mut rx) = rx {
             let mut batch = Vec::new();
             while rx.recv_many(&mut batch, 2048).await > 0 {
+                // Let events pile up briefly so the window redraws a few times a second, not once per event.
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                while batch.len() < 4096 {
+                    match rx.try_recv() {
+                        Ok(ev) => batch.push(ev),
+                        Err(_) => break,
+                    }
+                }
                 crate::perf::stream_received();
                 let sent = Instant::now();
                 if out.send(Msg::PolicyBatch(coalesce(std::mem::take(&mut batch)))).await.is_err() {
