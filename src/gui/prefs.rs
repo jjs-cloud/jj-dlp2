@@ -132,6 +132,8 @@ struct Prefs {
     wrap_logs: bool,
     outline_streamers: bool,
     outline_posts: bool,
+    vsync: bool,
+    antialiasing: bool,
     files: FilesPrefs,
     posts: PostsPrefs,
     extra_drives: Vec<String>,
@@ -203,6 +205,8 @@ impl Default for Prefs {
             wrap_logs: true,
             outline_streamers: true,
             outline_posts: true,
+            vsync: true,
+            antialiasing: true,
             files: FilesPrefs::default(),
             posts: PostsPrefs::default(),
             extra_drives: Vec::new(),
@@ -535,6 +539,30 @@ pub fn load_outline_posts() -> bool {
 pub fn save_outline_posts(on: bool) {
     let mut prefs = read();
     prefs.outline_posts = on;
+    write(&prefs);
+}
+
+/// Reads whether drawing waits for the screen refresh (applies at the next launch).
+pub fn load_vsync() -> bool {
+    read().vsync
+}
+
+/// Saves whether drawing waits for the screen refresh.
+pub fn save_vsync(on: bool) {
+    let mut prefs = read();
+    prefs.vsync = on;
+    write(&prefs);
+}
+
+/// Reads whether edges are smoothed with antialiasing (applies at the next launch).
+pub fn load_antialiasing() -> bool {
+    read().antialiasing
+}
+
+/// Saves whether edges are smoothed with antialiasing.
+pub fn save_antialiasing(on: bool) {
+    let mut prefs = read();
+    prefs.antialiasing = on;
     write(&prefs);
 }
 

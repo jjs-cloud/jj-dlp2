@@ -59,13 +59,15 @@ pub fn run(client: PolicyClient) -> iced::Result {
     let (win_w, win_h) = prefs::startup_window_size();
     #[cfg(target_os = "linux")]
     desktop::install();
+    let (vsync, antialiasing) = (prefs::load_vsync(), prefs::load_antialiasing());
+    crate::perf::note(&format!("graphics: vsync={vsync} antialiasing={antialiasing}"));
     let result = iced::application(move || App::new(client.clone()), App::update, App::view)
         .title("jj-dlp")
         .subscription(App::subscription)
         .theme(App::theme)
         .scale_factor(App::scale_factor)
         .window(window_settings(win_w, win_h))
-        .antialiasing(true)
+        .settings(iced::Settings { antialiasing, vsync, ..Default::default() })
         .font(iced_aw::ICED_AW_FONT_BYTES)
         .run();
     save_size_on_exit();
@@ -908,6 +910,8 @@ pub enum Msg {
     SetRememberSize(bool),
     SetOutlineStreamers(bool),
     SetOutlinePosts(bool),
+    SetVsync(bool),
+    SetAntialiasing(bool),
     ResetWindowSize,
     ResetRowRange,
     Resized(Size),
@@ -1106,6 +1110,8 @@ pub struct App {
     log_words: prefs::LogWords,
     log_match: logcolor::Matcher,
     remember_size: bool,
+    vsync: bool,
+    antialiasing: bool,
     /// Outline the streamer being checked on the Livestreams tab.
     outline_streamers: bool,
     /// Outline the account being checked on the Posts tab.
@@ -1214,6 +1220,8 @@ impl App {
             log_words: log_words.clone(),
             log_match: logcolor::Matcher::new(&log_words),
             remember_size: prefs::load_remember_size(),
+            vsync: prefs::load_vsync(),
+            antialiasing: prefs::load_antialiasing(),
             outline_streamers: prefs::load_outline_streamers(),
             outline_posts: prefs::load_outline_posts(),
             win_w,
@@ -1968,6 +1976,14 @@ impl App {
             Msg::SetOutlinePosts(on) => {
                 self.outline_posts = on;
                 prefs::save_outline_posts(on);
+            }
+            Msg::SetVsync(on) => {
+                self.vsync = on;
+                prefs::save_vsync(on);
+            }
+            Msg::SetAntialiasing(on) => {
+                self.antialiasing = on;
+                prefs::save_antialiasing(on);
             }
             Msg::ResetWindowSize => {
                 let (w, h) = (prefs::WIN_DEFAULT_W, prefs::WIN_DEFAULT_H);

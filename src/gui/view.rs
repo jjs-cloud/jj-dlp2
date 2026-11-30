@@ -2348,6 +2348,20 @@ impl App {
         ]
         .spacing(8);
 
+        let graphics = column![
+            self.section_title(s, "GRAPHICS"),
+            toggler(self.vsync)
+                .label("Enable vsync")
+                .on_toggle(Msg::SetVsync)
+                .text_size(12),
+            toggler(self.antialiasing)
+                .label("Enable antialiasing")
+                .on_toggle(Msg::SetAntialiasing)
+                .text_size(12),
+            muted(&s, "Restart jj-dlp to apply these settings."),
+        ]
+        .spacing(8);
+
         let ui_scale_row: Element<'_, Msg> = if self.ui_scale_auto {
             muted(&s, format!("Using {:.0}% for this monitor.", self.auto_scale * 100.0)).into()
         } else {
@@ -2387,13 +2401,14 @@ impl App {
         let updates = card_box(s, updates);
         let window = card_box(s, window);
         let outline = card_box(s, outline);
+        let graphics = card_box(s, graphics);
         let log_card = card_box(s, log_card);
         if self.win_w >= 1000.0 {
             let left = column![compact, log_card].spacing(12).width(Length::Fill);
-            let right = column![display, updates, window, outline].spacing(12).width(Length::Fill);
+            let right = column![display, updates, window, outline, graphics].spacing(12).width(Length::Fill);
             col = col.push(row![left, right].spacing(12));
         } else {
-            col = col.push(compact).push(display).push(updates).push(window).push(outline).push(log_card);
+            col = col.push(compact).push(display).push(updates).push(window).push(outline).push(graphics).push(log_card);
         }
         scrollable(col).height(Length::Fill).into()
     }

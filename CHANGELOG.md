@@ -7,6 +7,7 @@
 - Streamers and accounts are now outlined while they are being checked. This feature can be turned on/off in Settings > General.
 - Custom sites can now be removed.
 - Viewed posts are now kept in the unviewed tab (and dimmed) until you switch away from the Posts tab.
+- Added "Enable vsync" and "Enable antialiasing" toggles in Settings > Graphics.
 
 ## v2.0.4
 - Added this changelog

@@ -139,6 +139,15 @@ impl LogsState {
     }
 
     fn apply(&mut self, chunk: logtail::Chunk) {
+        let started = std::time::Instant::now();
+        let size = crate::perf::enabled().then(|| (chunk.lines.len(), chunk.lines.iter().map(String::len).sum::<usize>()));
+        self.apply_chunk(chunk);
+        if let Some((lines, bytes)) = size.filter(|_| started.elapsed().as_millis() >= 30) {
+            crate::perf::note(&format!("slow logs.apply: {} ms for {lines} lines, {bytes} bytes", started.elapsed().as_millis()));
+        }
+    }
+
+    fn apply_chunk(&mut self, chunk: logtail::Chunk) {
         self.missing = false;
         self.offset = Some(chunk.offset);
         if chunk.restart {
