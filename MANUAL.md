@@ -16,6 +16,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Consider a stream ended after (minutes) - How long a streamer must go unseen live before the live time resets, per site
 - Pause checking - Stops a site's streamers from being checked, per site or per streamer, while recordings that are already running carry on (see [Settings tab](#settings-tab) and [Streamer settings](#streamer-settings))
 - Quick check - Checks a streamer again on its own shortly after its recording ends, so a stream that starts again is picked up without waiting for the site's next check, per site and per streamer (see [Quick check](#quick-check))
+- Startup delay - Can make the first livestream checks and the first post checks wait half of their interval, then run at a random time in the other half (see [Settings tab](#settings-tab))
 - Checking outline - Outlines the streamer the checker is on right now, one at a time as each result comes in. Can be turned off, for the Livestreams tab and for the Posts tab separately (see [Livestreams tab](#livestreams-tab) and [Settings tab](#settings-tab))
 
 ### Recording
@@ -1709,6 +1710,11 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - What's new button - Shown in the card header. Opens the changelog (see [Changelog](#changelog))
         - Check now button - Shown in the card header. Looks for a new release right away, even when automatic checks are off
         - The running version is shown under the toggles
+    - Startup card - Delays the first checks after jj-dlp starts, so that the checks of many sites do not all run at once. Changes are saved right away and apply the next time jj-dlp starts, in `settings.json`
+        - Delay checking livestreams on startup - Each livestream checker waits half of its **Check every**, then checks at a random time in the other half (default off). Streamers with their own interval are timed by that interval
+        - Delay checking posts on startup - Each Posts site waits half of its **Check every**, then checks at a random time in the other half (default off)
+        - For example, with a **Check every** of 300 seconds, the first check is not made for 150 seconds and then runs after a random 1 to 150 seconds. Later checks use the normal interval
+        - With a toggle off, the first checks run a few seconds after launch
     - Window card - Sets whether jj-dlp remembers the window size and resets it to the default (see [Settings](#settings)). Changes apply immediately
         - Remember window size - Reopens jj-dlp at the size the window had when it was last closed (default off). Turning it on saves the current size right away
         - The size is saved when jj-dlp closes. If the app is killed, the size saved before is used

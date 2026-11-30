@@ -58,9 +58,10 @@ pub struct SiteWorker {
     pub handle: JoinHandle<()>,
 }
 
-pub fn spawn_worker(snap: SiteSnapshot, internal: UnboundedSender<Internal>) -> SiteWorker {
+pub fn spawn_worker(snap: SiteSnapshot, internal: UnboundedSender<Internal>, delay_first: bool) -> SiteWorker {
+    let first_wait = delay_first.then(|| crate::delay::startup_delay(snap.site.interval_or_default().max(5)));
     let (tx, rx) = watch::channel(snap);
-    let handle = tokio::spawn(worker_loop(rx, internal));
+    let handle = tokio::spawn(worker_loop(rx, internal, first_wait));
     SiteWorker { tx, handle }
 }
 
@@ -74,7 +75,11 @@ pub fn spawn_quick_check(snap: SiteSnapshot, streamer_id: StreamerId, internal: 
     });
 }
 
-async fn worker_loop(mut rx: watch::Receiver<SiteSnapshot>, internal: UnboundedSender<Internal>) {
+async fn worker_loop(mut rx: watch::Receiver<SiteSnapshot>, internal: UnboundedSender<Internal>, first_wait: Option<Duration>) {
+    // Waits out the startup delay; the loop then uses the latest snapshot.
+    if let Some(wait) = first_wait {
+        tokio::time::sleep(wait).await;
+    }
     loop {
         let snap = rx.borrow_and_update().clone();
         if !snap.urls.is_empty() && !snap.site.paused {

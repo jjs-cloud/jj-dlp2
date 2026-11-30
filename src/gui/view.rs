@@ -2362,6 +2362,20 @@ impl App {
         ]
         .spacing(8);
 
+        let startup = column![
+            self.section_title(s, "STARTUP"),
+            toggler(self.settings.startup_delay.live)
+                .label("Delay checking livestreams on startup")
+                .on_toggle(Msg::SetDelayLive)
+                .text_size(12),
+            toggler(self.settings.startup_delay.posts)
+                .label("Delay checking posts on startup")
+                .on_toggle(Msg::SetDelayPosts)
+                .text_size(12),
+            muted(&s, "Waits half of each site's Check every, then checks at a random time in the other half. Applies the next time jj-dlp starts."),
+        ]
+        .spacing(8);
+
         let ui_scale_row: Element<'_, Msg> = if self.ui_scale_auto {
             muted(&s, format!("Using {:.0}% for this monitor.", self.auto_scale * 100.0)).into()
         } else {
@@ -2399,16 +2413,17 @@ impl App {
         let compact = card_box(s, compact);
         let display = card_box(s, display);
         let updates = card_box(s, updates);
+        let startup = card_box(s, startup);
         let window = card_box(s, window);
         let outline = card_box(s, outline);
         let graphics = card_box(s, graphics);
         let log_card = card_box(s, log_card);
         if self.win_w >= 1000.0 {
             let left = column![compact, log_card].spacing(12).width(Length::Fill);
-            let right = column![display, updates, window, outline, graphics].spacing(12).width(Length::Fill);
+            let right = column![display, updates, startup, window, outline, graphics].spacing(12).width(Length::Fill);
             col = col.push(row![left, right].spacing(12));
         } else {
-            col = col.push(compact).push(display).push(updates).push(window).push(outline).push(graphics).push(log_card);
+            col = col.push(compact).push(display).push(updates).push(startup).push(window).push(outline).push(graphics).push(log_card);
         }
         scrollable(col).height(Length::Fill).into()
     }

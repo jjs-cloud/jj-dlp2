@@ -3,6 +3,7 @@
 mod api;
 mod changelog;
 mod crash;
+mod delay;
 mod engine;
 mod filemgr;
 mod gui;

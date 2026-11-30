@@ -2,7 +2,7 @@
 
 use crate::api::{
     now_secs, Command, Control, EngineClient, Event, FolderLayout, GlobalNotify, ProcessInfo, Quality, RecorderId, RecorderState, Settings,
-    Site, SiteId, StreamChecker, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, LOG_HISTORY_MAX,
+    Site, SiteId, StartupDelay, StreamChecker, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, LOG_HISTORY_MAX,
 };
 use crate::engine::{logfile, EngineParts};
 use crate::settings;
@@ -209,6 +209,8 @@ pub enum PolicyCommand {
     SetGlobalOutputDir(String),
     /// Saves the global notification and warning settings.
     SetGlobalNotify(GlobalNotify),
+    /// Saves which first checks are delayed at startup.
+    SetStartupDelay(StartupDelay),
     /// Saves the web UI settings and restarts its server; a `None` or blank password keeps the saved one.
     SetWebConfig { enabled: bool, port: u16, user: String, new_password: Option<String> },
     /// Adds a line to the log on behalf of the web UI.
@@ -435,6 +437,9 @@ impl Policy {
         let live = LiveTracker::load(&settings, now_secs());
         let mut posts = posts::PostsMonitor::new(events.clone(), posts_tx, settings.default_output_dir.clone());
         posts.set_global_notify(&settings.notifications);
+        if settings.startup_delay.posts {
+            posts.delay_first_checks();
+        }
         let (probe_tx, probe_rx) = mpsc::unbounded_channel();
         Self {
             settings,
@@ -1901,6 +1906,10 @@ impl Policy {
                 self.posts.set_global_notify(&self.settings.notifications);
                 self.commit();
             }
+            PolicyCommand::SetStartupDelay(d) => {
+                self.settings.startup_delay = d;
+                self.commit();
+            }
             PolicyCommand::OpenConfigDir => {
                 let dir = settings::config_dir();
                 let _ = std::fs::create_dir_all(&dir);
@@ -2120,6 +2129,7 @@ mod tests {
             max_recordings: None,
             notifications: Default::default(),
             web: Default::default(),
+            startup_delay: Default::default(),
             sites: vec![site(1, " /custom "), site(2, "  ")],
             streamers: Vec::new(),
         };
@@ -2262,7 +2272,7 @@ mod e2e {
     fn one_streamer(p: &mut Policy, options: StreamerOptions, enabled: bool) {
         let site = new_site(Preset::Blank).into_site(1);
         let streamer = Streamer { id: 2, site_id: 1, name: "n".into(), url: "u".into(), enabled, options, schedule_runs: Default::default() };
-        p.settings = Settings { next_id: 10, default_output_dir: "out".into(), max_recordings: None, notifications: Default::default(), web: Default::default(), sites: vec![site], streamers: vec![streamer] };
+        p.settings = Settings { next_id: 10, default_output_dir: "out".into(), max_recordings: None, notifications: Default::default(), web: Default::default(), startup_delay: Default::default(), sites: vec![site], streamers: vec![streamer] };
     }
 
     fn live_status(p: &mut Policy, recording: bool, checked: u64) {
@@ -2316,6 +2326,7 @@ mod e2e {
             max_recordings: max,
             notifications: Default::default(),
             web: Default::default(),
+            startup_delay: Default::default(),
             sites: vec![site],
             streamers: vec![mk(2, "hi"), mk(3, "lo")],
         };

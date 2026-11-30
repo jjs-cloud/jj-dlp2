@@ -829,6 +829,8 @@ pub enum Msg {
     PickNotifyPostSite(crate::policy::posts::SiteId),
     SetDisableNotifications(bool),
     SetDisableWarnings(bool),
+    SetDelayLive(bool),
+    SetDelayPosts(bool),
     GlobalNtfyEdit(String),
     GlobalNtfySave,
     GlobalNtfyRandomize,
@@ -1586,6 +1588,14 @@ impl App {
             Msg::SetDisableWarnings(v) => {
                 let n = GlobalNotify { disable_warnings: v, ..self.settings.notifications.clone() };
                 self.client.send(PolicyCommand::SetGlobalNotify(n));
+            }
+            Msg::SetDelayLive(v) => {
+                let d = StartupDelay { live: v, ..self.settings.startup_delay };
+                self.client.send(PolicyCommand::SetStartupDelay(d));
+            }
+            Msg::SetDelayPosts(v) => {
+                let d = StartupDelay { posts: v, ..self.settings.startup_delay };
+                self.client.send(PolicyCommand::SetStartupDelay(d));
             }
             Msg::GlobalNtfyEdit(v) => self.global_ntfy = v,
             Msg::GlobalNtfyRandomize => self.global_ntfy = notify::random_topic(),

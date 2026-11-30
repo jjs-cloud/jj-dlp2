@@ -85,6 +85,14 @@ impl PostsMonitor {
         }
     }
 
+    /// Makes each site's first check wait out the startup delay instead of the short launch delay.
+    pub fn delay_first_checks(&mut self) {
+        let now = Instant::now();
+        for s in &self.cfg.sites {
+            self.next_check.insert(s.id, now + crate::delay::startup_delay(s.interval_or_default()));
+        }
+    }
+
     pub fn set_global_dir(&mut self, dir: &str) {
         self.global_dir = dir.to_string();
     }

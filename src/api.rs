@@ -523,6 +523,15 @@ pub struct GlobalNotify {
     pub ntfy_topic: String,
 }
 
+/// Which kinds of first check wait out part of their interval after the app starts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StartupDelay {
+    /// Delays the first livestream checks.
+    pub live: bool,
+    /// Delays the first post checks.
+    pub posts: bool,
+}
+
 /// Port the web UI listens on unless changed.
 pub const DEFAULT_WEB_PORT: u16 = 8765;
 
@@ -553,6 +562,8 @@ pub struct Settings {
     pub notifications: GlobalNotify,
     /// Web UI switch, port and login.
     pub web: WebConfig,
+    /// Whether the first livestream and post checks are delayed at startup.
+    pub startup_delay: StartupDelay,
     pub sites: Vec<Site>,
     pub streamers: Vec<Streamer>,
 }

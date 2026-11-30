@@ -1,13 +1,14 @@
 ## v2.0.5
 - Added "Instagram" to the Posts tab.
-- Added "Twitter/X" to the Livestreams tab. (Note: Twitter/X livestreams can only be detected when the user submits a post containing a live card.)
+- Added "Twitter/X" to the Livestreams tab.
 - Added a Web UI. You can now add/remove streamers from any device on the same wifi.
 - Added the ability to check a single account on the Posts tab by pressing the ⟳ button next to the username. 
-- Added the ability to skip recording only the current stream by pressing the "Skip this stream" button on the Streamer Settings.
+- Added the ability to skip recording only the current stream by pressing the "Skip this stream" button in the Streamer Settings.
 - Streamers and accounts are now outlined while they are being checked. This feature can be turned on/off in Settings > General.
 - Custom sites can now be removed.
 - Viewed posts are now kept in the unviewed tab (and dimmed) until you switch away from the Posts tab.
 - Added "Enable vsync" and "Enable antialiasing" toggles in Settings > Graphics.
+- Added "Delay checking livestreams on startup" and "Delay checking posts on startup" toggles in Settings > Startup. This can be useful if you have a lot of streamers/accounts, or you restart the app a lot.
 
 ## v2.0.4
 - Added this changelog
