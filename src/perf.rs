@@ -131,6 +131,107 @@ pub fn set_context(text: String) {
     }
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod stack {
+    use std::ffi::c_void;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use windows_sys::Win32::Foundation::HMODULE;
+    use windows_sys::Win32::System::Diagnostics::Debug::{CONTEXT, ReadProcessMemory};
+    use windows_sys::Win32::System::LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW, GetModuleHandleExW};
+    use windows_sys::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, VirtualQuery};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentThreadId, OpenThread, ResumeThread, SuspendThread};
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetThreadContext(thread: *mut c_void, context: *mut CONTEXT) -> i32;
+    }
+
+    const WORDS: usize = 2048;
+    const MAX_FRAMES: usize = 20;
+    static UI_THREAD: AtomicUsize = AtomicUsize::new(0);
+
+    /// Remembers the calling thread so the watchdog can sample its stack later.
+    pub fn register_ui_thread() {
+        let handle = unsafe { OpenThread(0x0002 | 0x0008 | 0x0800, 0, GetCurrentThreadId()) };
+        UI_THREAD.store(handle as usize, Ordering::Relaxed);
+    }
+
+    /// Names the code locations on the registered thread's stack, innermost first.
+    pub fn sample() -> Option<String> {
+        let handle = UI_THREAD.load(Ordering::Relaxed) as *mut c_void;
+        if handle.is_null() {
+            return None;
+        }
+        let mut words = [0u64; WORDS];
+        let mut got = 0usize;
+        let mut rip = 0u64;
+        // Nothing may allocate or lock while the thread is suspended, or it could deadlock on the heap.
+        unsafe {
+            let mut ctx: CONTEXT = std::mem::zeroed();
+            ctx.ContextFlags = 0x0010_0001;
+            if SuspendThread(handle) == u32::MAX {
+                return None;
+            }
+            if GetThreadContext(handle, &mut ctx) != 0 {
+                rip = ctx.Rip;
+                let mut read = 0usize;
+                ReadProcessMemory(GetCurrentProcess(), ctx.Rsp as *const c_void, words.as_mut_ptr() as *mut c_void, WORDS * 8, &mut read);
+                got = read / 8;
+            }
+            ResumeThread(handle);
+        }
+        let mut frames: Vec<String> = Vec::new();
+        if let Some(at) = resolve(rip) {
+            frames.push(format!("at {at}"));
+        }
+        for &w in &words[..got] {
+            if frames.len() >= MAX_FRAMES {
+                break;
+            }
+            if let Some(f) = resolve(w) {
+                if frames.last() != Some(&f) {
+                    frames.push(f);
+                }
+            }
+        }
+        (!frames.is_empty()).then(|| frames.join(" <- "))
+    }
+
+    /// Turns an address inside executable module code into `module+offset`.
+    fn resolve(addr: u64) -> Option<String> {
+        if addr < 0x10000 {
+            return None;
+        }
+        unsafe {
+            let mut mbi: MEMORY_BASIC_INFORMATION = std::mem::zeroed();
+            if VirtualQuery(addr as *const c_void, &mut mbi, std::mem::size_of::<MEMORY_BASIC_INFORMATION>()) == 0 {
+                return None;
+            }
+            if mbi.State != 0x1000 || mbi.Protect & 0xF0 == 0 {
+                return None;
+            }
+            let mut module: HMODULE = std::ptr::null_mut();
+            let flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+            if GetModuleHandleExW(flags, addr as *const u16, &mut module) == 0 {
+                return None;
+            }
+            let mut name = [0u16; 260];
+            let len = (GetModuleFileNameW(module, name.as_mut_ptr(), 260) as usize).min(260);
+            let full = String::from_utf16_lossy(&name[..len]);
+            let base = full.rsplit(['\\', '/']).next().unwrap_or(&full);
+            Some(format!("{base}+{:#x}", addr - module as usize as u64))
+        }
+    }
+}
+
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+mod stack {
+    pub fn register_ui_thread() {}
+    pub fn sample() -> Option<String> {
+        None
+    }
+}
+
 /// CPU time used so far by the calling thread, in milliseconds.
 #[cfg(windows)]
 fn thread_cpu_ms() -> Option<u64> {
@@ -162,6 +263,7 @@ pub fn heartbeat() {
         return;
     }
     WATCHDOG.call_once(|| {
+        stack::register_ui_thread();
         let _ = std::thread::Builder::new().name("perf-watchdog".into()).spawn(watchdog);
     });
     let now = Instant::now();
@@ -197,6 +299,7 @@ fn watchdog() {
             continue;
         }
         reported = Some(Instant::now());
+        let sampled = stack::sample();
         let phase = match &*PHASE.lock().unwrap() {
             Some(p) if p.name == "idle" => format!("idle (outside update/view) for {} ms", p.since.elapsed().as_millis()),
             Some(p) => format!("inside {} for {} ms", p.name, p.since.elapsed().as_millis()),
@@ -209,6 +312,9 @@ fn watchdog() {
             "gui stall in progress: no tick for {} ms; ui thread {phase}; since last tick: updates={updates} views={views}; {context}",
             gap.as_millis()
         ));
+        if let Some(frames) = sampled {
+            note(&format!("gui stall stack (innermost first): {frames}"));
+        }
     }
 }
 
@@ -216,6 +322,7 @@ fn watchdog() {
 pub async fn probe_executor() {
     let step = Duration::from_millis(100);
     loop {
+        count("probe.executor_100ms");
         let start = Instant::now();
         tokio::time::sleep(step).await;
         let lag = start.elapsed().saturating_sub(step);
