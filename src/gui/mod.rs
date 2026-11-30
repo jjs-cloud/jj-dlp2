@@ -2275,10 +2275,12 @@ fn engine_stream() -> impl Stream<Item = Msg> {
         if let Some(mut rx) = rx {
             let mut batch = Vec::new();
             while rx.recv_many(&mut batch, 2048).await > 0 {
+                crate::perf::stream_received();
                 let sent = Instant::now();
                 if out.send(Msg::PolicyBatch(coalesce(std::mem::take(&mut batch)))).await.is_err() {
                     return;
                 }
+                crate::perf::stream_sent();
                 if crate::perf::enabled() && sent.elapsed() >= Duration::from_millis(200) {
                     crate::perf::note(&format!("engine_stream send blocked {} ms (gui not taking messages)", sent.elapsed().as_millis()));
                 }

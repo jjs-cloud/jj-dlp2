@@ -3,7 +3,7 @@
 use crate::{persist, settings};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, Once};
+use std::sync::{Mutex, Once, OnceLock};
 use std::time::{Duration, Instant};
 
 const REPORT_EVERY: Duration = Duration::from_secs(5);
@@ -106,6 +106,35 @@ fn enter(name: &'static str, counter: &AtomicU64) -> PhaseGuard {
     PhaseGuard(true)
 }
 
+static START: OnceLock<Instant> = OnceLock::new();
+static STREAM_RECEIVED: AtomicU64 = AtomicU64::new(0);
+static STREAM_SENT: AtomicU64 = AtomicU64::new(0);
+
+fn now_ms() -> u64 {
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
+}
+
+fn ago(stamp: &AtomicU64) -> String {
+    match stamp.load(Ordering::Relaxed) {
+        0 => "never".to_string(),
+        t => format!("{} ms ago", now_ms().saturating_sub(t)),
+    }
+}
+
+/// Notes that the engine stream took a batch of events from the policy layer.
+pub fn stream_received() {
+    if enabled() {
+        STREAM_RECEIVED.store(now_ms(), Ordering::Relaxed);
+    }
+}
+
+/// Notes that the engine stream handed a batch to the window.
+pub fn stream_sent() {
+    if enabled() {
+        STREAM_SENT.store(now_ms(), Ordering::Relaxed);
+    }
+}
+
 /// Marks the UI thread as handling a message labelled `name`.
 pub fn update_phase(name: &'static str) -> PhaseGuard {
     enter(name, &UPDATES)
@@ -134,26 +163,72 @@ pub fn set_context(text: String) {
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod stack {
     use std::ffi::c_void;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Once;
+    use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
     use windows_sys::Win32::Foundation::HMODULE;
-    use windows_sys::Win32::System::Diagnostics::Debug::{CONTEXT, ReadProcessMemory};
+    use windows_sys::Win32::System::Diagnostics::Debug::{CONTEXT, ReadProcessMemory, SYMBOL_INFO, SymFromAddr, SymInitialize, SymSetOptions};
     use windows_sys::Win32::System::LibraryLoader::{GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW, GetModuleHandleExW};
     use windows_sys::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, VirtualQuery};
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetCurrentThreadId, OpenThread, ResumeThread, SuspendThread};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GUITHREADINFO, GetGUIThreadInfo};
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetThreadContext(thread: *mut c_void, context: *mut CONTEXT) -> i32;
     }
 
-    const WORDS: usize = 2048;
-    const MAX_FRAMES: usize = 20;
+    const WORDS: usize = 4096;
+    const MAX_FRAMES: usize = 40;
     static UI_THREAD: AtomicUsize = AtomicUsize::new(0);
+    static UI_THREAD_ID: AtomicU32 = AtomicU32::new(0);
+    static SYMBOLS: Once = Once::new();
 
     /// Remembers the calling thread so the watchdog can sample its stack later.
     pub fn register_ui_thread() {
         let handle = unsafe { OpenThread(0x0002 | 0x0008 | 0x0800, 0, GetCurrentThreadId()) };
         UI_THREAD.store(handle as usize, Ordering::Relaxed);
+        UI_THREAD_ID.store(unsafe { GetCurrentThreadId() }, Ordering::Relaxed);
+    }
+
+    /// Says whether the registered thread is inside a window move/resize or menu loop.
+    pub fn modal_state() -> Option<String> {
+        let id = UI_THREAD_ID.load(Ordering::Relaxed);
+        if id == 0 {
+            return None;
+        }
+        let mut info: GUITHREADINFO = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        if unsafe { GetGUIThreadInfo(id, &mut info) } == 0 {
+            return None;
+        }
+        let flags = info.flags;
+        let names: Vec<&str> = [(0x2, "move/size"), (0x4, "menu"), (0x8, "system menu"), (0x10, "popup menu")].iter().filter(|(bit, _)| flags & bit != 0).map(|(_, n)| *n).collect();
+        Some(if names.is_empty() { "none".to_string() } else { names.join("+") })
+    }
+
+    /// Looks up the function name nearest below `addr` through dbghelp (needs the .pdb next to the exe for jj-dlp frames).
+    fn symbol(addr: u64) -> Option<(String, u64)> {
+        #[repr(C)]
+        struct Buf {
+            info: SYMBOL_INFO,
+            name: [u8; 256],
+        }
+        unsafe {
+            let process = GetCurrentProcess();
+            SYMBOLS.call_once(|| {
+                SymSetOptions(0x2 | 0x4);
+                SymInitialize(process, std::ptr::null(), 1);
+            });
+            let mut buf: Buf = std::mem::zeroed();
+            buf.info.SizeOfStruct = std::mem::size_of::<SYMBOL_INFO>() as u32;
+            buf.info.MaxNameLen = 255;
+            let mut disp = 0u64;
+            if SymFromAddr(process, addr, &mut disp, &mut buf.info) == 0 {
+                return None;
+            }
+            let name = std::ffi::CStr::from_ptr(buf.info.Name.as_ptr() as *const std::ffi::c_char).to_string_lossy();
+            Some((name.chars().take(110).collect(), disp))
+        }
     }
 
     /// Names the code locations on the registered thread's stack, innermost first.
@@ -219,7 +294,10 @@ mod stack {
             let len = (GetModuleFileNameW(module, name.as_mut_ptr(), 260) as usize).min(260);
             let full = String::from_utf16_lossy(&name[..len]);
             let base = full.rsplit(['\\', '/']).next().unwrap_or(&full);
-            Some(format!("{base}+{:#x}", addr - module as usize as u64))
+            match symbol(addr) {
+                Some((name, disp)) => Some(format!("{base}!{name}+{disp:#x}")),
+                None => Some(format!("{base}+{:#x}", addr - module as usize as u64)),
+            }
         }
     }
 }
@@ -228,6 +306,9 @@ mod stack {
 mod stack {
     pub fn register_ui_thread() {}
     pub fn sample() -> Option<String> {
+        None
+    }
+    pub fn modal_state() -> Option<String> {
         None
     }
 }
@@ -295,11 +376,12 @@ fn watchdog() {
             reported = None;
             continue;
         }
-        if reported.is_some_and(|r| r.elapsed() < Duration::from_secs(3)) {
+        if reported.is_some_and(|r| r.elapsed() < Duration::from_secs(1)) {
             continue;
         }
         reported = Some(Instant::now());
         let sampled = stack::sample();
+        let modal = stack::modal_state().unwrap_or_else(|| "unknown".to_string());
         let phase = match &*PHASE.lock().unwrap() {
             Some(p) if p.name == "idle" => format!("idle (outside update/view) for {} ms", p.since.elapsed().as_millis()),
             Some(p) => format!("inside {} for {} ms", p.name, p.since.elapsed().as_millis()),
@@ -309,8 +391,10 @@ fn watchdog() {
         let views = VIEWS.load(Ordering::Relaxed).saturating_sub(BEAT_VIEWS.load(Ordering::Relaxed));
         let context = CONTEXT.lock().unwrap().clone();
         note(&format!(
-            "gui stall in progress: no tick for {} ms; ui thread {phase}; since last tick: updates={updates} views={views}; {context}",
-            gap.as_millis()
+            "gui stall in progress: no tick for {} ms; ui thread {phase}; since last tick: updates={updates} views={views}; modal loop={modal}; engine stream received {} / delivered {}; {context}",
+            gap.as_millis(),
+            ago(&STREAM_RECEIVED),
+            ago(&STREAM_SENT)
         ));
         if let Some(frames) = sampled {
             note(&format!("gui stall stack (innermost first): {frames}"));

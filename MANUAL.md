@@ -2041,7 +2041,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Lists operations in the engine, the window and the file writer that took long, and how many messages the window handled in each few seconds
     - A `gui stalled` line is added whenever the window did not respond for about a second and a half or more, with how long it was and how much processor time the window's thread used during it
     - A `gui stall in progress` line is added every few seconds while the window is unresponsive, showing what the window was doing, how many updates and redraws happened since the last tick, and a summary of what the window was showing
-    - On Windows, a `gui stall stack` line follows it, listing the program and system files the window's thread was waiting in
+    - The `gui stall in progress` line is repeated every second and also says whether the window is in a move/resize or menu loop and when the engine stream last received and delivered events
+    - On Windows, a `gui stall stack` line follows it, listing the functions or files the window's thread was waiting in (function names need the `.pdb` file next to the program)
     - An `executor lag` line is added when background tasks of the window wake up late, and an `engine_stream send blocked` line when the window stops taking messages from the engine
     - Slow updates and redraws are labelled by message kind or tab, and redraws are counted along with updates
     - Can be combined with `--config-dir`, `--no-gui` and `--engine-only`
