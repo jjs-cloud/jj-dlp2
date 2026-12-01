@@ -330,7 +330,10 @@ impl App {
 
         let ago = fmt_ago(self.now.saturating_sub(post.sort_time()));
         let meta = row![
-            iced::widget::text(clip(&post.account, 14)).font(s.font).size(12).color(s.accent2),
+            button(iced::widget::text(clip(&post.account, 14)).font(s.font).size(12).color(s.accent2))
+                .on_press(send(PostsMsg::OpenProfile(post.id.clone())))
+                .padding(0)
+                .style(skin::link_btn(s)),
             muted(&s, ago).size(11),
         ]
         .spacing(6);
@@ -498,7 +501,7 @@ impl App {
                 gallery,
             ),
             input_when(
-                "Fast check arguments ({url} = profile posts URL, {profile} = profile URL)",
+                "gallery-dl fast check arguments ({url} = profile posts URL, {profile} = profile URL)",
                 "",
                 &d.gallery_fast_args,
                 SiteField::GalleryFastArgs,

@@ -606,6 +606,16 @@ impl PostsMonitor {
                     ops::open_detached(url);
                 }
             }
+            PostsCommand::OpenProfile(id) => {
+                let url = self.post(&id).and_then(|p| {
+                    let site = self.cfg.sites.iter().find(|s| s.id == p.site_id)?;
+                    let acct = site.accounts.iter().find(|a| a.name == p.account)?;
+                    Some(super::gallerydl::profile_url(&acct.url))
+                });
+                if let Some(url) = url {
+                    ops::open_detached(url);
+                }
+            }
             PostsCommand::Reveal(id) => {
                 let file = self.post(&id).and_then(|p| p.file.clone());
                 if let Some(Err(e)) = file.map(|f| ops::reveal(Path::new(&f))) {

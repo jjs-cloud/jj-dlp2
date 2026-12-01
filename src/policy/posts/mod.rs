@@ -24,6 +24,8 @@ pub enum PostsCommand {
     /// Opens the downloaded file, else the stream or the post page.
     Play(String),
     OpenPage(String),
+    /// Opens the profile page of the account a post belongs to.
+    OpenProfile(String),
     /// Shows the downloaded file in the file manager.
     Reveal(String),
     /// Sends the downloaded file to the recycle bin and hides the post.

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 5;
+pub const CONFIG_REV: u32 = 6;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -63,6 +63,9 @@ pub const RESETS: &[Reset] = &[
     Reset::always(4, Key::Posts(PostsField::DownloadArgs)).site(SiteKey::TwitterX),
     // Sets the Twitter/X posts site's gallery-dl listing arguments to the template value (--post-range counts posts, not files).
     Reset::always(5, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::TwitterX),
+    // Sets the Instagram posts site's gallery-dl listing and fast check arguments to the template values (reels removed).
+    Reset::always(6, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Instagram),
+    Reset::always(6, Key::Posts(PostsField::GalleryDlFastArgs)).site(SiteKey::Instagram),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -147,6 +150,7 @@ pub enum PostsField {
     UrlTemplate,
     PostLister,
     GalleryDlArgs,
+    GalleryDlFastArgs,
     UseTiktokPhotos,
     AutoDownload,
     AutoDownloadLimitMb,
@@ -395,6 +399,12 @@ fn reset_post_site(site: &mut PostSite, field: PostsField, when: &When) -> Optio
         PostsField::GalleryDlArgs => {
             reset_preset(&mut site.gallery_dl_args, p.map(|p| p.gallery_dl_args), "gallery_dl_args", when)
         }
+        PostsField::GalleryDlFastArgs => reset_preset(
+            &mut site.gallery_dl_fast_args,
+            p.map(|p| p.gallery_dl_fast_args),
+            "gallery_dl_fast_args",
+            when,
+        ),
         PostsField::UseTiktokPhotos => {
             reset_preset(&mut site.use_tiktok_photos, p.map(|p| p.use_tiktok_photos), "use_tiktok_photos", when)
         }
@@ -824,6 +834,21 @@ mod tests {
         assert!(tpl.gallery_dl_args.contains("--dump-json") && tpl.gallery_dl_args.contains("--post-range 1-5"));
         assert_eq!(cfg.sites[1].gallery_dl_args, "custom");
         assert_eq!(log.len(), 1);
+    }
+
+    #[test]
+    fn instagram_gallery_dl_resets_restore_the_template_without_reels() {
+        let tpl = PostSite::from_preset(PostsPreset::Instagram);
+        let mut ig = post_site("Instagram");
+        ig.gallery_dl_args = "--option include=posts,reels {profile}".into();
+        ig.gallery_dl_fast_args = "--option include=posts,reels {profile}".into();
+        let mut cfg = PostsConfig { sites: vec![ig] };
+        let r1 = Reset::always(6, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Instagram);
+        let r2 = Reset::always(6, Key::Posts(PostsField::GalleryDlFastArgs)).site(SiteKey::Instagram);
+        let log = reset_posts(&mut cfg, &[&r1, &r2]);
+        assert_eq!((&cfg.sites[0].gallery_dl_args, &cfg.sites[0].gallery_dl_fast_args), (&tpl.gallery_dl_args, &tpl.gallery_dl_fast_args));
+        assert!(!tpl.gallery_dl_args.contains("reels") && !tpl.gallery_dl_fast_args.contains("reels"));
+        assert_eq!(log.len(), 2);
     }
 
     #[test]

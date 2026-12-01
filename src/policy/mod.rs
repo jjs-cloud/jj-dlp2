@@ -1850,10 +1850,14 @@ impl Policy {
                 self.prune_live();
             }
             PolicyCommand::SetStreamerEnabled { id, enabled } => {
+                let was = self.settings.streamers.iter().find(|s| s.id == id).is_some_and(|s| s.enabled);
                 if self.apply_enabled(id, enabled) {
                     self.save();
                     self.emit_settings();
                     self.reconcile(id);
+                    if enabled && !was {
+                        self.engine.send(Command::QuickCheck { id });
+                    }
                 }
             }
             PolicyCommand::SkipStream(id) => {

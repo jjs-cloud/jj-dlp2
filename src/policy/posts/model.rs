@@ -22,10 +22,10 @@ pub const DEFAULT_CHECKER_ARGS: &str = "--no-warnings --ignore-errors --flat-pla
 pub const DEFAULT_DOWNLOAD_ARGS: &str = r#"--no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
 /// gallery-dl listing arguments used when a site's own are blank; `{url}` is the profile's posts URL.
 pub const DEFAULT_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --dump-json --post-range 1-5 {url}";
-/// Instagram listing arguments: posts and reels without pinned posts; `{profile}` is the profile URL.
-const INSTAGRAM_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts,reels --option pinned=false --post-range 1-5 {profile}";
-/// Fast check arguments of the Instagram template: the newest post and reel.
-const INSTAGRAM_GALLERY_DL_FAST_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts,reels --option pinned=false --post-range 1-1 {profile}";
+/// Instagram listing arguments: posts without pinned posts; `{profile}` is the profile URL.
+const INSTAGRAM_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-5 {profile}";
+/// Fast check arguments of the Instagram template: the newest post.
+const INSTAGRAM_GALLERY_DL_FAST_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-1 {profile}";
 /// gallery-dl download arguments used when a site's own are blank; `{url}` is the post URL.
 pub const DEFAULT_GALLERY_DL_DOWNLOAD_ARGS: &str = "--cookies-from-browser firefox {url}";
 /// gallery-dl path used when a site's own is blank: the bundled binary on Windows/Linux, else PATH.
@@ -948,12 +948,12 @@ mod tests {
     }
 
     #[test]
-    fn instagram_preset_lists_posts_and_reels_from_the_profile_url() {
+    fn instagram_preset_lists_posts_from_the_profile_url() {
         let site = PostSite::from_preset(Preset::Instagram);
         let args = gallery_cmd(&site, "https://www.instagram.com/a/posts/");
         assert_eq!(args.last().map(String::as_str), Some("https://www.instagram.com/a/"));
         assert_eq!(args.iter().filter(|a| a.contains("instagram.com")).count(), 1);
-        for flag in ["--resolve-json", "include=posts,reels", "pinned=false", "1-5"] {
+        for flag in ["--resolve-json", "include=posts", "pinned=false", "1-5"] {
             assert!(args.iter().any(|a| a == flag), "missing {flag}");
         }
     }

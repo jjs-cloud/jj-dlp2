@@ -513,6 +513,7 @@ pub enum PostsMsg {
     Paused(bool),
     Play(String),
     OpenPage(String),
+    OpenProfile(String),
     ToggleViewed(String),
     ToggleStar(String),
     Download(String),
@@ -599,6 +600,7 @@ impl App {
             }
             PostsMsg::Play(id) => self.posts_send(PostsCommand::Play(id)),
             PostsMsg::OpenPage(id) => self.posts_send(PostsCommand::OpenPage(id)),
+            PostsMsg::OpenProfile(id) => self.posts_send(PostsCommand::OpenProfile(id)),
             PostsMsg::ToggleViewed(id) => {
                 let viewed = self.posts.posts.iter().find(|p| p.id == id).is_some_and(|p| p.viewed);
                 self.posts_send(PostsCommand::SetViewed { ids: vec![id], viewed: !viewed });
