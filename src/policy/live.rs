@@ -157,6 +157,21 @@ impl LiveTracker {
         added
     }
 
+    /// Ends the streamer's live span now, whatever the last check said.
+    pub fn end_span(&mut self, id: StreamerId) {
+        if self.spans.remove(&id).is_some() {
+            self.parts.remove(&id);
+            self.upgraded.remove(&id);
+            self.dirty = true;
+            self.span_changed = true;
+        }
+    }
+
+    /// Unix seconds of the streamer's most recent live sighting.
+    pub fn last_live_at(&self, id: StreamerId) -> Option<u64> {
+        self.last_live.get(&id).copied()
+    }
+
     /// Marks the streamer as skipping its current stream.
     pub fn skip(&mut self, id: StreamerId) {
         if self.skips.insert(id) {
@@ -438,6 +453,19 @@ mod tests {
     fn live_file_without_skips_loads() {
         let file: LiveFile = serde_json::from_str(r#"{"spans":{"1":100}}"#).unwrap();
         assert!(file.skips.is_empty());
+    }
+
+    #[test]
+    fn end_span_drops_the_span_and_flags_the_change() {
+        let mut t = LiveTracker::default();
+        t.status(1, 100, true, 600);
+        t.take_dirty();
+        t.take_span_changed();
+        t.end_span(1);
+        assert!(t.span_start(1).is_none() && t.take_dirty() && t.take_span_changed());
+        assert_eq!(t.last_live_at(1), Some(100));
+        t.end_span(1);
+        assert!(!t.take_dirty());
     }
 
     #[test]

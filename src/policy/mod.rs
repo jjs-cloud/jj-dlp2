@@ -570,6 +570,7 @@ impl Policy {
                     self.split_tick();
                     self.quality_tick();
                     self.quick_check_tick();
+                    self.skip_tick();
                 }
                 msg = update_msgs.recv() => {
                     if let Some(m) = msg {
@@ -1486,6 +1487,29 @@ impl Policy {
             self.log(format!("{name}: skipped stream ended, enabled"));
             self.save();
             self.emit_settings();
+        }
+    }
+
+    /// Enables each skipping streamer once its end-after countdown has run out and it is offline.
+    fn skip_tick(&mut self) {
+        let now = now_secs();
+        let due: Vec<StreamerId> = self
+            .live
+            .skips()
+            .into_iter()
+            .filter(|id| self.statuses.get(id).is_some_and(|s| !s.live && !s.recording))
+            .filter(|id| {
+                let secs = live::lookup(&self.settings, *id).map(|(_, secs)| secs);
+                secs.zip(self.live.last_live_at(*id)).is_some_and(|(secs, last)| now.saturating_sub(last) >= secs)
+            })
+            .collect();
+        for id in due {
+            self.live.end_span(id);
+            self.warnings.end_span(id);
+            self.quality.end_span(id);
+            self.resume_skipped(id);
+            self.reconcile(id);
+            self.flush_live();
         }
     }
 

@@ -153,7 +153,7 @@ pub fn new_site(preset: Preset) -> NewSite {
         flash_stalled: true,
         flash_restarts: true,
         flash_interrupts: true,
-        flash_errors: true,
+        flash_errors: !matches!(preset, Preset::TwitterX),
         notify_interrupts: false,
         notify_errors: false,
         warn_stalled: true,
@@ -230,6 +230,14 @@ mod tests {
             let site = new_site(preset);
             assert_eq!(site.stream_checker, StreamChecker::YtDlp);
             assert!(site.gallery_dl_args.is_empty() && site.interval_secs.is_none());
+        }
+    }
+
+    #[test]
+    fn error_flash_defaults_off_for_twitter_x_only() {
+        assert!(!new_site(Preset::TwitterX).flash_errors);
+        for preset in [Preset::Twitch, Preset::Tiktok, Preset::Chaturbate, Preset::Kick, Preset::Youtube, Preset::Blank] {
+            assert!(new_site(preset).flash_errors);
         }
     }
 

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 7;
+pub const CONFIG_REV: u32 = 8;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -71,6 +71,8 @@ pub const RESETS: &[Reset] = &[
     Reset::always(7, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Instagram),
     Reset::always(7, Key::Posts(PostsField::GalleryDlFastArgs)).site(SiteKey::Instagram),
     Reset::always(7, Key::Live(LiveField::GalleryDlArgs)).site(SiteKey::TwitterX),
+    // Sets the Instagram posts site's "Fast check latest post" to the template value (on).
+    Reset::always(8, Key::Posts(PostsField::GalleryDlFast)).site(SiteKey::Instagram),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -157,6 +159,7 @@ pub enum PostsField {
     PostLister,
     GalleryDlArgs,
     GalleryDlFastArgs,
+    GalleryDlFast,
     UseTiktokPhotos,
     AutoDownload,
     AutoDownloadLimitMb,
@@ -412,6 +415,9 @@ fn reset_post_site(site: &mut PostSite, field: PostsField, when: &When) -> Optio
             "gallery_dl_fast_args",
             when,
         ),
+        PostsField::GalleryDlFast => {
+            reset_preset(&mut site.gallery_dl_fast, p.map(|p| p.gallery_dl_fast), "gallery_dl_fast", when)
+        }
         PostsField::UseTiktokPhotos => {
             reset_preset(&mut site.use_tiktok_photos, p.map(|p| p.use_tiktok_photos), "use_tiktok_photos", when)
         }
@@ -857,6 +863,19 @@ mod tests {
         assert_eq!((&cfg.sites[0].gallery_dl_args, &cfg.sites[0].gallery_dl_fast_args), (&tpl.gallery_dl_args, &tpl.gallery_dl_fast_args));
         assert!(!tpl.gallery_dl_args.contains("reels") && !tpl.gallery_dl_fast_args.contains("reels"));
         assert_eq!(log.len(), 2);
+    }
+
+    #[test]
+    fn instagram_fast_check_reset_turns_the_toggle_back_on() {
+        let mut ig = post_site("Instagram");
+        ig.gallery_dl_fast = false;
+        let mut tiktok = post_site("TikTok");
+        tiktok.gallery_dl_fast = false;
+        let mut cfg = PostsConfig { sites: vec![ig, tiktok] };
+        let r = Reset::always(8, Key::Posts(PostsField::GalleryDlFast)).site(SiteKey::Instagram);
+        let log = reset_posts(&mut cfg, &[&r]);
+        assert!(cfg.sites[0].gallery_dl_fast && !cfg.sites[1].gallery_dl_fast);
+        assert_eq!(log.len(), 1);
     }
 
     #[test]
