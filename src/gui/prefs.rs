@@ -134,6 +134,7 @@ struct Prefs {
     outline_posts: bool,
     vsync: bool,
     antialiasing: bool,
+    animations: bool,
     files: FilesPrefs,
     posts: PostsPrefs,
     extra_drives: Vec<String>,
@@ -207,6 +208,7 @@ impl Default for Prefs {
             outline_posts: true,
             vsync: true,
             antialiasing: true,
+            animations: true,
             files: FilesPrefs::default(),
             posts: PostsPrefs::default(),
             extra_drives: Vec::new(),
@@ -563,6 +565,18 @@ pub fn load_antialiasing() -> bool {
 pub fn save_antialiasing(on: bool) {
     let mut prefs = read();
     prefs.antialiasing = on;
+    write(&prefs);
+}
+
+/// Reads whether the glowing and pulsing animations are on.
+pub fn load_animations() -> bool {
+    read().animations
+}
+
+/// Saves whether the glowing and pulsing animations are on.
+pub fn save_animations(on: bool) {
+    let mut prefs = read();
+    prefs.animations = on;
     write(&prefs);
 }
 

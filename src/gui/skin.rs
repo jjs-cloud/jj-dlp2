@@ -146,6 +146,9 @@ impl Skin {
     }
 }
 
+/// Pulse level used for glows and outlines while animations are off.
+pub const STEADY_PULSE: f32 = 0.5;
+
 /// Smooth 0..1 oscillation used for pulsing glows.
 pub fn pulse(phase: f32) -> f32 {
     0.5 + 0.5 * (phase * 2.0 * PI).sin()
@@ -372,10 +375,9 @@ pub fn bare_x(s: Skin) -> impl Fn(&Theme, button::Status) -> button::Style {
 }
 
 /// Pulsing warn-to-danger tab button used while warnings are present.
-pub fn tab_alert(s: Skin, phase: f32) -> impl Fn(&Theme, button::Status) -> button::Style {
+pub fn tab_alert(s: Skin, ph: f32) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {
         let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
-        let ph = pulse(phase);
         let alpha = if hovered { 1.0 } else { 0.55 + 0.45 * ph };
         button::Style {
             background: Some(s.gradient(0.0, with_alpha(s.warn, alpha), with_alpha(s.danger, alpha))),

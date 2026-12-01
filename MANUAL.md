@@ -126,7 +126,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Group by site - Turns the grouping of the streamers by site on or off, in the normal view and in Compact view, from the second entry of the sort list (see [Sorting](#sorting))
 - Site order - Moves a site up or down with the **▲** and **▼** buttons on its panel on the Livestreams tab, which sets the order of the sites in the normal view and in Compact view while **Group by site** is on (see [Livestreams tab](#livestreams-tab))
 - Warning pulse - Pulses the **Livestreams** tab button with an amber-to-red gradient while a warning chip is showing, on every tab, unless **Flash** is turned off for the kind of the chip that is showing (see [Livestreams tab](#livestreams-tab))
-- Idle animation - The pulsing in the title and on the status dots only runs while something is live, recording, being checked or needs attention, so jj-dlp uses very little CPU while it is idle. It also pauses while the window is minimized
+- Idle animation - The pulsing in the title and on the status dots only runs while something is live, recording, being checked or needs attention, so jj-dlp uses very little CPU while it is idle. It also pauses while the window is minimized, and it stays off while **Enable animations** is turned off (see [Settings](#settings-tab))
 - Row colors - Turns a streamer's row red while a recording is stalled and yellow while `STALLED N×` is still shown after the recording has recovered, or while `RESTARTED N×`, `INTERRUPT N×` or `ERROR N×` is shown, in both the streamer row and Compact view, unless **Flash** is turned off for the kind of the chip (see [Livestreams tab](#livestreams-tab) and [Compact view](#compact-view))
 - Flash switches - Turn the pulsing of the **Livestreams** tab button and the coloring of a streamer's row off for one kind of warning (**Stalled**, **Restarts**, **Interrupts** or **Errors**) of a site, while its warning chips and the **Clear warnings** button still work as normal, set per site on the Notifications page (see [Settings tab](#settings-tab))
 - Settings sub-tabs - Switches the Settings tab between **Livestreams**, **Posts**, **Priority**, **Notifications**, **Web UI** and **General** (see [Settings tab](#settings-tab))
@@ -1757,7 +1757,9 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Outline the streamer being checked - Outlines the streamer row that is being checked, in the normal view and in Compact view (default on) (see [Livestreams tab](#livestreams-tab))
         - Outline the account being checked on Posts - Outlines the account in the Posts sidebar that is being checked (default on) (see [Posts](#posts))
         - With a toggle off, nothing is outlined on that tab, and the fast animation tick is not started for it
-    - Graphics card - Sets how the window is drawn. Changes are saved right away and apply the next time jj-dlp starts
+    - Graphics card - Sets how the window is drawn. Changes are saved right away. Animations apply immediately; the other options apply the next time jj-dlp starts
+        - Enable animations - Turns the pulsing and glowing animations on and off (default on). Changes apply immediately
+            - With animations off, the glows and outlines stay on at a steady level instead of pulsing
         - Enable vsync - Draws in step with the screen refresh (default on). Turning it off can reduce freezes while the computer is busy, but may cause tearing
         - Enable antialiasing - Smooths the edges of drawn shapes (default on)
     - Log card - Sets how many messages the Log tab keeps and which words color them (see [Log tab](#log-tab)). Changes apply immediately
@@ -1768,7 +1770,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - A message that contains any word of a list is colored with it. The match is not case sensitive. If a message matches more than one list, red wins over amber and amber over green
         - Empty entries are ignored, and an empty list colors nothing
         - Reset colors button - Shown in the card header. Sets the three lists back to their defaults
-    - The Compact view card is shown beside the Display, Updates, Window, Checking outline and Log cards when the window is at least 1000 px wide. When it is narrower, the cards are stacked
+    - When the window is at least 1000 px wide, the Compact view, Log and Graphics cards are shown in the left column, beside the Display, Updates, Startup, Window and Checking outline cards in the right column. When it is narrower, the cards are stacked
 
 		   
 											   

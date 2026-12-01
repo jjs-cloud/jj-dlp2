@@ -2,7 +2,7 @@
 
 use super::logcolor::{self, WordList};
 use super::logs::LogsMsg;
-use super::skin::{self, BtnKind, Skin, ThemeKind, pulse};
+use super::skin::{self, BtnKind, Skin, ThemeKind};
 use super::{
     App, DraftField, Msg, NEW_SITE_ID, OutputLog, PickerTarget, SITE_SWATCHES, ScheduleIssue, SettingsTab, SiteDraft, SiteOption, SiteSel, SiteSelOption, StreamerDraft,
     LogTab, StreamerField, Tab, UpdateStage, prefs,
@@ -395,7 +395,7 @@ impl App {
             .iter()
             .filter(|st| st.enabled && !self.settings.sites.iter().any(|site| site.id == st.site_id && site.paused))
             .count();
-        let p = pulse(self.phase);
+        let p = self.pulse();
         let title = row![
             dot(s, s.accent, 0.4 + 0.6 * p),
             row![
@@ -473,7 +473,7 @@ impl App {
             container(row![left, Space::new().width(Length::Fill), buttons].spacing(12).align_y(Alignment::Center))
                 .padding([10.0, 14.0])
                 .width(Length::Fill)
-                .style(skin::card(s, Some((s.danger, pulse(self.phase)))))
+                .style(skin::card(s, Some((s.danger, self.pulse()))))
                 .into(),
         )
     }
@@ -539,7 +539,7 @@ impl App {
             )
             .padding([10.0, 14.0])
             .width(Length::Fill)
-            .style(skin::card(s, Some((s.accent, pulse(self.phase)))))
+            .style(skin::card(s, Some((s.accent, self.pulse()))))
             .into(),
         )
     }
@@ -561,7 +561,7 @@ impl App {
             .on_press(Msg::SetTab(which))
             .padding([7.0, 18.0]);
             if pulsing {
-                b.style(skin::tab_alert(s, self.phase))
+                b.style(skin::tab_alert(s, self.pulse()))
             } else {
                 b.style(skin::btn(s, kind))
             }
@@ -759,7 +759,7 @@ impl App {
         let choices = self.site_options();
         let selected = self.add_choice();
         let pulsing = self.settings.streamers.is_empty();
-        let (calm, glow) = (skin::input(s), skin::input_pulse(s, pulse(self.phase)));
+        let (calm, glow) = (skin::input(s), skin::input_pulse(s, self.pulse()));
         row![
             pick_list(choices, selected, |o: SiteOption| Msg::PickStreamerSite(o.target)).placeholder("Site").padding(8).text_size(13).width(150),
             text_input("Streamer username", &self.new_streamer)
@@ -932,6 +932,16 @@ impl App {
             || (self.tab == Tab::Livestreams && self.settings.streamers.is_empty())
     }
 
+    /// True when pulsing and glowing animations run.
+    pub(super) fn animations_active(&self) -> bool {
+        self.animations
+    }
+
+    /// The 0..1 pulse level; a steady mid value while animations are off.
+    pub(super) fn pulse(&self) -> f32 {
+        if self.animations_active() { skin::pulse(self.phase) } else { skin::STEADY_PULSE }
+    }
+
     /// True while a warning chip shows for a streamer whose site has Flash on for that chip's kind.
     fn monitor_alert(&self) -> bool {
         self.settings.streamers.iter().any(|st| self.flash_chip_shows(st))
@@ -1024,7 +1034,7 @@ impl App {
         shaded: bool,
     ) -> Element<'a, Msg> {
         let status = self.statuses.get(&st.id).copied().unwrap_or_default();
-        let ph = pulse(self.phase);
+        let ph = self.pulse();
         let color = if status.live && !st.enabled {
             s.muted
         } else if status.recording {
@@ -1282,7 +1292,7 @@ impl App {
     }
 
     fn proc_line<'a>(&'a self, s: Skin, p: &'a ProcessInfo) -> Element<'a, Msg> {
-        let ph = pulse(self.phase);
+        let ph = self.pulse();
         let (state_label, state_color) = match p.state {
             RecorderState::Starting => ("STARTING".to_string(), s.warn),
             RecorderState::Running => ("RUNNING".to_string(), s.accent),
@@ -1520,7 +1530,7 @@ impl App {
 
     fn streamer_row<'a>(&'a self, s: Skin, st: &'a Streamer) -> Element<'a, Msg> {
         let status = self.statuses.get(&st.id).copied().unwrap_or_default();
-        let ph = pulse(self.phase);
+        let ph = self.pulse();
         let color = if status.live && !st.enabled {
             s.muted
         } else if status.recording {
@@ -2379,6 +2389,10 @@ impl App {
 
         let graphics = column![
             self.section_title(s, "GRAPHICS"),
+            toggler(self.animations)
+                .label("Enable animations")
+                .on_toggle(Msg::SetAnimations)
+                .text_size(12),
             toggler(self.vsync)
                 .label("Enable vsync")
                 .on_toggle(Msg::SetVsync)
@@ -2387,7 +2401,7 @@ impl App {
                 .label("Enable antialiasing")
                 .on_toggle(Msg::SetAntialiasing)
                 .text_size(12),
-            muted(&s, "Restart jj-dlp to apply these settings."),
+            muted(&s, "Restart jj-dlp to apply vsync and antialiasing."),
         ]
         .spacing(8);
 
@@ -2448,8 +2462,8 @@ impl App {
         let graphics = card_box(s, graphics);
         let log_card = card_box(s, log_card);
         if self.win_w >= 1000.0 {
-            let left = column![compact, log_card].spacing(12).width(Length::Fill);
-            let right = column![display, updates, startup, window, outline, graphics].spacing(12).width(Length::Fill);
+            let left = column![compact, log_card, graphics].spacing(12).width(Length::Fill);
+            let right = column![display, updates, startup, window, outline].spacing(12).width(Length::Fill);
             col = col.push(row![left, right].spacing(12));
         } else {
             col = col.push(compact).push(display).push(updates).push(startup).push(window).push(outline).push(graphics).push(log_card);

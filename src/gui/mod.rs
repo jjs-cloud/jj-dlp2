@@ -941,6 +941,7 @@ pub enum Msg {
     SetOutlinePosts(bool),
     SetVsync(bool),
     SetAntialiasing(bool),
+    SetAnimations(bool),
     ResetWindowSize,
     ResetRowRange,
     Resized(Size),
@@ -1144,6 +1145,7 @@ pub struct App {
     remember_size: bool,
     vsync: bool,
     antialiasing: bool,
+    animations: bool,
     /// Outline the streamer being checked on the Livestreams tab.
     outline_streamers: bool,
     /// Outline the account being checked on the Posts tab.
@@ -1256,6 +1258,7 @@ impl App {
             remember_size: prefs::load_remember_size(),
             vsync: prefs::load_vsync(),
             antialiasing: prefs::load_antialiasing(),
+            animations: prefs::load_animations(),
             outline_streamers: prefs::load_outline_streamers(),
             outline_posts: prefs::load_outline_posts(),
             win_w,
@@ -1338,7 +1341,7 @@ impl App {
             Subscription::run(engine_stream),
             if crate::perf::enabled() { Subscription::run(perf_probe_stream) } else { Subscription::none() },
             iced::time::every(Duration::from_secs(1)).map(Msg::Tick),
-            if self.animating() && !self.minimized { iced::time::every(Duration::from_millis(200)).map(Msg::Anim) } else { Subscription::none() },
+            if self.animations_active() && self.animating() && !self.minimized { iced::time::every(Duration::from_millis(200)).map(Msg::Anim) } else { Subscription::none() },
             window::resize_events().map(on_resize),
             if self.tab == Tab::Files { iced::keyboard::listen().map(files::key_msg) } else { Subscription::none() },
         ])
@@ -2034,6 +2037,10 @@ impl App {
             Msg::SetAntialiasing(on) => {
                 self.antialiasing = on;
                 prefs::save_antialiasing(on);
+            }
+            Msg::SetAnimations(on) => {
+                self.animations = on;
+                prefs::save_animations(on);
             }
             Msg::ResetWindowSize => {
                 let (w, h) = (prefs::WIN_DEFAULT_W, prefs::WIN_DEFAULT_H);

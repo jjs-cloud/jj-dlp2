@@ -129,7 +129,7 @@ impl App {
                 let label = format!("{mark}{}{off}", clip(&a.name, 14));
                 let selected = p.account.as_ref().is_some_and(|(sid, n)| *sid == site.id && n.eq_ignore_ascii_case(&a.name));
                 let shown = p.count(counted, Some((site.id, a.name.as_str())));
-                let pulse = (self.outline_posts && p.checking_accounts.contains(&key)).then(|| skin::pulse(self.phase));
+                let pulse = (self.outline_posts && p.checking_accounts.contains(&key)).then(|| self.pulse());
                 let tile = nav_item(s, label, shown, selected, pulse, PostsMsg::SetAccount(Some(key.clone())));
                 nav = nav.push(row![refresh_btn(s, key, a.enabled), tile].spacing(4).width(Length::Fill).align_y(Alignment::Center));
             }
@@ -228,7 +228,7 @@ impl App {
         let selected = p.add_choice();
         let can_add = selected.is_some() && !p.add_name.trim().is_empty();
         let pulsing = selected.is_some() && p.cfg.sites.iter().all(|x| x.accounts.is_empty());
-        let (calm, pulse) = (skin::input(s), skin::input_pulse(s, skin::pulse(self.phase)));
+        let (calm, pulse) = (skin::input(s), skin::input_pulse(s, self.pulse()));
         let hint = if selected.as_ref().is_some_and(|c| c.name.trim().eq_ignore_ascii_case(Preset::Instagram.label())) {
             "WARNING: Instagram is VERY strict with banning/rate limiting. No more than 5 accounts is recommended."
         } else {
