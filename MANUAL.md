@@ -1136,8 +1136,9 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - A download that is over the site's size limit or time limit is stopped, and the post stays `Not saved` (see [Auto-download limits](#auto-download-limits))
     - Finding the file - yt-dlp writes the path of the finished file to a small file in the `post_sidecars` folder inside the settings folder, so a file name can hold any character, such as an emoji (see [Settings](#settings))
         - The same small file holds the time the post was made and the length of the video, which are used when the list of posts did not include them
-        - The small file is deleted after each download. If it is not there and yt-dlp finished without an error, the file is found by the post's id in the download folder
+        - The small file is deleted after each download. If it is not there and yt-dlp finished without an error, the file is found by the post's id in the download folder. A file left over from a failed merge of video and audio (such as `name.f137.mp4` or `name.f140.m4a`) is never taken as the finished file
         - When yt-dlp ends with an error and has not reported a finished file, no file is looked for, and the post is `Failed`
+        - When no finished file is found, the post is `Failed` and its unfinished files, including leftovers of a failed merge, are deleted from the download folder, so **Save** starts clean
     - The Log tab gets one message for each download that fails (see [Log tab](#log-tab))
 - Thumbnails - Saved when a post is found, from the preview image the post has, at a smaller size
     - When a post's list entry has no preview image or no caption, jj-dlp asks yt-dlp for the post's details with one extra call, and one message is written to the Log tab for each post (see [Log tab](#log-tab))

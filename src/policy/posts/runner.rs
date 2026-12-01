@@ -445,6 +445,15 @@ async fn frame_thumbnail(video: &Path, id: &str) -> bool {
     ok && tokio::task::spawn_blocking(move || out.is_file()).await.unwrap_or(false)
 }
 
+/// True for a yt-dlp per-format file such as `name.f137.mp4`, left behind when merging failed.
+fn is_format_fragment(path: &Path) -> bool {
+    let Some(seg) = path.file_stem().and_then(|s| s.to_str()).and_then(|s| s.rsplit_once('.')).and_then(|(_, seg)| seg.strip_prefix('f')) else {
+        return false;
+    };
+    let id_like = seg.chars().next().is_some_and(|c| c.is_ascii_digit()) || ["hls", "http", "dash"].iter().any(|p| seg.starts_with(p));
+    id_like && seg.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '='))
+}
+
 /// Looks for a finished download whose name contains the post id.
 pub(super) fn find_by_id(dir: &Path, id: &str, depth: u32) -> Option<PathBuf> {
     const SKIP: [&str; 8] = ["part", "ytdl", "json", "jpg", "jpeg", "webp", "png", "temp"];
@@ -460,7 +469,7 @@ pub(super) fn find_by_id(dir: &Path, id: &str, depth: u32) -> Option<PathBuf> {
         }
         let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        if !SKIP.contains(&ext.as_str()) && name.contains(id) {
+        if !SKIP.contains(&ext.as_str()) && name.contains(id) && !is_format_fragment(&path) {
             return Some(path);
         }
     }
@@ -748,16 +757,14 @@ pub async fn download(site: PostSite, post: Post, global_dir: String, max_mb: Op
     };
     let (posted_at, duration) = reported.as_deref().map_or((None, None), parse_meta);
     let Some(path) = path else {
-        if !out.status.success() {
-            let (dir, id) = (folder.clone(), post.id.clone());
-            let _ = tokio::task::spawn_blocking(move || remove_partials(&dir, &id, 3)).await;
-        }
+        let (dir, id) = (folder.clone(), post.id.clone());
+        let _ = tokio::task::spawn_blocking(move || remove_partials(&dir, &id, 3)).await;
         let stderr = String::from_utf8_lossy(&out.stderr);
         let skipped = max_mb.is_some() && (stdout.contains("larger than max-filesize") || stderr.contains("larger than max-filesize"));
         let msg = if skipped {
             "Over the size limit for auto-downloads".to_string()
         } else {
-            error_line(&stderr).unwrap_or_else(|| format!("yt-dlp exited with {} and no file", out.status))
+            error_line(&stderr).unwrap_or_else(|| format!("yt-dlp exited with {} and no finished file", out.status))
         };
         return DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped, posted_at: None, duration: None, photos: Vec::new() };
     };
