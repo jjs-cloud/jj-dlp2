@@ -20,12 +20,14 @@ pub const MIN_INTERVAL_SECS: u64 = 15;
 pub const DEFAULT_CHECKER_ARGS: &str = "--no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 5 {url}";
 /// Download arguments used when a site's own are blank; `{url}` is the post URL and `{dir}` the download folder.
 pub const DEFAULT_DOWNLOAD_ARGS: &str = r#"--no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
-/// gallery-dl listing arguments used when a site's own are blank; `{url}` is the profile's posts URL.
+/// gallery-dl listing arguments used when a site's own are blank; `{url}` is the profile URL.
 pub const DEFAULT_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --dump-json --post-range 1-5 {url}";
-/// Instagram listing arguments: posts without pinned posts; `{profile}` is the profile URL.
-const INSTAGRAM_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-5 {profile}";
+/// Twitter/X listing arguments: the profile's `/tweets`.
+const TWITTER_X_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --dump-json --post-range 1-5 {url}/tweets";
+/// Instagram listing arguments: posts without pinned posts.
+const INSTAGRAM_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-5 {url}";
 /// Fast check arguments of the Instagram template: the newest post.
-const INSTAGRAM_GALLERY_DL_FAST_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-1 {profile}";
+const INSTAGRAM_GALLERY_DL_FAST_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-1 {url}";
 /// gallery-dl download arguments used when a site's own are blank; `{url}` is the post URL.
 pub const DEFAULT_GALLERY_DL_DOWNLOAD_ARGS: &str = "--cookies-from-browser firefox {url}";
 /// gallery-dl path used when a site's own is blank: the bundled binary on Windows/Linux, else PATH.
@@ -350,7 +352,7 @@ impl PostSite {
                 download_args: TWITTER_X_DOWNLOAD_ARGS.into(),
                 url_template: TWITTER_X_URL_TEMPLATE.into(),
                 post_lister: PostLister::GalleryDl,
-                gallery_dl_args: DEFAULT_GALLERY_DL_ARGS.into(),
+                gallery_dl_args: TWITTER_X_GALLERY_DL_ARGS.into(),
                 ..Default::default()
             },
             Preset::Instagram => PostSite {
@@ -684,14 +686,10 @@ pub fn checker_cmd(site: &PostSite, url: &str) -> Vec<String> {
     expand(site.checker_or_default(), url, "")
 }
 
-/// Replaces `{url}` (the posts URL) and `{profile}` (the profile URL); the posts URL is appended if neither is present.
+/// Replaces `{url}` with the account's profile URL.
 fn expand_gallery(template: &str, url: &str) -> Vec<String> {
-    let (list, profile) = (super::gallerydl::list_url(url), super::gallerydl::profile_url(url));
-    let mut args: Vec<String> = tokenize(template).into_iter().map(|t| t.replace("{url}", &list).replace("{profile}", &profile)).collect();
-    if !template.contains("{url}") && !template.contains("{profile}") {
-        args.push(list);
-    }
-    args
+    let profile = super::gallerydl::profile_url(url);
+    tokenize(template).into_iter().map(|t| t.replace("{url}", &profile)).collect()
 }
 
 /// gallery-dl arguments that list the posts of a profile URL.
@@ -922,7 +920,8 @@ mod tests {
         assert_eq!(site.post_lister, PostLister::GalleryDl);
         assert!(site.gallery_dl_photos && !site.gallery_dl_download);
         assert_eq!(site.interval_or_default(), 900);
-        assert_eq!(site.gallery_dl_args, DEFAULT_GALLERY_DL_ARGS);
+        assert_eq!(site.gallery_dl_args, TWITTER_X_GALLERY_DL_ARGS);
+        assert!(site.gallery_dl_args.ends_with("{url}/tweets"));
         assert!(site.checker_args.contains("--cookies-from-browser firefox"));
         assert!(site.download_args.contains("--cookies-from-browser firefox"));
         assert_eq!(PostSite::default().post_lister, PostLister::Off);
@@ -940,21 +939,31 @@ mod tests {
         assert_eq!(site.gallery_dl_exe_or_default(), DEFAULT_GALLERY_DL_EXE);
         assert_eq!(site.gallery_dl_args_or_default(), DEFAULT_GALLERY_DL_ARGS);
         let args = gallery_cmd(&site, "https://x.com/a");
-        assert_eq!(args.last().map(String::as_str), Some("https://x.com/a/tweets"));
+        assert_eq!(args.last().map(String::as_str), Some("https://x.com/a"));
         assert_eq!(gallery_cmd(&site, "https://x.com/a/").last(), args.last());
         assert!(args.contains(&"--post-range".to_string()) && args.contains(&"1-5".to_string()));
         assert!(args.contains(&"--dump-json".to_string()));
         let insta = gallery_cmd(&site, "https://www.instagram.com/a/");
-        assert_eq!(insta.last().map(String::as_str), Some("https://www.instagram.com/a/posts/"));
-        site.gallery_dl_args = "--dump-json {url} --post-range 1-5".into();
-        assert_eq!(gallery_cmd(&site, "https://x.com/a"), ["--dump-json", "https://x.com/a/tweets", "--post-range", "1-5"]);
+        assert_eq!(insta.last().map(String::as_str), Some("https://www.instagram.com/a"));
+        site.gallery_dl_args = "--dump-json {url}/tweets --post-range 1-5".into();
+        assert_eq!(gallery_cmd(&site, "https://x.com/a/"), ["--dump-json", "https://x.com/a/tweets", "--post-range", "1-5"]);
+        site.gallery_dl_args = "--dump-json --post-range 1-5".into();
+        assert_eq!(gallery_cmd(&site, "https://x.com/a"), ["--dump-json", "--post-range", "1-5"]);
+    }
+
+    #[test]
+    fn twitter_x_preset_lists_the_tweets_tab() {
+        let site = PostSite::from_preset(Preset::TwitterX);
+        let args = gallery_cmd(&site, "https://x.com/a/");
+        assert_eq!(args.last().map(String::as_str), Some("https://x.com/a/tweets"));
+        assert_eq!(args.iter().filter(|a| a.contains("x.com")).count(), 1);
     }
 
     #[test]
     fn instagram_preset_lists_posts_from_the_profile_url() {
         let site = PostSite::from_preset(Preset::Instagram);
         let args = gallery_cmd(&site, "https://www.instagram.com/a/posts/");
-        assert_eq!(args.last().map(String::as_str), Some("https://www.instagram.com/a/"));
+        assert_eq!(args.last().map(String::as_str), Some("https://www.instagram.com/a"));
         assert_eq!(args.iter().filter(|a| a.contains("instagram.com")).count(), 1);
         for flag in ["--resolve-json", "include=posts", "pinned=false", "1-5"] {
             assert!(args.iter().any(|a| a == flag), "missing {flag}");
@@ -965,7 +974,7 @@ mod tests {
     fn fast_check_command_needs_the_toggle_and_arguments() {
         let mut site = PostSite::from_preset(Preset::Instagram);
         let fast = gallery_fast_cmd(&site, "https://www.instagram.com/a/").unwrap();
-        assert_eq!(fast.last().map(String::as_str), Some("https://www.instagram.com/a/"));
+        assert_eq!(fast.last().map(String::as_str), Some("https://www.instagram.com/a"));
         assert!(fast.iter().any(|a| a == "1-1") && !fast.iter().any(|a| a == "1-5"));
         assert_eq!(gallery_fast_cmd(&PostSite::from_preset(Preset::TwitterX), "https://x.com/a"), None);
         site.gallery_dl_fast_args = "  ".into();

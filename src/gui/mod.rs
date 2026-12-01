@@ -436,9 +436,9 @@ impl SiteDraft {
         self.stream_checker == StreamChecker::GalleryDl
     }
 
-    /// True while gallery-dl is the stream checker and its arguments are blank.
+    /// True while gallery-dl is the stream checker and its arguments have no `{url}`.
     pub fn gallery_args_missing(&self) -> bool {
-        self.gallery_on() && self.gallery_args.trim().is_empty()
+        self.gallery_on() && !self.gallery_args.contains("{url}")
     }
 
     /// Takes every field shown on the Notifications tab from `d`, leaving the rest.

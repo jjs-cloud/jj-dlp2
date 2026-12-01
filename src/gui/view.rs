@@ -2708,7 +2708,7 @@ impl App {
             ]
             .spacing(8),
             labeled(
-                "gallery-dl arguments ( {url} = streamer's posts URL )",
+                "gallery-dl arguments ( {url} = streamer's profile URL )",
                 gallery_input("", &d.gallery_args, DraftField::GalleryArgs, d.gallery_args_missing())
             ),
         ]

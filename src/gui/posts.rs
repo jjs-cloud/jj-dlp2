@@ -80,11 +80,6 @@ fn lacks_url(args: &str) -> bool {
     !args.trim().is_empty() && !args.contains("{url}")
 }
 
-/// True for filled-in arguments that have neither `{url}` nor `{profile}`.
-fn lacks_target(args: &str) -> bool {
-    !args.trim().is_empty() && !args.contains("{url}") && !args.contains("{profile}")
-}
-
 /// Unsaved edits to one site's settings card.
 pub struct SiteDraft {
     pub name: String,
@@ -217,14 +212,14 @@ impl SiteDraft {
         self.gallery_on() && self.gallery_download
     }
 
-    /// True while gallery-dl lists and its listing arguments are filled in without `{url}` or `{profile}`.
+    /// True while gallery-dl lists and its listing arguments are filled in without `{url}`.
     pub fn bad_gallery_args(&self) -> bool {
-        self.gallery_on() && lacks_target(&self.gallery_args)
+        self.gallery_on() && lacks_url(&self.gallery_args)
     }
 
-    /// True while the fast check is on and its arguments are blank or have neither `{url}` nor `{profile}`.
+    /// True while the fast check is on and its arguments are blank or have no `{url}`.
     pub fn bad_gallery_fast_args(&self) -> bool {
-        self.gallery_on() && self.gallery_fast && (self.gallery_fast_args.trim().is_empty() || lacks_target(&self.gallery_fast_args))
+        self.gallery_on() && self.gallery_fast && (self.gallery_fast_args.trim().is_empty() || lacks_url(&self.gallery_fast_args))
     }
 
     /// True while gallery-dl downloads and its download arguments are filled in without `{url}`.
@@ -821,7 +816,7 @@ mod tests {
         assert!(d.bad_gallery_fast_args() && d.build(&PostSite::default()).is_none());
         d.gallery_fast_args = "--post-range 1-1".into();
         assert!(d.bad_gallery_fast_args());
-        d.gallery_fast_args = "--post-range 1-1 {profile}".into();
+        d.gallery_fast_args = "--post-range 1-1 {url}".into();
         assert!(!d.bad_gallery_fast_args());
         d.gallery_fast = false;
         d.gallery_fast_args.clear();

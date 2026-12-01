@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 6;
+pub const CONFIG_REV: u32 = 7;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -66,6 +66,11 @@ pub const RESETS: &[Reset] = &[
     // Sets the Instagram posts site's gallery-dl listing and fast check arguments to the template values (reels removed).
     Reset::always(6, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Instagram),
     Reset::always(6, Key::Posts(PostsField::GalleryDlFastArgs)).site(SiteKey::Instagram),
+    // Sets the Twitter/X and Instagram gallery-dl arguments to the template values (`{url}` is the profile URL; `/tweets` is in the arguments).
+    Reset::always(7, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::TwitterX),
+    Reset::always(7, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Instagram),
+    Reset::always(7, Key::Posts(PostsField::GalleryDlFastArgs)).site(SiteKey::Instagram),
+    Reset::always(7, Key::Live(LiveField::GalleryDlArgs)).site(SiteKey::TwitterX),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -109,7 +114,7 @@ pub enum SettingsField {
     DefaultOutputDir,
 }
 
-/// Livestreams site fields; checker args, recorder args, URL template and color re-apply the site template.
+/// Livestreams site fields; checker args, recorder args, gallery-dl args, URL template and color re-apply the site template.
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LiveField {
@@ -117,6 +122,7 @@ pub enum LiveField {
     IntervalSecs,
     CheckerArgs,
     RecorderArgs,
+    GalleryDlArgs,
     UrlTemplate,
     OutputDir,
     FolderLayout,
@@ -348,6 +354,7 @@ fn reset_site(site: &mut Site, field: LiveField, when: &When) -> Option<String> 
         LiveField::RecorderArgs => {
             reset_preset(&mut site.recorder_args, p.map(|p| p.recorder_args), "recorder_args", when)
         }
+        LiveField::GalleryDlArgs => reset_preset(&mut site.gallery_dl_args, p.map(|p| p.gallery_dl_args), "gallery_dl_args", when),
         LiveField::UrlTemplate => reset_preset(&mut site.url_template, p.map(|p| p.url_template), "url_template", when),
         LiveField::Color => reset_preset(&mut site.color, p.map(|p| p.color), "color", when),
         LiveField::OutputDir => describe("output_dir", reset_field(&mut site.output_dir, String::new(), when)),
@@ -832,6 +839,7 @@ mod tests {
         let log = reset_posts(&mut cfg, &[&r]);
         assert_eq!(cfg.sites[0].gallery_dl_args, tpl.gallery_dl_args);
         assert!(tpl.gallery_dl_args.contains("--dump-json") && tpl.gallery_dl_args.contains("--post-range 1-5"));
+        assert!(tpl.gallery_dl_args.ends_with("{url}/tweets"));
         assert_eq!(cfg.sites[1].gallery_dl_args, "custom");
         assert_eq!(log.len(), 1);
     }
@@ -840,8 +848,8 @@ mod tests {
     fn instagram_gallery_dl_resets_restore_the_template_without_reels() {
         let tpl = PostSite::from_preset(PostsPreset::Instagram);
         let mut ig = post_site("Instagram");
-        ig.gallery_dl_args = "--option include=posts,reels {profile}".into();
-        ig.gallery_dl_fast_args = "--option include=posts,reels {profile}".into();
+        ig.gallery_dl_args = "--option include=posts,reels {url}".into();
+        ig.gallery_dl_fast_args = "--option include=posts,reels {url}".into();
         let mut cfg = PostsConfig { sites: vec![ig] };
         let r1 = Reset::always(6, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Instagram);
         let r2 = Reset::always(6, Key::Posts(PostsField::GalleryDlFastArgs)).site(SiteKey::Instagram);
@@ -849,6 +857,37 @@ mod tests {
         assert_eq!((&cfg.sites[0].gallery_dl_args, &cfg.sites[0].gallery_dl_fast_args), (&tpl.gallery_dl_args, &tpl.gallery_dl_fast_args));
         assert!(!tpl.gallery_dl_args.contains("reels") && !tpl.gallery_dl_fast_args.contains("reels"));
         assert_eq!(log.len(), 2);
+    }
+
+    #[test]
+    fn gallery_dl_args_reset_moves_old_profile_placeholders_to_url() {
+        let mut ig = post_site("Instagram");
+        ig.gallery_dl_args = "--post-range 1-5 {profile}".into();
+        ig.gallery_dl_fast_args = "--post-range 1-1 {profile}".into();
+        let mut cfg = PostsConfig { sites: vec![ig] };
+        let rs = [
+            Reset::always(7, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Instagram),
+            Reset::always(7, Key::Posts(PostsField::GalleryDlFastArgs)).site(SiteKey::Instagram),
+        ];
+        reset_posts(&mut cfg, &[&rs[0], &rs[1]]);
+        assert!(!cfg.sites[0].gallery_dl_args.contains("{profile}") && cfg.sites[0].gallery_dl_args.contains("{url}"));
+        assert!(!cfg.sites[0].gallery_dl_fast_args.contains("{profile}") && cfg.sites[0].gallery_dl_fast_args.contains("{url}"));
+    }
+
+    #[test]
+    fn live_gallery_dl_args_reset_restores_the_template_only_on_the_twitter_x_site() {
+        let mut x = site("My X");
+        x.site_key = SiteKey::TwitterX.slug().into();
+        x.gallery_dl_args = "--dump-json {url}".into();
+        let mut mine = site("Mine");
+        mine.gallery_dl_args = "custom".into();
+        let mut s = settings_with(vec![x, mine]);
+        let r = Reset::always(7, Key::Live(LiveField::GalleryDlArgs)).site(SiteKey::TwitterX);
+        let log = reset_settings(&mut s, &[&r]);
+        assert_eq!(s.sites[0].gallery_dl_args, new_site(Preset::TwitterX).gallery_dl_args);
+        assert!(s.sites[0].gallery_dl_args.ends_with("{url}/tweets"));
+        assert_eq!(s.sites[1].gallery_dl_args, "custom");
+        assert_eq!(log.len(), 1);
     }
 
     #[test]

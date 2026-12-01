@@ -16,8 +16,8 @@ const TWITCH_INTERRUPT_PATTERNS: &str =
 /// Seconds between checks of the Twitter/X preset, which lists a profile's posts each time.
 const TWITTER_X_INTERVAL_SECS: u64 = 300;
 
-/// gallery-dl arguments of the Twitter/X preset: the newest 3 posts, with live cards kept as items.
-const TWITTER_X_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}";
+/// gallery-dl arguments of the Twitter/X preset: the newest 3 posts of the profile's `/tweets`, with live cards kept as items.
+const TWITTER_X_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}/tweets";
 
 /// Starting point for a new site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,7 +223,7 @@ mod tests {
     fn twitter_x_preset_lists_with_gallery_dl_every_five_minutes() {
         let x = new_site(Preset::TwitterX);
         assert_eq!((x.stream_checker, x.interval_secs), (StreamChecker::GalleryDl, Some(300)));
-        assert!(x.gallery_dl_args.contains("cards=ytdl") && x.gallery_dl_args.contains("--post-range 1-3") && x.gallery_dl_args.contains("{url}"));
+        assert!(x.gallery_dl_args.contains("cards=ytdl") && x.gallery_dl_args.contains("--post-range 1-3") && x.gallery_dl_args.ends_with("{url}/tweets"));
         assert!(x.gallery_dl_exe.is_empty());
         assert!(matches!(preset_for_name("twitter/x"), Preset::TwitterX));
         for preset in [Preset::Twitch, Preset::Tiktok, Preset::Chaturbate, Preset::Kick, Preset::Youtube, Preset::Blank] {

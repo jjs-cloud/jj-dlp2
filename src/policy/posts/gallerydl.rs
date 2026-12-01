@@ -82,22 +82,20 @@ fn instagram_user(url: &str) -> Option<String> {
     (valid && tail_ok).then(|| user.to_string())
 }
 
-/// The profile URL of an account: Instagram profiles lose a trailing `/posts` and end in `/`; others are unchanged.
+/// The profile URL of an account: X and Instagram URLs lose a trailing `/` and `/posts`; others are unchanged.
 pub fn profile_url(url: &str) -> String {
     let base = url.trim().trim_end_matches('/');
     match source_of(url) {
-        Some(Source::Instagram(_)) => format!("{}/", base.strip_suffix("/posts").unwrap_or(base)),
-        _ => url.trim().to_string(),
+        Some(Source::Instagram(_)) => strip_tab(base, "/posts").to_string(),
+        Some(Source::Twitter(_)) => base.to_string(),
+        None => url.trim().to_string(),
     }
 }
 
-/// The URL gallery-dl lists for an account: X profiles get `/tweets`, Instagram profiles `/posts/`; others are unchanged.
-pub fn list_url(url: &str) -> String {
-    match source_of(url) {
-        Some(Source::Twitter(_)) => format!("{}/tweets", url.trim().trim_end_matches('/')),
-        Some(Source::Instagram(_)) => format!("{}posts/", profile_url(url)),
-        None => url.trim().to_string(),
-    }
+/// `base` without a trailing `tab` path segment, ignoring case.
+fn strip_tab<'a>(base: &'a str, tab: &str) -> &'a str {
+    let cut = base.len().saturating_sub(tab.len());
+    if base.is_char_boundary(cut) && base[cut..].eq_ignore_ascii_case(tab) { base[..cut].trim_end_matches('/') } else { base }
 }
 
 fn id_of(v: &Value) -> Option<String> {
@@ -324,24 +322,24 @@ mod tests {
     }
 
     #[test]
-    fn sources_and_list_urls_follow_the_site() {
+    fn sources_follow_the_site() {
         assert_eq!(source_of("https://x.com/Ash"), Some(Source::Twitter("Ash".into())));
         assert_eq!(source_of("https://www.instagram.com/ash.b_1/"), Some(Source::Instagram("ash.b_1".into())));
         assert_eq!(source_of("https://www.instagram.com/ash/posts/"), Some(Source::Instagram("ash".into())));
         assert_eq!(source_of("https://www.instagram.com/reel/abc/"), None);
         assert_eq!(source_of("https://www.instagram.com/ash/reels/"), None);
         assert_eq!(source_of("https://www.tiktok.com/@ash"), None);
-        assert_eq!(list_url("https://x.com/a/"), "https://x.com/a/tweets");
-        assert_eq!(list_url("https://www.instagram.com/a"), "https://www.instagram.com/a/posts/");
-        assert_eq!(list_url("https://www.instagram.com/a/posts"), "https://www.instagram.com/a/posts/");
-        assert_eq!(list_url("https://example.com/a/"), "https://example.com/a/");
     }
 
     #[test]
-    fn profile_urls_drop_the_posts_tab() {
-        assert_eq!(profile_url("https://www.instagram.com/a"), "https://www.instagram.com/a/");
-        assert_eq!(profile_url("https://www.instagram.com/a/posts/"), "https://www.instagram.com/a/");
-        assert_eq!(profile_url("https://x.com/a/"), "https://x.com/a/");
+    fn profile_urls_drop_the_trailing_slash_and_posts_tab() {
+        assert_eq!(profile_url("https://www.instagram.com/a"), "https://www.instagram.com/a");
+        assert_eq!(profile_url("https://www.instagram.com/a/"), "https://www.instagram.com/a");
+        assert_eq!(profile_url("https://www.instagram.com/a/posts/"), "https://www.instagram.com/a");
+        assert_eq!(profile_url("https://www.instagram.com/a/Posts"), "https://www.instagram.com/a");
+        assert_eq!(profile_url("https://x.com/a/"), "https://x.com/a");
+        assert_eq!(profile_url("https://x.com/a"), "https://x.com/a");
+        assert_eq!(profile_url("https://example.com/a/"), "https://example.com/a/");
     }
 
     #[test]

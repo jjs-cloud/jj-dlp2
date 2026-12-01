@@ -319,7 +319,8 @@ async fn exec_ytdlp(
 /// Lists a profile's newest posts with gallery-dl and returns the broadcast links in them, newest first.
 async fn list_broadcasts(snap: &SiteSnapshot, profile_url: &str, internal: &UnboundedSender<Internal>) -> Result<Vec<String>, String> {
     let user = broadcast::user_of(profile_url).ok_or("not an X profile URL")?;
-    let args = template::expand(&snap.site.gallery_dl_args, "url", &[broadcast::list_url(profile_url)]);
+    let profile = broadcast::profile_url(profile_url);
+    let args: Vec<String> = template::tokenize(&snap.site.gallery_dl_args).into_iter().map(|t| t.replace("{url}", &profile)).collect();
     let exe = exepath::resolve(snap.site.gallery_dl_exe_or_default());
     if let Some(note) = exe.note {
         let _ = internal.send(Internal::Log(note));

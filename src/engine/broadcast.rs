@@ -95,10 +95,11 @@ pub fn user_of(url: &str) -> Option<String> {
     (valid && !["i", "home", "search", "explore"].contains(&user.to_ascii_lowercase().as_str())).then(|| user.to_string())
 }
 
-/// The URL gallery-dl lists for a profile: the profile's `/tweets`.
-pub fn list_url(profile_url: &str) -> String {
-    let base = profile_url.trim().trim_end_matches('/');
-    if base.to_ascii_lowercase().ends_with("/tweets") { base.to_string() } else { format!("{base}/tweets") }
+/// The profile URL gallery-dl is given: without a trailing `/` or `/tweets`.
+pub fn profile_url(url: &str) -> String {
+    let base = url.trim().trim_end_matches('/');
+    let cut = base.len().saturating_sub("/tweets".len());
+    if base.is_char_boundary(cut) && base[cut..].eq_ignore_ascii_case("/tweets") { base[..cut].trim_end_matches('/').to_string() } else { base.to_string() }
 }
 
 /// The broadcast links in the posts of `user` in gallery-dl's `--dump-json` output, newest post first.
@@ -223,9 +224,11 @@ mod tests {
     }
 
     #[test]
-    fn list_url_adds_tweets_once() {
-        assert_eq!(list_url("https://x.com/knut/"), "https://x.com/knut/tweets");
-        assert_eq!(list_url("https://x.com/knut/tweets"), "https://x.com/knut/tweets");
+    fn profile_url_drops_the_trailing_slash_and_tweets_tab() {
+        assert_eq!(profile_url("https://x.com/knut/"), "https://x.com/knut");
+        assert_eq!(profile_url("https://x.com/knut/tweets"), "https://x.com/knut");
+        assert_eq!(profile_url("https://x.com/knut/Tweets/"), "https://x.com/knut");
+        assert_eq!(profile_url("https://x.com/knut"), "https://x.com/knut");
     }
 
     #[test]

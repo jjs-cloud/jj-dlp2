@@ -493,7 +493,7 @@ impl App {
             ]
             .spacing(8),
             input_when(
-                "gallery-dl listing arguments ({url} = profile posts URL, {profile} = profile URL)",
+                "gallery-dl listing arguments ({url} = profile URL)",
                 posts::DEFAULT_GALLERY_DL_ARGS,
                 &d.gallery_args,
                 SiteField::GalleryArgs,
@@ -501,7 +501,7 @@ impl App {
                 gallery,
             ),
             input_when(
-                "gallery-dl fast check arguments ({url} = profile posts URL, {profile} = profile URL)",
+                "gallery-dl fast check arguments ({url} = profile URL)",
                 "",
                 &d.gallery_fast_args,
                 SiteField::GalleryFastArgs,
