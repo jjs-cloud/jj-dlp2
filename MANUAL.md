@@ -195,7 +195,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - The rows fill the left column first and then the right, so 5 streamers are shown as 3 and 2
         - A panel with one streamer stays in one column
         - The site panels are never placed side by side
-    - Site header - Shows the site name in its site color (see [Site color](#site-color)), `LOGGING` when checker logging is on for the site, `PAUSED` when checking is paused for the site (see [Settings tab](#settings-tab)), and whether the last check succeeded and how long ago it ran
+    - Site header - Shows the site name in its site color (see [Site color](#site-color)), `LOGGING` when checker logging is on for the site, `PAUSED` when checking is paused for the site (see [Settings tab](#settings-tab)), and whether the last check succeeded and how long until the next one (example: `next check in 45s`). The time is replaced by `checking…` while the site's check is running, and by `paused` while checking is paused for the site
 																																 
 																	 
         - The site's `PAUSED` chip is separate from the `PAUSED` status of a streamer. While it is shown, no new checks run for the site
@@ -1935,7 +1935,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Site names, streamers and the list of sites and Posts sites are never changed by a reset
 - How a setting is reset
     - A field that can be left blank is set back to blank, so it uses the default again (see [Site defaults](#site-defaults)). Any other setting is set back to its default value
-    - Checker arguments, recorder arguments, gallery-dl arguments, URL template and site color are set to the settings of the site template the site was made from (see [Settings tab](#settings-tab) and the Built-in sites item below). A site that is not a built-in site is left as it is
+    - Checker arguments, recorder arguments, gallery-dl arguments, URL template, site color and the **Flash** switch of the **Errors** row are set to the settings of the site template the site was made from (see [Settings tab](#settings-tab) and the Built-in sites item below). A site that is not a built-in site is left as it is
     - For a Posts site, the checker arguments, download arguments, gallery-dl listing arguments, URL template, **Post lister**, **Use TikTok Photos scraper**, automatic download, size and time limits, backfill, **Open m3u8 instead of site**, **Fast check latest post** and automatic delete settings are set to the settings of the site template the Posts site was made from (see [Posts site settings](#posts-site-settings) and the Built-in sites item below). A Posts site that is not a built-in site is left as it is. **Check every** is set to the template's value for a built-in site, and to the default for any other site. Every other Posts site field is set back to its default
     - A reset either replaces whatever value is saved, or only replaces a value that is still the specific old value the release names. In the second case, a value you changed to something else is left alone
     - A setting that already has the value it would be reset to is not changed

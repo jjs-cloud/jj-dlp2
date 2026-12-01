@@ -1476,6 +1476,19 @@ impl App {
             .into()
     }
 
+    /// Header text for a site's batch check: paused, checking, or the time until the next one.
+    fn next_check_text(&self, site: &Site, last_at: u64) -> String {
+        if site.paused {
+            return "paused".to_string();
+        }
+        let checking = self.settings.streamers.iter().any(|x| x.site_id == site.id && self.checking.contains(&x.id));
+        let left = (last_at + site.interval_or_default().max(5)).saturating_sub(self.now);
+        if checking || left == 0 {
+            return "checking…".to_string();
+        }
+        format!("next check in {}", fmt_dur(left))
+    }
+
     fn site_block<'a>(
         &'a self,
         s: Skin,
@@ -1492,7 +1505,7 @@ impl App {
                         .font(s.font)
                         .size(12)
                         .color(color),
-                    muted(&s, format!("{}s ago", self.now.saturating_sub(c.at))),
+                    muted(&s, self.next_check_text(site, c.at)),
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center)

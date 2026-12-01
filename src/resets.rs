@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 8;
+pub const CONFIG_REV: u32 = 9;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -73,6 +73,8 @@ pub const RESETS: &[Reset] = &[
     Reset::always(7, Key::Live(LiveField::GalleryDlArgs)).site(SiteKey::TwitterX),
     // Sets the Instagram posts site's "Fast check latest post" to the template value (on).
     Reset::always(8, Key::Posts(PostsField::GalleryDlFast)).site(SiteKey::Instagram),
+    // Turns Flash for errors off on the Twitter/X Livestreams site (the template value).
+    Reset::always(9, Key::Live(LiveField::FlashErrors)).site(SiteKey::TwitterX),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -138,6 +140,7 @@ pub enum LiveField {
     WarningClearMinutes,
     RestartThreshold,
     Color,
+    FlashErrors,
 }
 
 /// Streamer option fields.
@@ -360,6 +363,7 @@ fn reset_site(site: &mut Site, field: LiveField, when: &When) -> Option<String> 
         LiveField::GalleryDlArgs => reset_preset(&mut site.gallery_dl_args, p.map(|p| p.gallery_dl_args), "gallery_dl_args", when),
         LiveField::UrlTemplate => reset_preset(&mut site.url_template, p.map(|p| p.url_template), "url_template", when),
         LiveField::Color => reset_preset(&mut site.color, p.map(|p| p.color), "color", when),
+        LiveField::FlashErrors => reset_preset(&mut site.flash_errors, p.map(|p| p.flash_errors), "flash_errors", when),
         LiveField::OutputDir => describe("output_dir", reset_field(&mut site.output_dir, String::new(), when)),
         LiveField::FolderLayout => {
             describe("folder_layout", reset_field(&mut site.folder_layout, FolderLayout::default(), when))
