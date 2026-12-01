@@ -299,6 +299,19 @@ pub struct Site {
     /// gallery-dl listing arguments (`{url}` = the profile's posts URL); no fallback, required with the gallery-dl stream checker.
     #[serde(default)]
     pub gallery_dl_args: String,
+    /// Command that plays this site's videos; blank uses the global video player.
+    #[serde(default)]
+    pub video_player: String,
+    /// Command that opens this site's images; blank uses the global image player.
+    #[serde(default)]
+    pub image_player: String,
+}
+
+/// The commands that open videos and images; blank means the system default program.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Players {
+    pub video: String,
+    pub image: String,
 }
 
 /// Serde default for fields that are on unless a saved file says otherwise.
@@ -564,6 +577,8 @@ pub struct Settings {
     pub web: WebConfig,
     /// Whether the first livestream and post checks are delayed at startup.
     pub startup_delay: StartupDelay,
+    /// Global video and image player commands.
+    pub players: Players,
     pub sites: Vec<Site>,
     pub streamers: Vec<Streamer>,
 }
@@ -762,6 +777,16 @@ mod tests {
     }
 
     #[test]
+    fn old_sites_json_without_player_fields_loads_blank() {
+        let mut v = serde_json::to_value(site_with(false, None)).unwrap();
+        for k in ["video_player", "image_player"] {
+            v.as_object_mut().unwrap().remove(k);
+        }
+        let site: Site = serde_json::from_value(v).unwrap();
+        assert!(site.video_player.is_empty() && site.image_player.is_empty());
+    }
+
+    #[test]
     fn old_sites_json_without_site_key_still_loads() {
         let mut v = serde_json::to_value(site_with(false, None)).unwrap();
         v.as_object_mut().unwrap().remove("site_key");
@@ -827,6 +852,8 @@ mod tests {
             stream_checker: StreamChecker::default(),
             gallery_dl_exe: String::new(),
             gallery_dl_args: String::new(),
+            video_player: String::new(),
+            image_player: String::new(),
         }
     }
 

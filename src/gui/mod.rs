@@ -209,6 +209,8 @@ pub struct SiteDraft {
     pub stream_checker: StreamChecker,
     pub gallery_exe: String,
     pub gallery_args: String,
+    pub video_player: String,
+    pub image_player: String,
 }
 
 impl SiteDraft {
@@ -269,6 +271,8 @@ impl SiteDraft {
             stream_checker: s.stream_checker,
             gallery_exe: s.gallery_dl_exe.clone(),
             gallery_args: s.gallery_dl_args.clone(),
+            video_player: s.video_player.clone(),
+            image_player: s.image_player.clone(),
         }
     }
 
@@ -331,6 +335,8 @@ impl SiteDraft {
             stream_checker: n.stream_checker,
             gallery_exe: n.gallery_dl_exe,
             gallery_args: n.gallery_dl_args,
+            video_player: n.video_player,
+            image_player: n.image_player,
         }
     }
 
@@ -547,8 +553,24 @@ impl SiteDraft {
             stream_checker: self.stream_checker,
             gallery_dl_exe: if self.gallery_on() { self.gallery_exe.trim().to_string() } else { String::new() },
             gallery_dl_args: if self.gallery_on() { self.gallery_args.trim().to_string() } else { String::new() },
+            video_player: self.video_player.trim().to_string(),
+            image_player: self.image_player.trim().to_string(),
         })
     }
+}
+
+/// Note under a video player box.
+const VIDEO_PLAYER_NOTE: &str =
+    "Allows you to specify the filepath and arguments of your video player. Example: C:\\Program Files\\mpv\\mpv.exe --screen=1 {file}";
+
+/// Note under an image viewer box.
+const IMAGE_PLAYER_NOTE: &str =
+    "Allows you to specify the filepath and arguments of your image viewer. Example: C:\\Program Files\\IrfanView\\i_view64.exe {file}";
+
+/// Hint of a player box: the global command, else the system default.
+fn player_hint(global: &str) -> String {
+    let global = global.trim();
+    if global.is_empty() { "System Default Player".to_string() } else { global.to_string() }
 }
 
 /// A number's text, or blank for `None`.
@@ -593,6 +615,8 @@ pub enum DraftField {
     StreamChecker(StreamChecker),
     GalleryExe(String),
     GalleryArgs(String),
+    VideoPlayer(String),
+    ImagePlayer(String),
     UrlTemplate(String),
     Output(String),
     Paused(bool),
@@ -873,6 +897,9 @@ pub enum Msg {
     TestNotify(SiteId),
     GlobalOutEdit(String),
     GlobalOutSave,
+    GlobalVideoPlayerEdit(String),
+    GlobalImagePlayerEdit(String),
+    GlobalPlayersSave,
     BrowseGlobalOut,
     GlobalOutChosen(Option<PathBuf>),
     OpenGlobalOut,
@@ -1080,6 +1107,9 @@ pub struct App {
     log_tab: LogTab,
     logs: logs::LogsState,
     global_out: String,
+    /// The global video and image player commands being typed.
+    global_video_player: String,
+    global_image_player: String,
     web_status: crate::web::WebStatus,
     /// This PC's local-network address, looked up when the Web UI tab opens or the server status changes.
     web_ip: Option<String>,
@@ -1193,6 +1223,8 @@ impl App {
             log_tab: LogTab::Engine,
             logs: logs::LogsState::new(),
             global_out: String::new(),
+            global_video_player: String::new(),
+            global_image_player: String::new(),
             web_status: crate::web::WebStatus::Off,
             web_ip: None,
             web_port: String::new(),
@@ -1763,6 +1795,8 @@ impl App {
                         }
                         DraftField::GalleryExe(v) => d.gallery_exe = v,
                         DraftField::GalleryArgs(v) => d.gallery_args = v,
+                        DraftField::VideoPlayer(v) => d.video_player = v,
+                        DraftField::ImagePlayer(v) => d.image_player = v,
                         DraftField::UrlTemplate(v) => d.url_template = v,
                         DraftField::Output(v) => d.output = v,
                         DraftField::Paused(v) => d.paused = v,
@@ -1855,6 +1889,12 @@ impl App {
                 }
             }
             Msg::GlobalOutEdit(v) => self.global_out = v,
+            Msg::GlobalVideoPlayerEdit(v) => self.global_video_player = v,
+            Msg::GlobalImagePlayerEdit(v) => self.global_image_player = v,
+            Msg::GlobalPlayersSave => {
+                let players = Players { video: self.global_video_player.trim().to_string(), image: self.global_image_player.trim().to_string() };
+                self.client.send(PolicyCommand::SetGlobalPlayers(players));
+            }
             Msg::GlobalOutSave => self.client.send(PolicyCommand::SetGlobalOutputDir(self.global_out.trim().to_string())),
             Msg::BrowseGlobalOut => {
                 let start = PathBuf::from(self.global_out_dir());
@@ -2207,6 +2247,12 @@ impl App {
         }
         if self.global_out.is_empty() || self.global_out == self.settings.default_output_dir {
             self.global_out = s.default_output_dir.clone();
+        }
+        if self.global_video_player == self.settings.players.video {
+            self.global_video_player = s.players.video.clone();
+        }
+        if self.global_image_player == self.settings.players.image {
+            self.global_image_player = s.players.image.clone();
         }
         if self.global_ntfy == self.settings.notifications.ntfy_topic {
             self.global_ntfy = s.notifications.ntfy_topic.clone();

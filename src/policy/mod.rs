@@ -1,10 +1,11 @@
 //! Policy layer: owns the config files, applies edits, tells the engine to reload and decides when it records.
 
 use crate::api::{
-    now_secs, Command, Control, EngineClient, Event, FolderLayout, GlobalNotify, ProcessInfo, Quality, RecorderId, RecorderState, Settings,
-    Site, SiteId, StartupDelay, StreamChecker, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, LOG_HISTORY_MAX,
+    now_secs, Command, Control, EngineClient, Event, FolderLayout, GlobalNotify, Players, ProcessInfo, Quality, RecorderId, RecorderState,
+    Settings, Site, SiteId, StartupDelay, StreamChecker, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, LOG_HISTORY_MAX,
 };
 use crate::engine::{logfile, EngineParts};
+use crate::filemgr::player;
 use crate::settings;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -110,6 +111,8 @@ pub struct NewSite {
     pub stream_checker: StreamChecker,
     pub gallery_dl_exe: String,
     pub gallery_dl_args: String,
+    pub video_player: String,
+    pub image_player: String,
 }
 
 impl NewSite {
@@ -172,6 +175,8 @@ impl NewSite {
             stream_checker: self.stream_checker,
             gallery_dl_exe: self.gallery_dl_exe,
             gallery_dl_args: self.gallery_dl_args,
+            video_player: self.video_player,
+            image_player: self.image_player,
         }
     }
 }
@@ -211,6 +216,8 @@ pub enum PolicyCommand {
     SetGlobalNotify(GlobalNotify),
     /// Saves which first checks are delayed at startup.
     SetStartupDelay(StartupDelay),
+    /// Saves the global video and image player commands.
+    SetGlobalPlayers(Players),
     /// Saves the web UI settings and restarts its server; a `None` or blank password keeps the saved one.
     SetWebConfig { enabled: bool, port: u16, user: String, new_password: Option<String> },
     /// Adds a line to the log on behalf of the web UI.
@@ -437,6 +444,7 @@ impl Policy {
         let live = LiveTracker::load(&settings, now_secs());
         let mut posts = posts::PostsMonitor::new(events.clone(), posts_tx, settings.default_output_dir.clone());
         posts.set_global_notify(&settings.notifications);
+        posts.set_global_players(&settings.players);
         posts.time_first_checks(settings.startup_delay.posts);
         let (probe_tx, probe_rx) = mpsc::unbounded_channel();
         Self {
@@ -1439,7 +1447,10 @@ impl Policy {
             self.log(format!("recording file not found: {}", path.display()));
             return;
         }
-        crate::filemgr::ops::open_detached(path.to_path_buf());
+        let site = self.recorder_pids.get(&id).and_then(|(sid, _)| self.site_of(*sid));
+        let (site_video, site_image) = site.map_or(("", ""), |s| (s.video_player.as_str(), s.image_player.as_str()));
+        let command = player::choose(player::Kind::Video, site_video, site_image, &self.settings.players);
+        player::open_file(path, &command);
     }
 
     /// Writes live.json and notifies front ends when the tracker changed.
@@ -1912,6 +1923,11 @@ impl Policy {
                 self.settings.startup_delay = d;
                 self.commit();
             }
+            PolicyCommand::SetGlobalPlayers(p) => {
+                self.settings.players = Players { video: p.video.trim().to_string(), image: p.image.trim().to_string() };
+                self.posts.set_global_players(&self.settings.players);
+                self.commit();
+            }
             PolicyCommand::OpenConfigDir => {
                 let dir = settings::config_dir();
                 let _ = std::fs::create_dir_all(&dir);
@@ -2120,6 +2136,8 @@ mod tests {
             stream_checker: StreamChecker::default(),
             gallery_dl_exe: String::new(),
             gallery_dl_args: String::new(),
+            video_player: String::new(),
+            image_player: String::new(),
         }
     }
 
@@ -2132,6 +2150,7 @@ mod tests {
             notifications: Default::default(),
             web: Default::default(),
             startup_delay: Default::default(),
+            players: Default::default(),
             sites: vec![site(1, " /custom "), site(2, "  ")],
             streamers: Vec::new(),
         };
@@ -2234,6 +2253,8 @@ mod e2e {
                 stream_checker: StreamChecker::default(),
                 gallery_dl_exe: String::new(),
                 gallery_dl_args: String::new(),
+                video_player: String::new(),
+                image_player: String::new(),
             }));
             let ev = wait_for(&mut p, 10, |e| matches!(e, PolicyEvent::Settings(s) if !s.sites.is_empty())).await;
             let PolicyEvent::Settings(s) = ev else { unreachable!() };
@@ -2274,7 +2295,7 @@ mod e2e {
     fn one_streamer(p: &mut Policy, options: StreamerOptions, enabled: bool) {
         let site = new_site(Preset::Blank).into_site(1);
         let streamer = Streamer { id: 2, site_id: 1, name: "n".into(), url: "u".into(), enabled, options, schedule_runs: Default::default() };
-        p.settings = Settings { next_id: 10, default_output_dir: "out".into(), max_recordings: None, notifications: Default::default(), web: Default::default(), startup_delay: Default::default(), sites: vec![site], streamers: vec![streamer] };
+        p.settings = Settings { next_id: 10, default_output_dir: "out".into(), max_recordings: None, notifications: Default::default(), web: Default::default(), startup_delay: Default::default(), players: Default::default(), sites: vec![site], streamers: vec![streamer] };
     }
 
     fn live_status(p: &mut Policy, recording: bool, checked: u64) {
@@ -2329,6 +2350,7 @@ mod e2e {
             notifications: Default::default(),
             web: Default::default(),
             startup_delay: Default::default(),
+            players: Default::default(),
             sites: vec![site],
             streamers: vec![mk(2, "hi"), mk(3, "lo")],
         };

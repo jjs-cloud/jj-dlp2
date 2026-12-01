@@ -897,6 +897,7 @@ mod e2e {
             notifications: Default::default(),
             web: Default::default(),
             startup_delay: Default::default(),
+            players: Default::default(),
             sites: vec![Site {
                 id: 1,
                 name: "Fake".into(),
@@ -954,6 +955,8 @@ mod e2e {
                 stream_checker: Default::default(),
                 gallery_dl_exe: String::new(),
                 gallery_dl_args: String::new(),
+                video_player: String::new(),
+                image_player: String::new(),
             }],
             streamers: vec![Streamer {
                 id: 2,
@@ -1122,6 +1125,7 @@ mod e2e {
             notifications: Default::default(),
             web: Default::default(),
             startup_delay: Default::default(),
+            players: Default::default(),
             sites: vec![Site {
                 id: 1,
                 name: "Fake".into(),
@@ -1179,6 +1183,8 @@ mod e2e {
                 stream_checker: Default::default(),
                 gallery_dl_exe: String::new(),
                 gallery_dl_args: String::new(),
+                video_player: String::new(),
+                image_player: String::new(),
             }],
             streamers: vec![streamer(2, "offline1"), streamer(3, "broken1"), streamer(4, "live1")],
         };

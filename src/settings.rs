@@ -1,6 +1,6 @@
 //! Locating, loading and saving the config files in the OS-recommended config directory.
 
-use crate::api::{DEFAULT_WEB_PORT, GlobalNotify, Settings, Site, StartupDelay, Streamer, WebConfig};
+use crate::api::{DEFAULT_WEB_PORT, GlobalNotify, Players, Settings, Site, StartupDelay, Streamer, WebConfig};
 use directories::{ProjectDirs, UserDirs};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -72,6 +72,10 @@ struct Globals {
     delay_live_startup: bool,
     #[serde(default)]
     delay_posts_startup: bool,
+    #[serde(default)]
+    video_player: String,
+    #[serde(default)]
+    image_player: String,
 }
 
 fn default_web_port() -> u16 {
@@ -132,6 +136,7 @@ pub fn default_settings() -> Settings {
         notifications: GlobalNotify::default(),
         web: WebConfig::default(),
         startup_delay: StartupDelay::default(),
+        players: Players::default(),
         sites: Vec::new(),
         streamers: Vec::new(),
     }
@@ -161,6 +166,7 @@ pub fn try_load() -> Result<Settings, String> {
             pass_hash: globals.web_ui_pass,
         },
         startup_delay: StartupDelay { live: globals.delay_live_startup, posts: globals.delay_posts_startup },
+        players: Players { video: globals.video_player, image: globals.image_player },
         sites,
         streamers,
     })
@@ -221,6 +227,8 @@ pub fn save(settings: &Settings) -> std::io::Result<()> {
         web_ui_pass: settings.web.pass_hash.clone(),
         delay_live_startup: settings.startup_delay.live,
         delay_posts_startup: settings.startup_delay.posts,
+        video_player: settings.players.video.clone(),
+        image_player: settings.players.image.clone(),
     };
     write_json(&settings_path(), &globals)?;
     write_json(&sites_path(), &settings.sites)?;

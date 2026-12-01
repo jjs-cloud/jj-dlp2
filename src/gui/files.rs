@@ -5,6 +5,7 @@ use crate::api::now_secs;
 use crate::filemgr::jobs::{self, FixupSpec, MoveSpec, Outcome, Token, TrimSpec};
 use crate::filemgr::ops::{self, DeleteMode};
 use crate::filemgr::owners::{self, Who};
+use crate::filemgr::player::{self, Kind};
 use crate::filemgr::rows::{self, GroupBy, Row, Sel, Sort, SortKey};
 use crate::filemgr::scan::{self, FileRec, Root, ScanResult};
 use crate::filemgr::file_name;
@@ -454,13 +455,27 @@ impl App {
     /// Opens a file, or toggles a folder.
     fn files_activate(&mut self, sel: Sel) {
         match sel {
-            Sel::File(p) => {
-                if let Err(e) = ops::open_file(&p) {
-                    self.files.say(format!("Could not open file: {e}"));
-                }
-            }
+            Sel::File(p) => player::open_file(&p, &self.files_player_command(&p)),
             Sel::Folder(p) => self.files_toggle(p),
         }
+    }
+
+    /// The player command for a file: its post's site, else its recording's site, else the global one.
+    fn files_player_command(&self, path: &Path) -> String {
+        let global = &self.settings.players;
+        let key = path_key(path);
+        let post = self.posts.posts.iter().find(|p| p.file.as_deref().is_some_and(|f| path_key(Path::new(f)) == key));
+        if let Some(post) = post {
+            let kind = if post.photo { Kind::Image } else { Kind::Video };
+            let (video, image) = self.posts.cfg.site(post.site_id).map_or(("", ""), |s| (s.player_path.as_str(), s.image_player.as_str()));
+            return player::choose(kind, video, image, global);
+        }
+        let Some(kind) = Kind::of(path) else { return String::new() };
+        let root = self.files.records.get(path).map_or(Path::new(""), |r| r.root.as_path());
+        let who = owners::resolve(path, root, &owners::snapshot(), &self.files.known);
+        let site = who.site.and_then(|name| self.settings.sites.iter().find(|s| s.name == name));
+        let (video, image) = site.map_or(("", ""), |s| (s.video_player.as_str(), s.image_player.as_str()));
+        player::choose(kind, video, image, global)
     }
 
     fn files_toggle(&mut self, p: PathBuf) {

@@ -12,7 +12,9 @@
 - Added "Enable vsync" and "Enable antialiasing" toggles in Settings > Graphics.
 - Checks now start randomly when the app starts, instead of all at once.
 - Added "Delay checking livestreams on startup" and "Delay checking posts on startup" toggles in Settings > Startup. This can be useful if you have a lot of streamers/accounts, or you restart the app a lot.
-
+- Added the ability to set your default video player and default image viewer. You can also specify arguments. This is a global setting in Settings > General > PLAYERS, and a site-level setting in Settings > Livestreams, and in Settings > Posts. 
+    - Example: To use mpv for TikTok Posts only, on monitor 1, without resuming playback, and without keeping the window open, set "mpv --screen=1 --no-resume-playback --keep-open=no {file}" in Settings > Posts > Video player.
+    - Another example: To use vlc for all video files globally, set "vlc {file}" in Settings > General > Video player. 
 
 ## v2.0.4
 - Added this changelog

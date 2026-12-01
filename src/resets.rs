@@ -667,7 +667,7 @@ mod tests {
     }
 
     fn settings_with(sites: Vec<Site>) -> Settings {
-        Settings { next_id: 10, default_output_dir: "x".into(), max_recordings: None, notifications: Default::default(), web: Default::default(), startup_delay: Default::default(), sites, streamers: Vec::new() }
+        Settings { next_id: 10, default_output_dir: "x".into(), max_recordings: None, notifications: Default::default(), web: Default::default(), startup_delay: Default::default(), players: Default::default(), sites, streamers: Vec::new() }
     }
 
     #[test]

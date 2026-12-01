@@ -246,8 +246,10 @@ pub struct PostSite {
     pub open_m3u8: bool,
     /// Blank uses `DEFAULT_M3U8_ARGS`.
     pub m3u8_args: String,
-    /// Program that plays the playlist; blank opens it with the system default.
+    /// Command that plays this site's videos and streams; blank uses the global video player.
     pub player_path: String,
+    /// Command that opens this site's images; blank uses the global image player.
+    pub image_player: String,
     /// Unstarred posts older than this many days are deleted; `None` keeps them.
     pub auto_delete_days: Option<u64>,
     /// Writes the downloader's stdout to the site's log file.
@@ -291,6 +293,7 @@ impl Default for PostSite {
             open_m3u8: false,
             m3u8_args: String::new(),
             player_path: String::new(),
+            image_player: String::new(),
             auto_delete_days: Some(DEFAULT_AUTO_DELETE_DAYS),
             log_download_stdout: false,
             log_download_stderr: false,

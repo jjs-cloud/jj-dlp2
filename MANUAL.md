@@ -66,6 +66,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Sort and group - Click a column header to sort, and group the files by folder, streamer, site, or a site and streamer together, with groups that collapse and expand (see [Files tab](#files-tab))
 - File streamer and site - Remembers which streamer and site each recording came from, so files can be grouped by streamer or site even when they are not saved in subfolders (see [Files tab](#files-tab))
 - Open, Show in folder and Delete - Opens a recording, shows it in your file manager, or deletes it to the recycle bin or permanently
+- Player commands - Opens videos and images with the player or viewer you choose, with its arguments (example: mpv on a second screen), set globally on the General page and per site (see [Player commands](#player-commands))
 - Fixup, Trim and Move - Repairs a recording, cuts a section out of it, or moves it to any folder you choose
 - Cancel - Stops a running Fixup, Trim or Move and removes the partly written file
 - Hide posts - Hides the files of downloaded posts from the list, so they do not show up when a posts folder is also a recording folder (see [Files tab](#files-tab))
@@ -202,7 +203,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - The order is saved, and it also sets the order of the sites in Compact view (see [Compact view](#compact-view) and [Sorting](#sorting))
     - Streamer row
         - Status - `OFFLINE` or `LIVE`, plus `RECORDING` while a recording is running (hidden once the streamer is paused), `STALLED N×` when the recording file is missing or has stopped growing, where N is the number of stalls in the live time (see [Recording file checks](#recording-file-checks)), `PAUSED` when recording is off, `SCHEDULED` when the streamer has a schedule turned on (see [Schedule](#schedule)), `RESTARTED N×` when the recorder has started again after exiting unexpectedly and the count has reached the site's threshold (see [Restart warnings](#restart-warnings)), `INTERRUPT N×` and `ERROR N×` when the recorder's output has lines that match the site's interrupt or error patterns (see [Output warnings](#output-warnings)), and `LOGGING` when recorder logging is on for that streamer
-            - `RECORDING` chip - Becomes a button that glows once the recording file is confirmed, and opens the file in your default app, in the same way as the **Open** button on the Processes tab (see [Recording file checks](#recording-file-checks) and [Processes tab](#processes-tab)). Until then it is shown as a plain chip
+            - `RECORDING` chip - Becomes a button that glows once the recording file is confirmed, and opens the file in your video player, in the same way as the **Open** button on the Processes tab (see [Player commands](#player-commands), [Recording file checks](#recording-file-checks) and [Processes tab](#processes-tab)). Until then it is shown as a plain chip
             - Warning chips - `STALLED N×`, `RESTARTED N×`, `INTERRUPT N×` and `ERROR N×` are each shown only while the **Warn** switch of their kind is on for the site and **Enable Warnings** is on for the site, and none are shown while all warnings are disabled globally (see [Settings tab](#settings-tab))
             - `ERROR N×` is hidden while `INTERRUPT N×` has also been triggered for the streamer in the same live time, and stays hidden after the `INTERRUPT N×` chip is dismissed or clears itself. It is shown again from the first error of a new live time (see [Output warnings](#output-warnings))
             - Dismissing a warning - Each warning chip is a button that glows, in the same way as the `RECORDING` chip. Clicking it dismisses that warning for that streamer only, and no other streamer is changed
@@ -1105,7 +1106,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - **Retry** - Downloads a `Failed` post again, also without the limits for auto-downloads
         - **Cancel** - Shown in place of **Save** and **Retry** while a post is `Queued` or `Downloading…`. Stops the download, deletes the unfinished files of the post and puts the post back to `Not saved`, without an error
         - Error - Any error text shown on a post goes away 10 seconds after it appears, whatever caused it. A post that failed stays `Failed`, and **Retry** is still available
-        - **Open** - Opens the downloaded post in your default app. A photo is opened in your default image viewer. When the post has not been downloaded, it plays the post's stream link while **Open m3u8 instead of site** is on for the site, and otherwise opens the post's page (see [Open m3u8 instead of site](#open-m3u8-instead-of-site))
+        - **Open** - Opens the downloaded post in the site's video player, else the global one, else your default app. A photo is opened in the site's image player, else the global one, else your default image viewer (see [Player commands](#player-commands)). When the post has not been downloaded, it plays the post's stream link while **Open m3u8 instead of site** is on for the site, and otherwise opens the post's page (see [Open m3u8 instead of site](#open-m3u8-instead-of-site))
         - **Viewed** and **Unview**, the star, **Page**, **Folder** and **Delete** - Mark the post, keep it, open its page, show it in your file manager, or send its file to the recycle bin
             - Starring a post adds it to the **Starred** list and keeps it from [Auto-delete](#auto-delete)
             - **Delete** keeps the post in the list and puts it back to `Not saved`, with its thumbnail kept. **Save** downloads it again
@@ -1195,9 +1196,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Open m3u8 instead of site - Plays a post that is not downloaded from its stream link, instead of opening its page (see [Open m3u8 instead of site](#open-m3u8-instead-of-site))
         - Size limit for auto-downloads (MB, blank = none) - Skips an automatic download that is larger than this many megabytes. Shown to the left of **Time limit for auto-downloads**. Save changes is unavailable until it is blank or a whole number of at least 1 (see [Auto-download limits](#auto-download-limits))
         - Time limit for auto-downloads (seconds, blank = none) - Cancels an automatic download that takes longer than this many seconds. Shown to the right of **Size limit for auto-downloads**. Save changes is unavailable until it is blank or a whole number of at least 1
-        - The two limits are shown in one row with **m3u8 arguments** and **Player for m3u8**, and the four fields are the same width
+        - The two limits are shown in one row with **m3u8 arguments**, and the three fields are the same width
         - m3u8 arguments - The yt-dlp arguments or options to pass when getting the stream link of a post. Leave blank to use the fallback shown as hint text. `{url}` is replaced by the post's URL, and the first line that is printed as a web address is used as the stream link
-        - Player for m3u8 - The program that plays the stream link, as a full path or a name on your `PATH`. Leave blank to open the link with your system's default app
+        - Video player - The command that opens this site's downloaded videos and plays its stream links, as a full path or a name on your `PATH`, followed by any arguments. Leave blank to use the global **Video player**, and the hint shows it (or `System Default Player` while that is blank). Shown in a row of its own, with **Image player** beside it and a note below (see [Player commands](#player-commands))
+        - Image player - The command that opens this site's downloaded photos. Leave blank to use the global **Image player**, and the hint shows it (or `System Default Player` while that is blank)
         - yt-dlp listing arguments - The yt-dlp arguments or options to pass when checking an account for new posts. Leave blank to use the fallback shown as hint text
             - With the **gallery-dl** post lister on an X site, the arguments are used on the address of each X post with a video that gallery-dl finds (see [Post lister](#post-lister))
             - Greyed out while **Download posts with gallery-dl** is on
@@ -1318,7 +1320,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - A post that is not downloaded yet looks like any other post, because its page is only read when it is downloaded
 - Files - The pictures are saved in the site's download folder next to the other posts, named `account_date_postid_N.ext`, where `N` is the picture's place in the post
     - The pictures are saved as TikTok sent them, as JPEG, PNG or WebP files, without being changed
-    - **Open** opens the picture in your default image viewer
+    - **Open** opens the picture in the site's **Image player**, else the global one, else your default image viewer (see [Player commands](#player-commands))
 - Limits - The limits for auto-downloads count the pictures of a post together (see [Auto-download limits](#auto-download-limits))
     - A post over the size limit or the time limit stays `Not saved`, and **Save** downloads it without the limits
     - A download that is not limited, such as **Save**, stops at 500 MB for all the pictures of a post
@@ -1349,10 +1351,31 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Only changes **Open** on a post that is not downloaded. A downloaded post still opens its file, and the **Page** button still opens the post's page
 - Getting the link - Pressing **Open** runs the site's yt-dlp with the **m3u8 arguments** on the post's URL, and the status line shows `Getting the stream link…` while it works
     - The link is not saved, so it is found again each time **Open** is pressed
-- Playing - The link opens in the program set in **Player for m3u8**
-    - With that field blank, jj-dlp saves a small `.m3u8` file in your system's temporary folder and opens it with the system's default app for that file type. If that app is not a media player, set **Player for m3u8**
+- Playing - The link opens in the site's **Video player**, else the global one, with `{file}` standing for the link (see [Player commands](#player-commands))
+    - With both blank, jj-dlp saves a small `.m3u8` file in your system's temporary folder and opens it with the system's default app for that file type. If that app is not a media player, set a **Video player**
     - The post is dimmed once the player has started, then moved to the viewed posts when the list or the tab is switched, following **Mark a post viewed when it is opened**
 - Problems - A message is shown in the status line, and written to the Log tab, when the link cannot be found or the player cannot be started (see [Log tab](#log-tab))
+
+## Player commands
+
+- Player commands - Open videos and images with the player or viewer you choose, with its arguments, instead of your system's default app
+    - Example - `C:\Program Files\mpv\mpv.exe --screen=1 {file}` opens a video in mpv on the second screen
+    - Set globally on the General page of the Settings tab, and per site on the Site card of a livestream site and of a Posts site (see [Settings tab](#settings-tab) and [Posts site settings](#posts-site-settings))
+- Two commands - **Video player** opens videos and **Image player** opens images, so a video player is never asked to open a picture
+    - A file is an image when it ends in `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp`, `.bmp`, `.avif`, `.heic`, `.heif`, `.tif` or `.tiff`. A photo post is always an image
+    - On the Files tab, a file that is neither a known video nor a known image, such as a log, is opened in your default app
+- Which command is used - The site's command when it is not blank, else the global command, else your system's default app
+    - A site's box is blank by default, and its hint shows the global command. The global box is blank by default, and its hint shows `System Default Player`
+    - Posts and Posts files - Use the Posts site the post came from. This includes a post's file shown on the Files tab
+    - Livestreams, the Processes tab and recordings on the Files tab - Use the livestream site the recording was made for (see [Files tab](#files-tab))
+    - A file whose site is not known, or whose site was renamed or removed, uses the global command
+- Writing a command - The program, then its arguments
+    - The program is a full path or a name on your `PATH`. A path with spaces can be typed as it is when it ends in `.exe`, or put in quotes. A relative path is searched for next to jj-dlp and in the folders above it
+    - Arguments are separated by spaces. Put an argument that has spaces in double quotes (example: `--title="my video"`)
+    - `{file}` is replaced by the file's path, or by the stream link of a post played from its stream link. It can be inside an argument. When there is no `{file}`, the path is added as the last argument
+- Starting the player - The player is started on its own, so jj-dlp does not wait for it and no console window is shown
+    - A command that cannot be started is written to the Log tab, and nothing else is opened in its place (see [Log tab](#log-tab))
+    - The post is dimmed once the player has been started, following **Mark a post viewed when it is opened**
 
 ## Processes tab
 
@@ -1361,7 +1384,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Recorder card - One per running recorder, with the site shown as a rounded tag in its site color (see [Site color](#site-color) and [Process panel](#process-panel-1))
     - State - A red `STALLED N×` chip is shown next to the state when the recording file is missing or has stopped growing, and the status dot turns red too (see [Recording file checks](#recording-file-checks))
         - Clicking the `STALLED N×` chip clears it for that streamer, in the same way as on the Livestreams tab (see [Livestreams tab](#livestreams-tab))
-    - Open button - Opens the file the recorder is writing, in your default app. Disabled until the file is verified and exists
+    - Open button - Opens the file the recorder is writing, in the site's **Video player**, else the global one, else your default app (see [Player commands](#player-commands)). Disabled until the file is verified and exists
     - Expanded card - Shows the recorder's full output in an **Output** panel while **Enable command output parsing** is on, above the **Last line** panel (see [Process panel](#process-panel-1))
 - Leaving the tab - Every expanded card is collapsed when you switch to another tab, so the output of the recorders is not drawn while the tab is not shown
 
@@ -1377,7 +1400,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Buttons - Shown in a row under the title
     - **Expand all** and **Collapse all** - Open or close every group at once. **Expand all** is only available while a group is collapsed, **Collapse all** is only available while a group is open, and both need **Group by** to be something other than **None**
     - **Group by** - A list shown to the right of **Collapse all**. Chooses how the files are grouped, with groups that collapse and expand (see below). It is saved
-    - **Open** - Opens the selected file in your default app
+    - **Open** - Opens the selected file in the player that fits it (see [Player commands](#player-commands)), or in your default app when no player is set
     - **Show in folder** - Shows the selected file or folder in your file manager. On Windows and macOS the item is selected, and on Linux the folder that holds it is opened. A streamer or site group is not a folder on disk, so the status line says so and nothing is opened
     - **Fixup**, **Trim** and **Move** - Open a panel for the selected file (see below). The button of the open panel is highlighted, and pressing it again closes the panel, the same as **Cancel**. Pressing another one of the three switches to that panel
     - **Delete** - Sends the selected file to the recycle bin
@@ -1432,7 +1455,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - After a file is deleted, or is gone because a move finished, the list scrolls only when the new selection would be outside the visible part of the list, and puts it in the middle. It stops at the top or bottom of the list when there are not enough rows to centre it. A selection that is already visible does not move the list
     - Moving - While a move is writing its new file, a `MOVING` row shows the new file's name, `WRITING`, its size and its rate. It cannot be selected
     - Footer - The number of files, their total size, and a reminder of the keys, including the keys that move the selection
-- Selecting - Click a row to select it, and double-click a file to open it
+- Selecting - Click a row to select it, and double-click a file to open it. A file is opened with the player commands (see [Player commands](#player-commands))
     - **↑**, **↓**, **PgUp**, **PgDn**, **Home** and **End** move the selection, and the list scrolls to keep it in view
     - **Enter** opens the selected file, or collapses or expands the selected folder
     - **Space** shows the selected item in your file manager, the same as **Show in folder**
@@ -1635,6 +1658,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - Streamers use this layout unless their own settings choose another one (see [Streamer settings](#streamer-settings))
             - Effective path - Shows the full path a recording will be saved to, with `<streamer>` in place of the streamer's name (example: `Effective path: C:\Users\owner\Videos\jj-dlp\Twitch\<streamer>\<filename>.mp4`)
             - A warning is shown under the path when the recorder command has an absolute `--output` path, which stops subfolders from applying
+        - Video player - The command that opens this site's recordings. Leave blank to use the global **Video player**, and the hint shows it (or `System Default Player` while that is blank) (see [Player commands](#player-commands))
+        - Image player - The command that opens this site's images. Leave blank to use the global **Image player**, and the hint shows it (or `System Default Player` while that is blank). Shown beside **Video player**, with a note below the two boxes
         - Split recordings - Splits recordings of the site's streamers into parts (see [Split recordings](#split-recordings)). A streamer's own setting can override it
         - Split the recording after (minutes) - How many minutes each part runs, from 1 up. The field has a red border and Save changes is unavailable while **Split recordings** is on and the field is blank. Save changes is also unavailable while it holds anything other than a whole number of at least 1. Typing a value turns **Split recordings** on, and turning **Split recordings** off clears the field
 																																																		  
@@ -1669,6 +1694,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - **Open** button - Shown beside the **Browse** button. Opens the folder in your file manager, and creates it if it does not exist. It opens the folder that is used while the field is blank
             - Spaces before and after the path are ignored
             - The folder cannot be blank. Saving a blank field puts the standard output folder back
+    - Players card - Sets the global player commands (see [Player commands](#player-commands)). Shown under the Disk space card
+        - Video player - The command that opens videos, as a full path or a name on your `PATH`, followed by any arguments. Blank by default, and the hint shows `System Default Player`. A note under the title says: `Allows you to specify the filepath and arguments of your video player. Example: C:\Program Files\mpv\mpv.exe --screen=1 {file}`
+        - Image player - The command that opens images. Blank by default, and the hint shows `System Default Player`. It has its own note, with an image viewer as the example
+        - **Save** - Saves both commands. Pressing Enter in either box does the same. Unavailable while there are no edits. Spaces before and after a command are ignored
     - Disk space card - Lists the drives that are tracked and lets you add more (see [Disk space](#disk-space)). Shown under the Folders card. Changes apply immediately
         - A short description is shown under the card title
         - **Show percentage** - Adds the percentage free to the header chips and to the notifications
@@ -1783,6 +1812,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - A value typed in the field is used instead of the default
     - **gallery-dl arguments** have no default. They start blank, and they are required while **Stream checker** is **gallery-dl** (see [Settings tab](#settings-tab))
     - **Site name** and **URL template** have no defaults and start blank. **Output folder** uses the global output folder when blank (see [Settings tab](#settings-tab))
+    - **Video player** and **Image player** start blank and use the global players when blank (see [Player commands](#player-commands))
     - **Interrupt patterns** and **Error patterns** are the exception. A blank field is only possible while both switches of its row are off, and it is not replaced by a default (see [Output warnings](#output-warnings))
 - Site templates only fill in the site-specific fields, so a site made from a template uses the defaults for everything else (see [Settings tab](#settings-tab))
 
@@ -2086,8 +2116,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - `--config-dir=<path>` - Uses `<path>` in place of the OS config folder (see [Command-line modes](#command-line-modes))
 - Open settings folder button - On the Settings tab, at the far right of the sub-tab row and shown on every sub-tab, opens the config folder
 - Files in the config folder
-    - `settings.json` - Holds the global output folder, the recording limit, the global notification settings and the web UI settings (see [Web UI](#web-ui))
-    - `sites.json` - Holds the sites, including each site's **Stream ended after (minutes)** setting, restart warning settings, command output setting, interrupt and error warning switches, flash switches, interrupt and error patterns, site color, recording subfolder layout, recording file check times, split settings, upgrade quality setting, restart stalled recordings setting, quick check settings and notification settings. A field left blank is saved blank, and its default is applied when it is needed. Each site also has a `site_key` (see [Settings resets](#settings-resets))
+    - `settings.json` - Holds the global output folder, the recording limit, the global notification settings, the global video and image player commands and the web UI settings (see [Web UI](#web-ui))
+    - `sites.json` - Holds the sites, including each site's **Stream ended after (minutes)** setting, restart warning settings, command output setting, interrupt and error warning switches, flash switches, interrupt and error patterns, site color, recording subfolder layout, recording file check times, split settings, upgrade quality setting, restart stalled recordings setting, quick check settings, video and image player commands and notification settings. A field left blank is saved blank, and its default is applied when it is needed. Each site also has a `site_key` (see [Settings resets](#settings-resets))
     - `streamers.json` - Holds the streamers, including each streamer's log, subfolder, notification, split, auto-suffix, upgrade quality, quick check, intro delay, schedule and always record options, and the time each schedule last switched the streamer on and off. The order of the streamers in the file is the priority order (see [Priority](#priority))
     - `state.json` - Holds the number used for the next site or streamer you add
     - `gui.json` - Holds the theme, the Compact view settings, the Full view column width, the UI scale settings, the **Live first** setting, the **Group by site** setting, the sort option and the sort direction, the remembered window size, the Log tab buffer length, the Log tab color word lists, the **Wrap** setting of the Processes tab output, the **Wrap** setting of the Output sub-tab of the Log tab, the Graphics card settings, the Files tab settings, the **Newest first** and card size settings of the Posts page, and the drives added to the Disk space card, their order and the Disk space display settings

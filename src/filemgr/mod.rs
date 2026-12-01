@@ -3,6 +3,7 @@
 pub mod jobs;
 pub mod ops;
 pub mod owners;
+pub mod player;
 pub mod rows;
 pub mod scan;
 

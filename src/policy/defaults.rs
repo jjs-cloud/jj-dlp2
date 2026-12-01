@@ -169,6 +169,8 @@ pub fn new_site(preset: Preset) -> NewSite {
         stream_checker: if matches!(preset, Preset::TwitterX) { StreamChecker::GalleryDl } else { StreamChecker::YtDlp },
         gallery_dl_exe: String::new(),
         gallery_dl_args: if matches!(preset, Preset::TwitterX) { TWITTER_X_GALLERY_DL_ARGS.into() } else { String::new() },
+        video_player: String::new(),
+        image_player: String::new(),
     }
 }
 

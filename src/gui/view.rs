@@ -2173,6 +2173,35 @@ impl App {
         col = col.push(card_box(s, folders));
         col = col.push(self.drives_card(s));
 
+        let players_dirty = self.global_video_player.trim() != self.settings.players.video
+            || self.global_image_player.trim() != self.settings.players.image;
+        let players = column![
+            self.section_title(s, "PLAYERS"),
+            t(&s, "Video player").size(13),
+            muted(&s, super::VIDEO_PLAYER_NOTE),
+            text_input(&super::player_hint(""), &self.global_video_player)
+                .on_input(Msg::GlobalVideoPlayerEdit)
+                .on_submit(Msg::GlobalPlayersSave)
+                .padding(8)
+                .style(skin::input(s)),
+            t(&s, "Image player").size(13),
+            muted(&s, super::IMAGE_PLAYER_NOTE),
+            row![
+                text_input(&super::player_hint(""), &self.global_image_player)
+                    .on_input(Msg::GlobalImagePlayerEdit)
+                    .on_submit(Msg::GlobalPlayersSave)
+                    .padding(8)
+                    .style(skin::input(s)),
+                button(btn_label(&s, "Save").size(13))
+                    .on_press_maybe(players_dirty.then_some(Msg::GlobalPlayersSave))
+                    .padding([8.0, 16.0])
+                    .style(skin::btn(s, BtnKind::Primary)),
+            ]
+            .spacing(8),
+        ]
+        .spacing(8);
+        col = col.push(card_box(s, players));
+
         let row_size = |label: &'static str, value: f32, on_change: fn(f32) -> Msg| {
             row![
                 t(&s, label).size(13).width(150),
@@ -2523,6 +2552,14 @@ impl App {
         ]
         .spacing(8);
 
+        let (video_hint, image_hint) = (super::player_hint(&self.settings.players.video), super::player_hint(&self.settings.players.image));
+        let player_row = row![
+            cell(labeled("Video player", field(&video_hint, &d.video_player, DraftField::VideoPlayer)), Length::FillPortion(1)),
+            cell(labeled("Image player", field(&image_hint, &d.image_player, DraftField::ImagePlayer)), Length::FillPortion(1)),
+        ]
+        .spacing(8);
+        let player_note = muted(&s, super::VIDEO_PLAYER_NOTE);
+
         let timing = row![
             cell(
                 labeled(
@@ -2751,7 +2788,7 @@ impl App {
                 );
         }
 
-        let mut form = Column::new().spacing(6).push(identity).push(output_row);
+        let mut form = Column::new().spacing(6).push(identity).push(output_row).push(player_row).push(player_note);
         if d.folder_layout != FolderLayout::Flat && layout::has_absolute_template(&d.recorder) {
             form = form.push(warn_text(&s, ABSOLUTE_TEMPLATE_WARNING));
         }

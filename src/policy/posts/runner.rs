@@ -779,7 +779,7 @@ pub async fn resolve_m3u8(site: PostSite, url: String) -> Result<String, String>
 /// Plays a stream URL in `player`, or through a temporary .m3u8 file when `player` is blank.
 pub fn play_stream(player: &str, url: &str, id: &str) -> Result<(), String> {
     if !player.trim().is_empty() {
-        crate::filemgr::ops::open_with_detached(url.to_string(), resolve_and_note(player));
+        crate::filemgr::player::open_url(url, player);
         return Ok(());
     }
     let file = std::env::temp_dir().join(Path::new(&thumb_name(id)).with_extension("m3u8"));

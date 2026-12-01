@@ -117,6 +117,7 @@ pub struct SiteDraft {
     pub open_m3u8: bool,
     pub m3u8: String,
     pub player: String,
+    pub image_player: String,
 }
 
 impl SiteDraft {
@@ -152,6 +153,7 @@ impl SiteDraft {
             open_m3u8: site.open_m3u8,
             m3u8: site.m3u8_args.clone(),
             player: site.player_path.clone(),
+            image_player: site.image_player.clone(),
         }
     }
 
@@ -199,7 +201,8 @@ impl SiteDraft {
             ntfy_topic: self.ntfy_topic.clone(),
             open_m3u8: self.open_m3u8,
             m3u8_args: self.m3u8.clone(),
-            player_path: self.player.clone(),
+            player_path: self.player.trim().to_string(),
+            image_player: self.image_player.trim().to_string(),
             ..base.clone()
         })
     }
@@ -501,6 +504,7 @@ pub enum SiteField {
     OpenM3u8(bool),
     M3u8Args(String),
     Player(String),
+    ImagePlayer(String),
 }
 
 #[derive(Debug, Clone)]
@@ -747,6 +751,7 @@ impl App {
             SiteField::OpenM3u8(v) => d.open_m3u8 = v,
             SiteField::M3u8Args(v) => d.m3u8 = v,
             SiteField::Player(v) => d.player = v,
+            SiteField::ImagePlayer(v) => d.image_player = v,
             SiteField::Checker(_) | SiteField::Download(_) => {}
         }
     }

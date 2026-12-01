@@ -3,8 +3,9 @@
 use super::runner::{self, CycleReport, DownloadOutcome, PhotoFile};
 use super::store;
 use super::{key_for_name, photo_id, photo_title, AccountError, LogTarget, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostsMsg, PostsStatus, Preset, SiteId};
-use crate::api::{now_secs, GlobalNotify, DEFAULT_NOTIFY_TIMEOUT_SECS};
+use crate::api::{now_secs, GlobalNotify, Players, DEFAULT_NOTIFY_TIMEOUT_SECS};
 use crate::filemgr::ops::{self, DeleteMode};
+use crate::filemgr::player;
 use crate::policy::{notify, uilog, PolicyEvent};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
@@ -33,6 +34,7 @@ pub struct PostsMonitor {
     tx: UnboundedSender<PostsMsg>,
     global_dir: String,
     global_notify: GlobalNotify,
+    global_players: Players,
     /// Sites whose check is running.
     checking: HashSet<SiteId>,
     next_check: HashMap<SiteId, Instant>,
@@ -73,6 +75,7 @@ impl PostsMonitor {
             tx,
             global_dir,
             global_notify: GlobalNotify::default(),
+            global_players: Players::default(),
             checking: HashSet::new(),
             errors: HashMap::new(),
             no_video: HashSet::new(),
@@ -100,6 +103,17 @@ impl PostsMonitor {
 
     pub fn set_global_notify(&mut self, notify: &GlobalNotify) {
         self.global_notify = notify.clone();
+    }
+
+    pub fn set_global_players(&mut self, players: &Players) {
+        self.global_players = players.clone();
+    }
+
+    /// The player command for a post's file or stream: the site's, else the global one.
+    fn player_command(&self, post: &Post) -> String {
+        let kind = if post.photo { player::Kind::Image } else { player::Kind::Video };
+        let (video, image) = self.cfg.site(post.site_id).map_or(("", ""), |s| (s.player_path.as_str(), s.image_player.as_str()));
+        player::choose(kind, video, image, &self.global_players)
     }
 
     /// Sends the config, the whole library and the status.
@@ -890,20 +904,17 @@ impl PostsMonitor {
                 return;
             }
         }
-        let result = match file {
-            Some(f) => ops::open_file(Path::new(f)),
-            None => {
-                ops::open_detached(post.url.clone());
-                Ok(())
-            }
-        };
-        self.after_open(id, post.site_id, result.map_err(|e| format!("Could not open the post: {e}")));
+        match file {
+            Some(f) => player::open_file(Path::new(f), &self.player_command(&post)),
+            None => ops::open_detached(post.url.clone()),
+        }
+        self.after_open(id, post.site_id, Ok(()));
     }
 
     /// Plays a resolved stream URL in the site's player.
     fn open_stream(&mut self, id: &str, url: &str) {
-        let Some(site_id) = self.post(id).map(|p| p.site_id) else { return };
-        let player = self.cfg.site(site_id).map(|s| s.player_path.clone()).unwrap_or_default();
+        let Some(post) = self.post(id).cloned() else { return };
+        let (site_id, player) = (post.site_id, self.player_command(&post));
         let result = runner::play_stream(&player, url, id).map_err(|e| format!("Could not play the stream: {e}"));
         self.after_open(id, site_id, result);
     }

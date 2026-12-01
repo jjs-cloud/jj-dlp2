@@ -554,9 +554,19 @@ impl App {
                 Length::FillPortion(1),
             ),
             cell(input("m3u8 arguments ({url} = post URL)", posts::DEFAULT_M3U8_ARGS, &d.m3u8, SiteField::M3u8Args, false), Length::FillPortion(1)),
-            cell(input("Player for m3u8 (blank = system default)", "", &d.player, SiteField::Player, false), Length::FillPortion(1)),
         ]
         .spacing(8);
+
+        let (video_hint, image_hint) = (super::player_hint(&self.settings.players.video), super::player_hint(&self.settings.players.image));
+        let players = column![
+            row![
+                cell(input("Video player", &video_hint, &d.player, SiteField::Player, false), Length::FillPortion(1)),
+                cell(input("Image player", &image_hint, &d.image_player, SiteField::ImagePlayer, false), Length::FillPortion(1)),
+            ]
+            .spacing(8),
+            muted(&s, super::VIDEO_PLAYER_NOTE),
+        ]
+        .spacing(2);
 
         let args = |label: &'static str, hint: &'static str, content: &'a text_editor::Content, f: fn(Action) -> SiteField, enabled: bool| -> Element<'a, Msg> {
             if !enabled {
@@ -592,6 +602,7 @@ impl App {
             gallery_col,
             toggles,
             stream,
+            players,
             args("yt-dlp listing arguments ({url} = profile URL)", posts::DEFAULT_CHECKER_ARGS, &d.checker, SiteField::Checker, !ytdlp_unused),
             args("yt-dlp download arguments ({url} = post URL, {dir} = download folder)", posts::DEFAULT_DOWNLOAD_ARGS, &d.download, SiteField::Download, !ytdlp_unused),
             actions,
