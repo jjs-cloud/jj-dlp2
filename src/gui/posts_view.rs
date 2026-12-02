@@ -524,6 +524,7 @@ impl App {
             .push(toggle_when("Fast check latest post", d.gallery_fast, SiteField::GalleryFast, gallery))
             .push(toggle_when("Download posts with gallery-dl", d.gallery_download, SiteField::GalleryDownload, gallery))
             .push(toggle_when("Download photos directly", d.gallery_photos, SiteField::GalleryPhotos, gallery && !downloads))
+            .push(toggle_when("Download videos directly", d.gallery_videos, SiteField::GalleryVideos, gallery && !downloads))
             .push(toggle("Use TikTok Photos scraper", d.tiktok_photos, SiteField::TiktokPhotos))
             .push(toggle("Download new posts automatically", d.auto_download, SiteField::AutoDownload))
             .push(toggle("Download existing posts when an account is first checked", d.backfill, SiteField::Backfill))

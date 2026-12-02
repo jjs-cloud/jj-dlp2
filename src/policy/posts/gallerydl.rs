@@ -1,4 +1,4 @@
-//! Reads gallery-dl's JSON listing of an X/Twitter or Instagram account into posts.
+//! Reads gallery-dl's JSON listing of an X/Twitter, Instagram or Snapchat account into posts.
 
 use super::xprofile::{self, host_is, MAX_CANDIDATES};
 use serde_json::Value;
@@ -17,6 +17,10 @@ pub struct GalleryPost {
     pub photos: Vec<String>,
     /// A preview image link, when the listing gives one.
     pub thumb: Option<String>,
+    /// A video link to download directly, when the listing gives one.
+    pub video: Option<String>,
+    /// The file's 1-based position in its post when the listing gives one; 0 otherwise.
+    pub num: u32,
 }
 
 impl GalleryPost {
@@ -46,12 +50,13 @@ impl GalleryPost {
 pub enum Source {
     Twitter(String),
     Instagram(String),
+    Snapchat(String),
 }
 
 impl Source {
     pub fn user(&self) -> &str {
         match self {
-            Source::Twitter(u) | Source::Instagram(u) => u,
+            Source::Twitter(u) | Source::Instagram(u) | Source::Snapchat(u) => u,
         }
     }
 }
@@ -61,7 +66,28 @@ pub fn source_of(url: &str) -> Option<Source> {
     if let Some(user) = xprofile::profile_user(url) {
         return Some(Source::Twitter(user));
     }
-    instagram_user(url).map(Source::Instagram)
+    if let Some(user) = instagram_user(url) {
+        return Some(Source::Instagram(user));
+    }
+    snapchat_user(url).map(Source::Snapchat)
+}
+
+/// The username of a snapchat.com `@user` or `add/user` profile URL; `None` for any other page.
+fn snapchat_user(url: &str) -> Option<String> {
+    let rest = url.trim().split_once("://")?.1;
+    let (host, path) = rest.split_once('/')?;
+    if !host_is(&host.to_ascii_lowercase(), "snapchat.com") {
+        return None;
+    }
+    let mut segs = path.split(['?', '#']).next()?.split('/').filter(|s| !s.is_empty());
+    let first = segs.next()?;
+    let user = match first.strip_prefix('@') {
+        Some(u) => u,
+        None if first.eq_ignore_ascii_case("add") => segs.next()?,
+        None => return None,
+    };
+    let valid = !user.is_empty() && user.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
+    (valid && segs.next().is_none()).then(|| user.to_string())
 }
 
 /// The username of an instagram.com profile URL, with or without a trailing `/posts`.
@@ -82,12 +108,12 @@ fn instagram_user(url: &str) -> Option<String> {
     (valid && tail_ok).then(|| user.to_string())
 }
 
-/// The profile URL of an account: X and Instagram URLs lose a trailing `/` and `/posts`; others are unchanged.
+/// The profile URL of an account: X, Snapchat and Instagram URLs lose a trailing `/` (Instagram also `/posts`); others are unchanged.
 pub fn profile_url(url: &str) -> String {
     let base = url.trim().trim_end_matches('/');
     match source_of(url) {
         Some(Source::Instagram(_)) => strip_tab(base, "/posts").to_string(),
-        Some(Source::Twitter(_)) => base.to_string(),
+        Some(Source::Twitter(_) | Source::Snapchat(_)) => base.to_string(),
         None => url.trim().to_string(),
     }
 }
@@ -173,6 +199,35 @@ fn add_instagram(posts: &mut Vec<GalleryPost>, user: &str, url: Option<&str>, me
     }
 }
 
+/// Adds one post per live-story snap of a Snapchat profile header to `posts`.
+fn add_snapchat(posts: &mut Vec<GalleryPost>, user: &str, meta: &Value) {
+    if meta.get("user").and_then(Value::as_str).is_some_and(|o| !o.eq_ignore_ascii_case(user)) {
+        return;
+    }
+    let Some(snaps) = meta.pointer("/story/snapList").and_then(Value::as_array) else { return };
+    for (i, snap) in snaps.iter().enumerate() {
+        let value = |k: &str| snap.get(k).and_then(|v| v.get("value")).and_then(Value::as_str).filter(|s| !s.is_empty());
+        let media = snap.pointer("/snapUrls/mediaUrl").and_then(Value::as_str).filter(|u| !u.is_empty());
+        let (Some(id), Some(media)) = (value("snapId"), media) else { continue };
+        if posts.iter().any(|p| p.id == id) {
+            continue;
+        }
+        let video = snap.get("snapMediaType").and_then(Value::as_i64) == Some(1);
+        let position = snap.get("snapIndex").and_then(Value::as_u64).unwrap_or(i as u64) + 1;
+        posts.push(GalleryPost {
+            id: id.to_string(),
+            url: format!("https://www.snapchat.com/@{user}/{id}"),
+            posted_at: value("timestampInSec").and_then(|t| t.parse().ok()),
+            has_video: video,
+            photos: if video { Vec::new() } else { vec![media.to_string()] },
+            thumb: snap.pointer("/snapUrls/mediaPreviewUrl/value").and_then(Value::as_str).map(str::to_string),
+            video: video.then(|| media.to_string()),
+            num: u32::try_from(position).unwrap_or(0),
+            ..Default::default()
+        });
+    }
+}
+
 /// The posts of `user` in `gallery-dl --dump-json` or `--resolve-json` output, in listing order without repeats.
 pub fn parse_listing(json: &str, user: &str) -> Result<Vec<GalleryPost>, String> {
     if json.trim().is_empty() {
@@ -184,7 +239,8 @@ pub fn parse_listing(json: &str, user: &str) -> Result<Vec<GalleryPost>, String>
     let mut unsupported: Option<String> = None;
     for item in items {
         let Some(parts) = item.as_array() else { continue };
-        let (url, meta) = match parts.first().and_then(Value::as_i64) {
+        let kind = parts.first().and_then(Value::as_i64);
+        let (url, meta) = match kind {
             Some(2) => (None, parts.get(1)),
             Some(3) => (parts.get(1).and_then(Value::as_str), parts.get(2)),
             _ => continue,
@@ -192,6 +248,8 @@ pub fn parse_listing(json: &str, user: &str) -> Result<Vec<GalleryPost>, String>
         let Some(meta) = meta else { continue };
         match meta.get("category").and_then(Value::as_str) {
             Some("instagram") => add_instagram(&mut posts, user, url, meta),
+            Some("snapchat") if kind == Some(2) => add_snapchat(&mut posts, user, meta),
+            Some("snapchat") => {}
             Some("twitter") | None => add_tweet(&mut posts, user, url, meta),
             Some(other) => unsupported = Some(other.to_string()),
         }
@@ -202,16 +260,33 @@ pub fn parse_listing(json: &str, user: &str) -> Result<Vec<GalleryPost>, String>
     }
 }
 
+/// The order key of a post: time and position for numbered snaps, else its numeric id.
+fn order_key(p: &GalleryPost) -> (u64, u64) {
+    if p.num > 0 { (p.posted_at.unwrap_or(0), u64::from(p.num)) } else { (p.id.parse().unwrap_or(0), 0) }
+}
+
 /// The newest `MAX_CANDIDATES` posts, newest first.
 pub fn newest(mut posts: Vec<GalleryPost>) -> Vec<GalleryPost> {
-    posts.sort_by_key(|p| std::cmp::Reverse(p.id.parse::<u64>().unwrap_or(0)));
+    posts.sort_by_key(|p| std::cmp::Reverse(order_key(p)));
     posts.truncate(MAX_CANDIDATES);
     posts
 }
 
-/// The id of the newest post by numeric id.
+/// The id of the newest post.
 pub fn latest_id(posts: &[GalleryPost]) -> Option<String> {
-    posts.iter().max_by_key(|p| p.id.parse::<u64>().unwrap_or(0)).map(|p| p.id.clone())
+    posts.iter().max_by_key(|p| order_key(p)).map(|p| p.id.clone())
+}
+
+/// True for a snapchat.com story URL such as `/@user/<snapId>`.
+pub fn is_snap_story_url(url: &str) -> bool {
+    let Some((host, path)) = url.trim().split_once("://").and_then(|(_, rest)| rest.split_once('/')) else { return false };
+    let segs: Vec<&str> = path.split(['?', '#']).next().unwrap_or("").split('/').filter(|s| !s.is_empty()).collect();
+    host_is(&host.to_ascii_lowercase(), "snapchat.com") && segs.len() == 2 && segs[0].starts_with('@')
+}
+
+/// The `--range` value that picks file `num` of a Snapchat story URL; `None` for other URLs.
+pub fn snap_range(url: &str, num: u32) -> Option<String> {
+    (num > 0 && is_snap_story_url(url)).then(|| format!("{num}-{num}"))
 }
 
 /// What a fast check's listing says about the newest post.
@@ -364,6 +439,59 @@ mod tests {
         let posts = parse_listing(&json, "ash").unwrap();
         assert_eq!(posts.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["1", "2"]);
         assert!(posts[1].has_video && !posts[0].has_video);
+    }
+
+    const SNAPCHAT: &str = r#"[
+      [2, {"category": "snapchat", "subcategory": "user", "user": "Charli", "story": {"snapList": [
+        {"snapId": {"value": "S1"}, "snapIndex": 0, "snapMediaType": 1, "timestampInSec": {"value": "1796103170"}, "snapUrls": {"mediaUrl": "https://cdn.example/v1", "mediaPreviewUrl": {"value": "https://cdn.example/p1"}}},
+        {"snapId": {"value": "S2"}, "snapIndex": 1, "snapMediaType": 0, "timestampInSec": {"value": "1796103170"}, "snapUrls": {"mediaUrl": "https://cdn.example/i2", "mediaPreviewUrl": {"value": "https://cdn.example/p2"}}},
+        {"snapId": {"value": "S0"}, "snapIndex": 2, "snapMediaType": 0, "timestampInSec": {"value": "1796100000"}, "snapUrls": {"mediaUrl": "https://cdn.example/i0"}},
+        {"snapId": {"value": ""}, "snapIndex": 3, "snapMediaType": 0, "timestampInSec": {"value": "1"}, "snapUrls": {"mediaUrl": "https://cdn.example/x"}}
+      ]}}],
+      [3, "https://cdn.example/avatar", {"category": "snapchat", "type": "avatar", "num": 0, "id": "charli"}]
+    ]"#;
+
+    #[test]
+    fn snapchat_listing_gives_one_post_per_story_snap() {
+        let posts = parse_listing(SNAPCHAT, "charli").unwrap();
+        assert_eq!(posts.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["S1", "S2", "S0"]);
+        let video = &posts[0];
+        assert_eq!((video.has_video, video.photos.is_empty(), video.video.as_deref(), video.num), (true, true, Some("https://cdn.example/v1"), 1));
+        assert_eq!((video.url.as_str(), video.posted_at, video.thumb.as_deref()), ("https://www.snapchat.com/@charli/S1", Some(1796103170), Some("https://cdn.example/p1")));
+        let photo = &posts[1];
+        assert_eq!((photo.has_video, photo.video.as_deref(), photo.num), (false, None, 2));
+        assert_eq!(photo.photos, ["https://cdn.example/i2"]);
+        assert!(photo.has_media() && video.has_media());
+        assert_eq!(posts[2].thumb_url().as_deref(), Some("https://cdn.example/i0"));
+    }
+
+    #[test]
+    fn snapchat_posts_sort_by_time_then_position() {
+        let posts = parse_listing(SNAPCHAT, "charli").unwrap();
+        assert_eq!(latest_id(&posts).as_deref(), Some("S2"));
+        assert_eq!(newest(posts).iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["S2", "S1", "S0"]);
+    }
+
+    #[test]
+    fn snapchat_without_a_story_or_of_another_user_lists_nothing() {
+        let none = r#"[[2, {"category": "snapchat", "user": "charli", "story": null}], [3, "https://cdn.example/a", {"category": "snapchat", "type": "avatar"}]]"#;
+        assert_eq!(parse_listing(none, "charli"), Ok(Vec::new()));
+        assert_eq!(parse_listing(SNAPCHAT, "someoneelse"), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn snapchat_sources_and_story_urls() {
+        assert_eq!(source_of("https://www.snapchat.com/@carlyjoy.b"), Some(Source::Snapchat("carlyjoy.b".into())));
+        assert_eq!(source_of("https://snapchat.com/add/ash_1/"), Some(Source::Snapchat("ash_1".into())));
+        assert_eq!(source_of("https://www.snapchat.com/@ash/spotlights"), None);
+        assert_eq!(source_of("https://www.snapchat.com/@ash/UfYwcr_mR-2uim8SHP7RgAAAgZ3FuemxrZmp1"), None);
+        assert_eq!(source_of("https://www.snapchat.com/spotlight/abc"), None);
+        assert_eq!(profile_url("https://www.snapchat.com/@ash/"), "https://www.snapchat.com/@ash");
+        assert!(is_snap_story_url("https://www.snapchat.com/@ash/UfYwcr_mR-2uim8SHP7RgAAAgZ3Fuemxrw"));
+        assert!(!is_snap_story_url("https://www.snapchat.com/@ash") && !is_snap_story_url("https://www.instagram.com/@a/b"));
+        assert_eq!(snap_range("https://www.snapchat.com/@ash/UfYwcr_mR", 3).as_deref(), Some("3-3"));
+        assert_eq!(snap_range("https://www.snapchat.com/@ash/UfYwcr_mR", 0), None);
+        assert_eq!(snap_range("https://x.com/a/status/1", 3), None);
     }
 
     #[test]

@@ -33,6 +33,8 @@ const THUMB_BOX: (u32, u32) = (360, 640);
 const TIKTOK_REFERER: &str = "https://www.tiktok.com/";
 /// Total image bytes accepted for one photo post when there is no size limit.
 const PHOTO_MAX_BYTES: u64 = 500 * 1024 * 1024;
+/// Bytes accepted for one directly downloaded video when there is no size limit.
+const VIDEO_MAX_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// What one check found for one account.
 #[derive(Debug, Clone)]
@@ -171,7 +173,7 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
         PostLister::GalleryDl => {
             return match gallerydl::source_of(&acct.url) {
                 Some(source) => check_gallery(site, acct, &source, known, no_video).await,
-                None => fail("gallery-dl listing supports X and Instagram profile URLs only".into()),
+                None => fail("gallery-dl listing supports X, Instagram and Snapchat profile URLs only".into()),
             };
         }
         PostLister::BasicHtml => {
@@ -240,7 +242,17 @@ fn gallery_entry(post: &GalleryPost, images: bool) -> Entry {
         posted_at: post.posted_at,
         duration: None,
         image_urls: if images { post.photos.clone() } else { Vec::new() },
+        video_url: None,
+        num: post.num,
     }
+}
+
+/// The card for a Snapchat snap; its media link is kept for direct download when gallery-dl is not the downloader and the matching toggle is on.
+fn snap_entry(site: &PostSite, post: &GalleryPost) -> Entry {
+    let direct = !site.gallery_dl_downloads();
+    let mut entry = gallery_entry(post, direct && site.gallery_dl_photos && !post.has_video);
+    entry.video_url = post.video.clone().filter(|_| direct && site.gallery_dl_videos);
+    entry
 }
 
 /// Checks an account with gallery-dl: the fast check runs first when on, and the full listing only when the newest post changed.
@@ -280,7 +292,11 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
         Err(e) => return fail(report, gallerydl::error_line(&stderr).unwrap_or(e)),
     };
     if listed.is_empty() {
-        let why = gallerydl::error_line(&stderr).unwrap_or_else(|| "gallery-dl found no posts; the account may be private or Firefox is not logged in".into());
+        let error = gallerydl::error_line(&stderr);
+        if error.is_none() && matches!(source, Source::Snapchat(_)) && out.status.success() && !out.stdout.is_empty() {
+            return report;
+        }
+        let why = error.unwrap_or_else(|| "gallery-dl found no posts; the account may be private or Firefox is not logged in".into());
         return fail(report, why);
     }
     let latest = gallerydl::latest_id(&listed);
@@ -289,6 +305,8 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
     for post in gallerydl::newest(listed).into_iter().filter(|p| !known.contains(&p.id) && !no_video.contains(&p.id)) {
         let entry = if !post.has_media() {
             None
+        } else if matches!(source, Source::Snapchat(_)) {
+            Some(snap_entry(site, &post))
         } else if x_videos_by_ytdlp {
             if post.has_video {
                 video_ids.push(post.id.clone());
@@ -350,7 +368,7 @@ async fn check_x_videos(site: &PostSite, acct: &Account, user: &str, ids: Vec<St
 /// Builds a post from a listed entry, filling missing details and fetching its thumbnail; also returns a log line when it needed an extra yt-dlp call.
 async fn make_post(site: &PostSite, acct: &Account, mut entry: Entry) -> (Post, Option<String>) {
     let mut lookup = None;
-    if (entry.thumb_url.is_none() || entry.title.is_empty()) && !site.gallery_dl_downloads() {
+    if (entry.thumb_url.is_none() || entry.title.is_empty()) && !site.gallery_dl_downloads() && entry.num == 0 {
         let missing = match (entry.thumb_url.is_none(), entry.title.is_empty()) {
             (true, true) => "thumbnail and title",
             (true, false) => "thumbnail",
@@ -381,6 +399,8 @@ async fn make_post(site: &PostSite, acct: &Account, mut entry: Entry) -> (Post, 
         found_at: now_secs(),
         has_thumb,
         image_urls: entry.image_urls,
+        video_url: entry.video_url,
+        num: entry.num,
         ..Default::default()
     };
     (post, lookup)
@@ -643,13 +663,39 @@ async fn file_thumbnail(path: &Path, id: &str) -> bool {
     tokio::task::spawn_blocking(move || std::fs::read(path).is_ok_and(|bytes| save_thumbnail(&bytes, &id))).await.unwrap_or(false)
 }
 
+/// Downloads the video of a snap into `folder`; `None` when the post has no video link.
+async fn save_video_post(site: &PostSite, post: &Post, folder: &Path, max_mb: Option<u64>, max_secs: Option<u64>) -> Option<DownloadOutcome> {
+    let url = post.video_url.clone()?;
+    let fail = |msg: String, skipped: bool| DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped, posted_at: None, duration: None, photos: Vec::new() };
+    let limit = max_secs.map_or(DOWNLOAD_TIMEOUT, Duration::from_secs);
+    let cap = max_mb.map_or(VIDEO_MAX_BYTES, |mb| mb.saturating_mul(1024 * 1024));
+    let dest = folder.join(format!("{}_{}_{}.mp4", safe_name(&post.account), date_stamp(post.sort_time()), safe_name(&post.id)));
+    let dir = folder.to_path_buf();
+    if let Ok(Err(e)) = tokio::task::spawn_blocking(move || std::fs::create_dir_all(dir)).await {
+        return Some(fail(format!("could not create the download folder: {e}"), false));
+    }
+    match tokio::time::timeout(limit, tiktokphoto::fetch_video(url, site.user_agent(), dest.clone(), cap, limit)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(ImageError::TooLarge)) if max_mb.is_some() => return Some(fail("Over the size limit for auto-downloads".into(), true)),
+        Ok(Err(ImageError::TooLarge)) => return Some(fail("The video is larger than 2 GB".into(), false)),
+        Ok(Err(ImageError::Failed(e))) => return Some(fail(e, false)),
+        Err(_) if max_secs.is_some() => return Some(fail("Over the time limit for auto-downloads".into(), true)),
+        Err(_) => return Some(fail(format!("{TIMEOUT_PREFIX} after {}s", limit.as_secs()), false)),
+    }
+    let has_thumb = post.has_thumb || frame_thumbnail(&dest, &post.id).await;
+    Some(DownloadOutcome { file: Ok(dest.to_string_lossy().into_owned()), has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new() })
+}
+
 /// Downloads a post with gallery-dl: one video stays one card, anything else becomes one card per file.
 async fn download_gallery(site: &PostSite, post: &Post, folder: &Path, max_mb: Option<u64>, max_secs: Option<u64>) -> DownloadOutcome {
     let fail = |msg: String, skipped: bool| DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped, posted_at: None, duration: None, photos: Vec::new() };
     let stem = format!("{}_{}_{}", safe_name(&post.account), date_stamp(post.sort_time()), safe_name(&post.id));
     let prep = folder.to_path_buf();
     let _ = tokio::task::spawn_blocking(move || std::fs::create_dir_all(prep)).await;
-    let args = gallery_download_cmd(site, &post.url, &folder.to_string_lossy(), &stem, max_mb);
+    let mut args = gallery_download_cmd(site, &post.url, &folder.to_string_lossy(), &stem, max_mb);
+    if let Some(range) = gallerydl::snap_range(&post.url, post.num) {
+        args.extend(["--range".to_string(), range]);
+    }
     let limit = max_secs.map_or(DOWNLOAD_TIMEOUT, Duration::from_secs);
     let cleanup = |dir: PathBuf, stem: String| async move {
         let _ = tokio::task::spawn_blocking(move || {
@@ -699,7 +745,8 @@ async fn download_gallery(site: &PostSite, post: &Post, folder: &Path, max_mb: O
 /// Downloads one post, then makes sure it has a thumbnail.
 pub async fn download(site: PostSite, post: Post, global_dir: String, max_mb: Option<u64>, max_secs: Option<u64>) -> DownloadOutcome {
     let folder = site.output_folder(&global_dir);
-    if site.gallery_dl_downloads() {
+    let snap_by_gallery = gallerydl::is_snap_story_url(&post.url) && post.image_urls.is_empty() && post.video_url.is_none();
+    if site.gallery_dl_downloads() || snap_by_gallery {
         return download_gallery(&site, &post, &folder, max_mb, max_secs).await;
     }
     if site.use_tiktok_photos && tiktokphoto::is_tiktok_url(&post.url) {
@@ -710,6 +757,8 @@ pub async fn download(site: PostSite, post: Post, global_dir: String, max_mb: Op
         if let Some(outcome) = save_photo_post(&site, &post, &folder, post.image_urls.clone(), None, max_mb, max_secs).await {
             return outcome;
         }
+    } else if let Some(outcome) = save_video_post(&site, &post, &folder, max_mb, max_secs).await {
+        return outcome;
     }
     let sidecar = sidecar_path(&post.id);
     let (prep_folder, prep_sidecar) = (folder.clone(), sidecar.clone());

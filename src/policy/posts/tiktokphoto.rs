@@ -1,8 +1,9 @@
 //! Reads the image links of a TikTok photo post from its web page, which yt-dlp cannot download.
 
 use serde_json::Value;
-use std::io::Read;
-use std::time::Duration;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0";
 const MAX_PAGE_BYTES: u64 = 8 * 1024 * 1024;
@@ -72,6 +73,44 @@ pub async fn fetch_image(url: String, user_agent: Option<String>, referer: Optio
             return Err(ImageError::TooLarge);
         }
         Ok(buf)
+    })
+    .await
+    .unwrap_or_else(|e| Err(ImageError::Failed(e.to_string())))
+}
+
+/// Writes the response body to `part`, stopping when it is over `max_bytes` or `deadline` has passed.
+fn stream_to(resp: ureq::Response, part: &Path, max_bytes: u64, deadline: Instant) -> Result<(), ImageError> {
+    let mut file = std::fs::File::create(part).map_err(|e| ImageError::Failed(format!("could not save {}: {e}", part.display())))?;
+    let (mut reader, mut buf, mut total) = (resp.into_reader(), vec![0u8; 64 * 1024], 0u64);
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| ImageError::Failed(format!("could not read a video: {e}")))?;
+        if n == 0 {
+            return file.flush().map_err(|e| ImageError::Failed(format!("could not save {}: {e}", part.display())));
+        }
+        total += n as u64;
+        if total > max_bytes {
+            return Err(ImageError::TooLarge);
+        }
+        if Instant::now() > deadline {
+            return Err(ImageError::Failed("the video download took too long".into()));
+        }
+        file.write_all(&buf[..n]).map_err(|e| ImageError::Failed(format!("could not save {}: {e}", part.display())))?;
+    }
+}
+
+/// Streams one video into `dest` through a `.part` file; fails with `TooLarge` when it is over `max_bytes`.
+pub async fn fetch_video(url: String, user_agent: Option<String>, dest: PathBuf, max_bytes: u64, limit: Duration) -> Result<(), ImageError> {
+    tokio::task::spawn_blocking(move || {
+        let resp = agent().get(&url).set("User-Agent", agent_name(&user_agent)).call().map_err(|e| ImageError::Failed(format!("could not download a video: {e}")))?;
+        let part = dest.with_extension("mp4.part");
+        let result = stream_to(resp, &part, max_bytes, Instant::now() + limit + Duration::from_secs(2));
+        match result.and_then(|()| std::fs::rename(&part, &dest).map_err(|e| ImageError::Failed(format!("could not save {}: {e}", dest.display())))) {
+            Ok(()) => Ok(()),
+            Err(e) => {
+                let _ = std::fs::remove_file(&part);
+                Err(e)
+            }
+        }
     })
     .await
     .unwrap_or_else(|e| Err(ImageError::Failed(e.to_string())))

@@ -581,6 +581,7 @@ impl PostsMonitor {
                 duration: None,
                 photo: true,
                 image_urls: Vec::new(),
+                video_url: None,
                 error: String::new(),
                 error_at: None,
                 attempts: 0,

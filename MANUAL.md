@@ -164,7 +164,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - ffprobe - Comes with ffmpeg, and is used to read the resolution and frame rate of a recording (see [Resolution](#resolution))
     - If ffprobe is not on your `PATH`, no resolution is shown and a message is written to the Log tab
     - Upgrade quality needs ffprobe to read the recording (see [Upgrade quality](#upgrade-quality))
-- gallery-dl - Needed for the **gallery-dl** post lister and for downloading with gallery-dl (X and Instagram). A copy is bundled for Windows and Linux (see [gallery-dl path](#gallery-dl-path))
+- gallery-dl - Needed for the **gallery-dl** post lister and for downloading with gallery-dl (X, Instagram and Snapchat). A copy is bundled for Windows and Linux (see [gallery-dl path](#gallery-dl-path))
 - [firefox](https://www.firefox.com/) - Firefox is needed so yt-dlp and gallery-dl can use your cookie for each site
     - Open Firefox at least once so it creates its profile, and log in to each site if you want it's cookies
 
@@ -1166,6 +1166,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - A template for a site that needs your login adds `--cookies-from-browser firefox` to its **yt-dlp listing arguments** and **yt-dlp download arguments**, so Firefox must have a profile (see [Requirements](#requirements))
         - The **Twitter/X** template uses the **gallery-dl** post lister, checks every 900 seconds, and has `--cookies-from-browser firefox` in its checker and downloader arguments (see [Post lister](#post-lister))
         - The **Instagram** template, shown below **Twitter/X**, uses the profile URL template `https://www.instagram.com/{username}/`, checks every 900 seconds, and uses gallery-dl both to list and to download posts, with `--cookies-from-browser firefox` in its arguments. Its listing arguments list posts of the profile and leave out pinned posts, and **Fast check latest post** is on (see [Post lister](#post-lister))
+        - The **Snapchat** template, shown below **Instagram**, uses the profile URL template `https://www.snapchat.com/@{username}`, checks every 900 seconds, and uses gallery-dl to list the account's live story with `--cookies-from-browser firefox --dump-json --range 1-1 {url}`. **Download photos directly** and **Download videos directly** are both on, so each snap is saved straight from its link (see [Post lister](#post-lister))
         - The **Youtube Videos** template, shown below **Youtube Shorts**, uses the profile URL template `https://www.youtube.com/@{username}`, checks only the newest post (`--playlist-end 1`), and starts with a size limit of 1000 MB and a time limit of 120 seconds for auto-downloads
         - A template does not need to be chosen before accounts can be added. Its site is created when the first account is added to it from the Posts tab, in the same way as on the **Livestreams** page (see [Posts](#posts))
         - Posts settings are no longer shown in a General section. Every one of them is set per site
@@ -1184,6 +1185,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Fast check latest post - Checks only the newest post of each account first, and runs the full listing only when it has changed. Greyed out unless **gallery-dl** is chosen, at the top of the switches. It is off by default, and the Instagram template has it on. Turning it off clears **gallery-dl fast check arguments** (see [Post lister](#post-lister))
         - Download posts with gallery-dl - Lets gallery-dl download the site's posts instead of yt-dlp, with one card for each file of a post. Greyed out and shown off unless **gallery-dl** is chosen, below **Fast check latest post**. It is off by default, and the Instagram template has it on (see [Post lister](#post-lister))
         - Download photos directly - Saves the pictures of photo posts found by gallery-dl straight from their links, with one card for each picture. Greyed out unless **gallery-dl** is chosen and **Download posts with gallery-dl** is off, below that switch. It is on by default (see [Post lister](#post-lister))
+        - Download videos directly - Saves the video snaps found by gallery-dl straight from their links, with one card for each snap. Greyed out unless **gallery-dl** is chosen and **Download posts with gallery-dl** is off, below **Download photos directly**. It is off by default, and the Snapchat template has it on. It only has an effect on Snapchat sites (see [Post lister](#post-lister))
         - While **Download posts with gallery-dl** is on, **Path to yt-dlp executable**, **yt-dlp listing arguments** and **yt-dlp download arguments** are greyed out and shown blank, with no hint text, because yt-dlp is not used. **Path to yt-dlp executable** stays available while **Open m3u8 instead of site** is on
         - Notifications - The notification settings of the site are not on the card. They are set on the **Posts** sub-page of the Notifications page (see [Settings tab](#settings-tab))
 																																												  
@@ -1253,9 +1255,9 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Post lister - Chooses what finds the newest posts of an account, per site, with the **Post lister:** dropdown on the site's card (see [Posts site settings](#posts-site-settings))
     - **yt-dlp** - The site's **yt-dlp listing arguments** list the profile with yt-dlp, like any other site. This is the default
     - **Basic HTML scraper (X only)** - Reads an X profile page as a visitor who is not logged in sees it, using the user agent from the site's arguments when one is set. An account that is not an X profile is checked with yt-dlp
-    - **gallery-dl** - Runs gallery-dl on the profile with your Firefox cookies, so it can see accounts and posts that need a login. It works for X and Instagram profiles. An account on another site shows an account error
+    - **gallery-dl** - Runs gallery-dl on the profile with your Firefox cookies, so it can see accounts and posts that need a login. It works for X, Instagram and Snapchat profiles. An account on another site shows an account error
     - jj-dlp never switches from one lister to another by itself, so a gallery-dl problem is shown as an account error and the basic scraper is not tried
-    - The Twitter/X and Instagram templates use **gallery-dl**. A Twitter/X site that existed before this setting was added is switched to **gallery-dl** once, and its **Check every** is set to 900 seconds. (see [Settings resets](#settings-resets))
+    - The Twitter/X, Instagram and Snapchat templates use **gallery-dl**. A Twitter/X site that existed before this setting was added is switched to **gallery-dl** once, and its **Check every** is set to 900 seconds. (see [Settings resets](#settings-resets))
     - The dropdown used to be called **Twitter/X Helper**, and **Download photos directly** used to be called **Download X photos**. Their saved values are read from older settings files and saved again under the new names `post_lister` and `gallery_dl_photos`
 - Finding posts - The newest posts are looked at, newest first, and only the posts of the account are kept
     - Posts of other accounts, such as reposts, are left out
@@ -1283,6 +1285,12 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - yt-dlp is not used, so **Path to yt-dlp executable**, **yt-dlp listing arguments** and **yt-dlp download arguments** are greyed out and shown blank
     - gallery-dl can fetch an Instagram video through the yt-dlp built into the official gallery-dl program, and not through jj-dlp's yt-dlp. If that fails, gallery-dl falls back to a plain video file
     - The stdout and stderr logs of the site's downloader also hold gallery-dl's output (see [Posts](#posts))
+- Snapchat - With **gallery-dl** and the Snapchat template, each snap of an account's live story (the story that disappears after 24 hours) is its own card
+    - The listing arguments are `--cookies-from-browser firefox --dump-json --range 1-1 {url}`. The first message gallery-dl prints for a profile holds the whole story, so only that message is read. Keep `--dump-json` and `--range 1-1`, because `--post-range` has no effect for Snapchat. Highlights, spotlights and the profile picture are not listed
+    - The caption is `Photo post` or `Video post`, the time is the time of the snap, and the thumbnail is the snap's preview picture. The newest snaps are looked at first: later time first, and for snaps with the same time the later one in the story. At most 10 snaps are added per check
+    - An account with no live story is not an error, and nothing is added
+    - With **Download photos directly** and **Download videos directly** on, a snap is saved straight from its link as soon as it is found, without running gallery-dl. Pictures are named `account_date_snapid_1.ext` and videos `account_date_snapid.mp4`, and a video is written to a `.part` file that is renamed when it is complete. The size limit and the time limit of auto-downloads apply (see [Auto-download limits](#auto-download-limits)). A video without a preview picture gets its thumbnail from a frame of the video, which needs ffmpeg
+    - A snap whose switch is off, or any snap while **Download posts with gallery-dl** is on, is downloaded by gallery-dl on the snap's page with the **gallery-dl download arguments** and `--range N-N`, where N is the snap's position in the story. This loads the story page again for each snap.
 - gallery-dl run - One gallery-dl command is run for each account at each check, using **gallery-dl listing arguments**, with `{url}` replaced by the account's profile address
     - The profile address has no trailing `/` and, for Instagram, no `/posts`. jj-dlp adds nothing to it and does not add the address when the arguments have no `{url}`, so the arguments must name the tab they list
     - The default arguments are `--cookies-from-browser firefox --dump-json --post-range 1-5 {url}`. jj-dlp reads the JSON that `--dump-json` prints, so keep `--dump-json` (or `-j`) in the arguments
@@ -1302,7 +1310,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Problems - Shown as an account error, in the same way as other check problems (see [Posts](#posts))
     - The profile page cannot be loaded (**Basic HTML scraper (X only)**)
     - gallery-dl cannot be started, takes too long, or prints an error such as a missing login. The last `[error]` line of its output is shown
-    - The account is not an X or Instagram profile, which gallery-dl listing does not support
+    - The account is not an X, Instagram or Snapchat profile, which gallery-dl listing does not support
     - No posts are found, which can mean the account is private, has no pictures or videos, or Firefox is not logged in to the site
     - Every post that was checked failed for a reason other than having no video
     - The Log tab gets one message when a problem appears or changes (see [Log tab](#log-tab))

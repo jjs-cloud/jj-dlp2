@@ -28,6 +28,8 @@ const TWITTER_X_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --dump-j
 const INSTAGRAM_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-5 {url}";
 /// Fast check arguments of the Instagram template: the newest post.
 const INSTAGRAM_GALLERY_DL_FAST_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-1 {url}";
+/// Snapchat listing arguments: the profile page, whose first message holds the live story.
+const SNAPCHAT_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --dump-json --range 1-1 {url}";
 /// gallery-dl download arguments used when a site's own are blank; `{url}` is the post URL.
 pub const DEFAULT_GALLERY_DL_DOWNLOAD_ARGS: &str = "--cookies-from-browser firefox {url}";
 /// gallery-dl path used when a site's own is blank: the bundled binary on Windows/Linux, else PATH.
@@ -47,6 +49,8 @@ const TWITTER_X_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-war
 const TWITTER_X_URL_TEMPLATE: &str = "https://x.com/{username}";
 const INSTAGRAM_INTERVAL_SECS: u64 = 900;
 const INSTAGRAM_URL_TEMPLATE: &str = "https://www.instagram.com/{username}/";
+const SNAPCHAT_INTERVAL_SECS: u64 = 900;
+const SNAPCHAT_URL_TEMPLATE: &str = "https://www.snapchat.com/@{username}";
 const TIKTOK_URL_TEMPLATE: &str = "https://www.tiktok.com/@{username}";
 const TIKTOK_CHECKER_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0" --flat-playlist --dump-json --playlist-end 5 {url}"#;
 const TIKTOK_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0" --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s_%(resolution)s.%(ext)s" {url}"#;
@@ -91,12 +95,13 @@ pub enum Preset {
     TwitchVods,
     TwitterX,
     Instagram,
+    Snapchat,
     Blank,
 }
 
 impl Preset {
     /// Every named preset, in dropdown order.
-    pub const NAMED: [Preset; 6] = [Preset::Tiktok, Preset::YoutubeShorts, Preset::YoutubeVideos, Preset::TwitchVods, Preset::TwitterX, Preset::Instagram];
+    pub const NAMED: [Preset; 7] = [Preset::Tiktok, Preset::YoutubeShorts, Preset::YoutubeVideos, Preset::TwitchVods, Preset::TwitterX, Preset::Instagram, Preset::Snapchat];
 
     /// The button label, which is also the site name.
     pub fn label(self) -> &'static str {
@@ -107,6 +112,7 @@ impl Preset {
             Preset::TwitchVods => "Twitch Vods",
             Preset::TwitterX => "Twitter/X",
             Preset::Instagram => "Instagram",
+            Preset::Snapchat => "Snapchat",
             Preset::Blank => "New Site",
         }
     }
@@ -125,6 +131,7 @@ impl Preset {
             Preset::TwitchVods => Some(SiteKey::TwitchVods),
             Preset::TwitterX => Some(SiteKey::TwitterX),
             Preset::Instagram => Some(SiteKey::Instagram),
+            Preset::Snapchat => Some(SiteKey::Snapchat),
             Preset::Blank => None,
         }
     }
@@ -212,6 +219,8 @@ pub struct PostSite {
     /// Saves the images of photo posts listed by gallery-dl directly, one post per image, when yt-dlp downloads.
     #[serde(alias = "use_x_photos")]
     pub gallery_dl_photos: bool,
+    /// Saves the video snaps listed by gallery-dl directly, one post per snap.
+    pub gallery_dl_videos: bool,
     /// Blank uses `DEFAULT_GALLERY_DL_EXE`.
     pub gallery_dl_path: String,
     /// Blank uses `DEFAULT_GALLERY_DL_ARGS`.
@@ -272,6 +281,7 @@ impl Default for PostSite {
             checker_args: String::new(),
             post_lister: PostLister::Off,
             gallery_dl_photos: true,
+            gallery_dl_videos: false,
             gallery_dl_path: String::new(),
             gallery_dl_args: String::new(),
             gallery_dl_fast: false,
@@ -364,6 +374,16 @@ impl PostSite {
                 gallery_dl_fast: true,
                 gallery_dl_fast_args: INSTAGRAM_GALLERY_DL_FAST_ARGS.into(),
                 gallery_dl_download: true,
+                gallery_dl_download_args: DEFAULT_GALLERY_DL_DOWNLOAD_ARGS.into(),
+                ..Default::default()
+            },
+            Preset::Snapchat => PostSite {
+                name: Preset::Snapchat.label().into(),
+                interval_secs: Some(SNAPCHAT_INTERVAL_SECS),
+                url_template: SNAPCHAT_URL_TEMPLATE.into(),
+                post_lister: PostLister::GalleryDl,
+                gallery_dl_args: SNAPCHAT_GALLERY_DL_ARGS.into(),
+                gallery_dl_videos: true,
                 gallery_dl_download_args: DEFAULT_GALLERY_DL_DOWNLOAD_ARGS.into(),
                 ..Default::default()
             },
@@ -569,6 +589,16 @@ pub struct Post {
     /// Image links of a photo post listed by gallery-dl, saved when it is listed; empty for other posts.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub image_urls: Vec<String>,
+    /// Video link of a snap listed by gallery-dl, saved when it is listed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub video_url: Option<String>,
+    /// Position of a Snapchat snap in its story, counting from 1; 0 for other posts.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub num: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl Post {
@@ -617,6 +647,10 @@ pub struct Entry {
     pub duration: Option<u64>,
     /// Image links of a photo post listed by gallery-dl; empty for other posts.
     pub image_urls: Vec<String>,
+    /// Video link of a snap listed by gallery-dl, for direct download.
+    pub video_url: Option<String>,
+    /// Position of a Snapchat snap in its story, counting from 1; 0 for other posts.
+    pub num: u32,
 }
 
 /// Parses one line of yt-dlp `--dump-json` output; `None` when it has no id or URL.
@@ -638,7 +672,7 @@ pub fn parse_entry(line: &str) -> Option<Entry> {
         v.get("thumbnails")?.as_array()?.iter().rev().find_map(|t| t.get("url")?.as_str().map(str::to_string))
     });
     let (posted_at, duration) = time_fields(&v);
-    Some(Entry { id, url, title, thumb_url, posted_at, duration, image_urls: Vec::new() })
+    Some(Entry { id, url, title, thumb_url, posted_at, duration, image_urls: Vec::new(), video_url: None, num: 0 })
 }
 
 /// Post time and duration in seconds from a yt-dlp JSON object.
@@ -870,7 +904,7 @@ mod tests {
     #[test]
     fn named_presets_are_every_preset_but_blank() {
         let names: Vec<&str> = Preset::NAMED.into_iter().map(Preset::label).collect();
-        assert_eq!(names, ["TikTok", "Youtube Shorts", "Youtube Videos", "Twitch Vods", "Twitter/X", "Instagram"]);
+        assert_eq!(names, ["TikTok", "Youtube Shorts", "Youtube Videos", "Twitch Vods", "Twitter/X", "Instagram", "Snapchat"]);
         assert!(!Preset::NAMED.contains(&Preset::Blank));
     }
 
@@ -999,6 +1033,21 @@ mod tests {
     }
 
     #[test]
+    fn snapchat_preset_lists_the_profile_and_downloads_snaps_directly() {
+        let site = PostSite::from_preset(Preset::Snapchat);
+        assert_eq!((site.name.as_str(), site.site_key.as_str(), site.interval_or_default()), ("Snapchat", "snapchat", 900));
+        assert_eq!((site.post_lister, site.gallery_dl_photos, site.gallery_dl_videos), (PostLister::GalleryDl, true, true));
+        assert!(!site.gallery_dl_downloads() && !site.gallery_dl_fast);
+        assert_eq!(site.account_from_input("@Charli").unwrap().url, "https://www.snapchat.com/@charli");
+        assert_eq!(site.account_from_input("https://www.snapchat.com/@carlyjoy.b").unwrap().name, "carlyjoy.b");
+        let args = gallery_cmd(&site, "https://www.snapchat.com/@charli/");
+        assert_eq!(args.last().map(String::as_str), Some("https://www.snapchat.com/@charli"));
+        assert!(args.iter().any(|a| a == "--range") && args.iter().any(|a| a == "1-1"));
+        assert!(!args.iter().any(|a| a == "--post-range"));
+        assert!(!PostSite::default().gallery_dl_videos);
+    }
+
+    #[test]
     fn gallery_dl_download_command_names_files_and_caps_size() {
         let site = PostSite::from_preset(Preset::Instagram);
         let args = gallery_download_cmd(&site, "https://www.instagram.com/p/x/", "out", "a_20261125_1", Some(15));
@@ -1013,8 +1062,11 @@ mod tests {
         let site: PostSite = serde_json::from_str(r#"{"id":3,"name":"Twitter/X","use_x_scraper":true}"#).unwrap();
         assert_eq!((site.post_lister, site.gallery_dl_photos, site.gallery_dl_download), (PostLister::Off, true, false));
         assert!(site.site_key.is_empty());
+        assert!(!site.gallery_dl_videos);
         let post: Post = serde_json::from_str(r#"{"id":"1"}"#).unwrap();
-        assert!(post.image_urls.is_empty());
+        assert!(post.image_urls.is_empty() && post.video_url.is_none() && post.num == 0);
+        let saved = serde_json::to_string(&post).unwrap();
+        assert!(!saved.contains("video_url") && !saved.contains("\"num\""));
     }
 
     #[test]
