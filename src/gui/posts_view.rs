@@ -558,15 +558,11 @@ impl App {
         .spacing(8);
 
         let (video_hint, image_hint) = (super::player_hint(&self.settings.players.video), super::player_hint(&self.settings.players.image));
-        let players = column![
-            row![
-                cell(input("Video player", &video_hint, &d.player, SiteField::Player, false), Length::FillPortion(1)),
-                cell(input("Image player", &image_hint, &d.image_player, SiteField::ImagePlayer, false), Length::FillPortion(1)),
-            ]
-            .spacing(8),
-            muted(&s, super::VIDEO_PLAYER_NOTE),
+        let players = row![
+            cell(input(super::VIDEO_PLAYER_LABEL, &video_hint, &d.player, SiteField::Player, false), Length::FillPortion(1)),
+            cell(input(super::IMAGE_PLAYER_LABEL, &image_hint, &d.image_player, SiteField::ImagePlayer, false), Length::FillPortion(1)),
         ]
-        .spacing(2);
+        .spacing(8);
 
         let args = |label: &'static str, hint: &'static str, content: &'a text_editor::Content, f: fn(Action) -> SiteField, enabled: bool| -> Element<'a, Msg> {
             if !enabled {

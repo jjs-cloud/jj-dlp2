@@ -2581,11 +2581,10 @@ impl App {
 
         let (video_hint, image_hint) = (super::player_hint(&self.settings.players.video), super::player_hint(&self.settings.players.image));
         let player_row = row![
-            cell(labeled("Video player", field(&video_hint, &d.video_player, DraftField::VideoPlayer)), Length::FillPortion(1)),
-            cell(labeled("Image player", field(&image_hint, &d.image_player, DraftField::ImagePlayer)), Length::FillPortion(1)),
+            cell(labeled(super::VIDEO_PLAYER_LABEL, field(&video_hint, &d.video_player, DraftField::VideoPlayer)), Length::FillPortion(1)),
+            cell(labeled(super::IMAGE_PLAYER_LABEL, field(&image_hint, &d.image_player, DraftField::ImagePlayer)), Length::FillPortion(1)),
         ]
         .spacing(8);
-        let player_note = muted(&s, super::VIDEO_PLAYER_NOTE);
 
         let timing = row![
             cell(
@@ -2815,7 +2814,7 @@ impl App {
                 );
         }
 
-        let mut form = Column::new().spacing(6).push(identity).push(output_row).push(player_row).push(player_note);
+        let mut form = Column::new().spacing(6).push(identity).push(output_row).push(player_row);
         if d.folder_layout != FolderLayout::Flat && layout::has_absolute_template(&d.recorder) {
             form = form.push(warn_text(&s, ABSOLUTE_TEMPLATE_WARNING));
         }
