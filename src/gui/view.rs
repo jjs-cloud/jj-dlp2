@@ -360,7 +360,7 @@ impl App {
             column![
                 iced::widget::text("What's new").font(s.font).size(18).color(s.accent2),
                 scrollable(container(lines).padding([0.0, 12.0])).height(Length::Fill),
-                button(t(&s, "Close").size(13))
+                button(btn_label(&s, "Close").size(13))
                     .on_press(Msg::CloseChangelog)
                     .padding([6.0, 14.0])
                     .style(skin::btn(s, BtnKind::Primary)),
@@ -493,7 +493,7 @@ impl App {
         let (detail, buttons): (Option<String>, Element<'_, Msg>) = match self.update_stage {
             UpdateStage::Idle => (
                 self.update_error.as_ref().map(|e| format!("Last attempt failed: {e}")),
-                button(t(&s, "Update").size(13))
+                button(btn_label(&s, "Update").size(13))
                     .on_press(Msg::UpdateClicked)
                     .padding([6.0, 14.0])
                     .style(skin::btn(s, BtnKind::Primary))
@@ -2685,28 +2685,11 @@ impl App {
             color_row = color_row.push(muted(&s, "Use a hex color such as #9146FF."));
         }
 
-        let templates = row![
-            cell(
-                required_field(
-                    "URL template (example: https://twitch.tv/{username})",
-                    &d.url_template,
-                    DraftField::UrlTemplate
-                ),
-                Length::FillPortion(1)
-            ),
-            cell(
-                labeled(
-                    "Checker arguments ( {urls} = list of streamer's URL )",
-                    field(DEFAULT_CHECKER_ARGS, &d.checker, DraftField::Checker)
-                ),
-                Length::FillPortion(1)
-            ),
-        ]
-        .spacing(8);
-        let mut templates = column![templates].spacing(2);
-        if !d.checker.trim().is_empty() && CheckOutput::detect(&d.checker).is_none() {
-            templates = templates.push(warn_text(&s, CHECKER_FLAG_WARNING));
-        }
+        let url_row = required_field(
+            "URL template (example: https://twitch.tv/{username})",
+            &d.url_template,
+            DraftField::UrlTemplate,
+        );
 
         let gallery_on = d.gallery_on();
         let gallery_input = |placeholder: &str, value: &str, f: fn(String) -> DraftField, invalid: bool| -> Element<'a, Msg> {
@@ -2721,7 +2704,7 @@ impl App {
             .padding(5)
             .text_size(13)
             .width(Length::Fill);
-        let stream_col = column![
+        let mut stream_col = column![
             row![
                 cell(labeled("Stream checker", stream_pick.into()), Length::Fixed(200.0)),
                 cell(
@@ -2733,15 +2716,31 @@ impl App {
                 ),
             ]
             .spacing(8),
-            labeled(
-                "gallery-dl arguments ( {url} = streamer's profile URL )",
-                gallery_input("", &d.gallery_args, DraftField::GalleryArgs, d.gallery_args_missing())
-            ),
+            row![
+                cell(
+                    labeled(
+                        "yt-dlp checker arguments ( {urls} = list of streamer's URL )",
+                        field(DEFAULT_CHECKER_ARGS, &d.checker, DraftField::Checker)
+                    ),
+                    Length::FillPortion(1)
+                ),
+                cell(
+                    labeled(
+                        "gallery-dl checker arguments ( {url} = streamer's profile URL )",
+                        gallery_input("", &d.gallery_args, DraftField::GalleryArgs, d.gallery_args_missing())
+                    ),
+                    Length::FillPortion(1)
+                ),
+            ]
+            .spacing(8),
         ]
         .spacing(2);
+        if !d.checker.trim().is_empty() && CheckOutput::detect(&d.checker).is_none() {
+            stream_col = stream_col.push(warn_text(&s, CHECKER_FLAG_WARNING));
+        }
 
         let mut recorder_col = column![labeled(
-            "Recorder arguments ( {url} = the streamer's URL )",
+            "yt-dlp recorder arguments ( {url} = the streamer's URL )",
             field(DEFAULT_RECORDER_ARGS, &d.recorder, DraftField::Recorder)
         )]
         .spacing(2);
@@ -2825,7 +2824,7 @@ impl App {
             .push(restart_stalled)
             .push(quick_check)
             .push(color_row)
-            .push(templates)
+            .push(url_row)
             .push(stream_col)
             .push(recorder_col)
             .push(actions);
