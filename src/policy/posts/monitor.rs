@@ -365,9 +365,11 @@ impl PostsMonitor {
         true
     }
 
-    /// The id of the newest queued post.
+    /// The id of the queued post to download next: Snapchat snaps oldest first, since they expire, then the newest of the others.
     fn next_queued(&self) -> Option<String> {
-        self.posts.iter().filter(|p| p.state == PostState::Queued).max_by_key(|p| p.sort_time()).map(|p| p.id.clone())
+        let queued = || self.posts.iter().filter(|p| p.state == PostState::Queued);
+        let next = queued().filter(|p| p.num > 0).min_by_key(|p| (p.sort_time(), p.num));
+        next.or_else(|| queued().max_by_key(|p| p.sort_time())).map(|p| p.id.clone())
     }
 
     fn start_download(&mut self, id: String) {
@@ -456,7 +458,7 @@ impl PostsMonitor {
                 acct.latest_id = ar.latest_id.clone();
             }
             let first = !acct.baselined;
-            acct.baselined = true;
+            acct.baselined = acct.baselined || ar.backlog == 0;
             let mut added = Vec::new();
             for mut post in ar.new_posts {
                 if self.posts.iter().any(|p| p.id == post.id) {
@@ -1055,12 +1057,60 @@ mod tests {
                 channel_id: None,
                 lookups: Vec::new(),
                 latest_id: latest.map(String::from),
+                backlog: 0,
             }],
         };
         m.on_checked(report(Some("7")));
         assert_eq!(m.cfg.sites[0].accounts[0].latest_id.as_deref(), Some("7"));
         m.on_checked(report(None));
         assert_eq!(m.cfg.sites[0].accounts[0].latest_id.as_deref(), Some("7"));
+    }
+
+    #[test]
+    fn an_account_stays_unbaselined_until_its_backlog_is_added() {
+        let _sb = Sandbox::new("posts-backlog");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx) = monitor();
+        m.handle(PostsCommand::AddSite(paused_site("Test")));
+        let site_id = m.cfg.sites[0].id;
+        m.handle(PostsCommand::AddAccount { site_id, input: "alice".into() });
+        let report = |backlog: usize| CycleReport {
+            site_ids: vec![site_id],
+            accounts: vec![runner::AccountReport {
+                site_id,
+                name: "alice".into(),
+                new_posts: Vec::new(),
+                no_video: Vec::new(),
+                error: None,
+                channel_id: None,
+                lookups: Vec::new(),
+                latest_id: None,
+                backlog,
+            }],
+        };
+        m.on_checked(report(7));
+        assert!(!m.cfg.sites[0].accounts[0].baselined);
+        m.on_checked(report(0));
+        assert!(m.cfg.sites[0].accounts[0].baselined);
+        m.on_checked(report(3));
+        assert!(m.cfg.sites[0].accounts[0].baselined);
+    }
+
+    #[test]
+    fn queued_snaps_download_oldest_first_before_other_posts() {
+        let _sb = Sandbox::new("posts-queue-order");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx) = monitor();
+        let post = |id: &str, at: u64, num: u32| Post { id: id.into(), posted_at: Some(at), num, state: PostState::Queued, ..Default::default() };
+        m.posts = vec![post("new", 900, 0), post("snap_b", 500, 2), post("snap_a", 500, 1), post("snap_old", 100, 3)];
+        assert_eq!(m.next_queued().as_deref(), Some("snap_old"));
+        m.post_mut("snap_old").unwrap().state = PostState::Ready;
+        assert_eq!(m.next_queued().as_deref(), Some("snap_a"));
+        m.post_mut("snap_a").unwrap().state = PostState::Ready;
+        m.post_mut("snap_b").unwrap().state = PostState::Ready;
+        assert_eq!(m.next_queued().as_deref(), Some("new"));
     }
 
     #[test]

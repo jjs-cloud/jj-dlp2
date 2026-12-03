@@ -51,6 +51,8 @@ pub struct AccountReport {
     pub lookups: Vec<String>,
     /// The newest post id of a finished full gallery-dl listing, to be stored on the account.
     pub latest_id: Option<String>,
+    /// Posts found but left for the next check because the batch was full.
+    pub backlog: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -168,7 +170,7 @@ pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_vi
 }
 
 async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>, no_video: &HashSet<String>) -> AccountReport {
-    let fail = |e: String| AccountReport { site_id: site.id, name: acct.name.clone(), new_posts: Vec::new(), no_video: Vec::new(), error: Some(e), channel_id: None, lookups: Vec::new(), latest_id: None };
+    let fail = |e: String| AccountReport { site_id: site.id, name: acct.name.clone(), new_posts: Vec::new(), no_video: Vec::new(), error: Some(e), channel_id: None, lookups: Vec::new(), latest_id: None, backlog: 0 };
     match site.post_lister {
         PostLister::GalleryDl => {
             return match gallerydl::source_of(&acct.url) {
@@ -210,12 +212,12 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
         new_posts.push(post);
         lookups.extend(lookup);
     }
-    AccountReport { site_id: site.id, name: acct.name.clone(), new_posts, no_video: Vec::new(), error: None, channel_id, lookups, latest_id: None }
+    AccountReport { site_id: site.id, name: acct.name.clone(), new_posts, no_video: Vec::new(), error: None, channel_id, lookups, latest_id: None, backlog: 0 }
 }
 
 /// Checks an X account with the basic HTML scraper: lists its recent posts from the profile page and keeps those yt-dlp finds a video in.
 async fn check_x_account(site: &PostSite, acct: &Account, user: &str, known: &HashSet<String>, no_video: &HashSet<String>) -> AccountReport {
-    let mut report = AccountReport { site_id: site.id, name: acct.name.clone(), new_posts: Vec::new(), no_video: Vec::new(), error: None, channel_id: None, lookups: Vec::new(), latest_id: None };
+    let mut report = AccountReport { site_id: site.id, name: acct.name.clone(), new_posts: Vec::new(), no_video: Vec::new(), error: None, channel_id: None, lookups: Vec::new(), latest_id: None, backlog: 0 };
     let html = match xprofile::fetch_profile(acct.url.clone(), site.user_agent()).await {
         Ok(h) => h,
         Err(e) => return AccountReport { error: Some(e), ..report },
@@ -258,7 +260,7 @@ fn snap_entry(site: &PostSite, post: &GalleryPost) -> Entry {
 /// Checks an account with gallery-dl: the fast check runs first when on, and the full listing only when the newest post changed.
 /// New posts are made from the listing; X videos are first checked by yt-dlp unless gallery-dl downloads.
 async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: &HashSet<String>, no_video: &HashSet<String>) -> AccountReport {
-    let mut report = AccountReport { site_id: site.id, name: acct.name.clone(), new_posts: Vec::new(), no_video: Vec::new(), error: None, channel_id: None, lookups: Vec::new(), latest_id: None };
+    let mut report = AccountReport { site_id: site.id, name: acct.name.clone(), new_posts: Vec::new(), no_video: Vec::new(), error: None, channel_id: None, lookups: Vec::new(), latest_id: None, backlog: 0 };
     let fail = |report: AccountReport, e: String| AccountReport { error: Some(e), ..report };
     let log = checker_log(site, acct);
     if let (Some(cmd), Some(stored)) = (gallery_fast_cmd(site, &acct.url), acct.latest_id.as_deref()) {
@@ -300,9 +302,15 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
         return fail(report, why);
     }
     let latest = gallerydl::latest_id(&listed);
+    let unknown: Vec<GalleryPost> = listed.into_iter().filter(|p| !known.contains(&p.id) && !no_video.contains(&p.id)).collect();
+    let (batch, left) = gallerydl::batch(unknown, matches!(source, Source::Snapchat(_)));
+    report.backlog = left;
+    if left > 0 {
+        report.lookups.push(format!("Posts: {} @{}: {left} more posts waiting for the next check", site.name, acct.name));
+    }
     let x_videos_by_ytdlp = matches!(source, Source::Twitter(_)) && !site.gallery_dl_download;
     let mut video_ids = Vec::new();
-    for post in gallerydl::newest(listed).into_iter().filter(|p| !known.contains(&p.id) && !no_video.contains(&p.id)) {
+    for post in batch {
         let entry = if !post.has_media() {
             None
         } else if matches!(source, Source::Snapchat(_)) {
@@ -330,7 +338,7 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
         }
     }
     let last_error = check_x_videos(site, acct, source.user(), video_ids, &mut report).await;
-    report.latest_id = latest.filter(|_| last_error.is_none());
+    report.latest_id = latest.filter(|_| last_error.is_none() && left == 0);
     if report.new_posts.is_empty() && report.no_video.is_empty() {
         report.error = last_error;
     }

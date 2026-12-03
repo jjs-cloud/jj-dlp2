@@ -265,11 +265,16 @@ fn order_key(p: &GalleryPost) -> (u64, u64) {
     if p.num > 0 { (p.posted_at.unwrap_or(0), u64::from(p.num)) } else { (p.id.parse().unwrap_or(0), 0) }
 }
 
-/// The newest `MAX_CANDIDATES` posts, newest first.
-pub fn newest(mut posts: Vec<GalleryPost>) -> Vec<GalleryPost> {
-    posts.sort_by_key(|p| std::cmp::Reverse(order_key(p)));
+/// The first `MAX_CANDIDATES` posts, oldest first when `oldest_first` else newest first, and how many were left over.
+pub fn batch(mut posts: Vec<GalleryPost>, oldest_first: bool) -> (Vec<GalleryPost>, usize) {
+    if oldest_first {
+        posts.sort_by_key(order_key);
+    } else {
+        posts.sort_by_key(|p| std::cmp::Reverse(order_key(p)));
+    }
+    let left = posts.len().saturating_sub(MAX_CANDIDATES);
     posts.truncate(MAX_CANDIDATES);
-    posts
+    (posts, left)
 }
 
 /// The id of the newest post.
@@ -390,10 +395,13 @@ mod tests {
     }
 
     #[test]
-    fn newest_sorts_by_id_and_caps() {
+    fn batch_sorts_by_id_caps_and_counts_the_rest() {
         let posts: Vec<GalleryPost> = (1..=12).map(|n| GalleryPost { id: n.to_string(), ..Default::default() }).collect();
-        let top = newest(posts);
-        assert_eq!((top.len(), top[0].id.as_str(), top[9].id.as_str()), (MAX_CANDIDATES, "12", "3"));
+        let (top, left) = batch(posts.clone(), false);
+        assert_eq!((top.len(), top[0].id.as_str(), top[9].id.as_str(), left), (MAX_CANDIDATES, "12", "3", 2));
+        let (first, left) = batch(posts, true);
+        assert_eq!((first.len(), first[0].id.as_str(), first[9].id.as_str(), left), (MAX_CANDIDATES, "1", "10", 2));
+        assert_eq!(batch(Vec::new(), true), (Vec::new(), 0));
     }
 
     #[test]
@@ -469,7 +477,9 @@ mod tests {
     fn snapchat_posts_sort_by_time_then_position() {
         let posts = parse_listing(SNAPCHAT, "charli").unwrap();
         assert_eq!(latest_id(&posts).as_deref(), Some("S2"));
-        assert_eq!(newest(posts).iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["S2", "S1", "S0"]);
+        let ids = |(posts, _): (Vec<GalleryPost>, usize)| posts.into_iter().map(|p| p.id).collect::<Vec<_>>();
+        assert_eq!(ids(batch(posts.clone(), false)), ["S2", "S1", "S0"]);
+        assert_eq!(ids(batch(posts, true)), ["S0", "S1", "S2"]);
     }
 
     #[test]
