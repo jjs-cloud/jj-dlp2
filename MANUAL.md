@@ -856,7 +856,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 - How it works - A site whose **Stream checker** is **gallery-dl** checks each streamer in two steps
     - gallery-dl lists the newest posts of the streamer's X profile, and jj-dlp looks in the posts' text for livestream links (`x.com/i/broadcasts/...`)
-    - yt-dlp checks each link found, using the site's **Checker arguments**. A link that is live makes the streamer live, and the recording is made from that link
+    - yt-dlp checks each link found, using the site's **yt-dlp checker arguments**. A link that is live makes the streamer live, and the recording is made from that link
 - The streamer must post - A livestream is only found when the streamer's post for it contains the livestream link. X has no other way to list a profile's livestreams, so a livestream started without a post is not found
 - Twitter/X template - Uses the URL template `https://x.com/{username}`, **Check every** 300 seconds, and the gallery-dl arguments `--cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}/tweets`. Firefox must be logged in to X
     - The newest 3 posts are listed, so a livestream post is still found when the streamer posts something else after it
@@ -1656,17 +1656,17 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 																																							 
         - Name restarted recordings _partN - Names a recording that starts again during the same stream with the next `_partN` (see [Auto-suffix](#auto-suffix)). A streamer's own setting can override it. Shown beside **Consider a stream ended after (minutes)**
         - Path to yt-dlp executable - The full path to yt-dlp, just `yt-dlp` if it is on your `PATH`, or a relative path such as `bin\yt-dlp\windows\yt-dlp.exe` (see [yt-dlp path](#yt-dlp-path)). Leave blank to use the bundled yt-dlp for your platform. The hint shows the path that will be used
-        - Checker arguments - The yt-dlp arguments or options to pass when checking for livestreams. Leave blank to use `--dump-json {urls}`
+        - yt-dlp checker arguments ( {urls} = list of streamer's URL ) - The yt-dlp arguments or options to pass when checking for livestreams. Shown to the left of **gallery-dl checker arguments**. Leave blank to use `--dump-json {urls}`
             - The output format is detected from the arguments. `--dump-json` (or `-j`) reads one JSON line per live stream, and `--simulate` (or `-s`) reads the lines printed by `--print`. If both are present, `--dump-json` is used
-            - A warning is shown under the field when the arguments have neither, because no live streams can be detected without one of them (see [Problems](#problems))
+            - A warning is shown under the row when the arguments have neither, because no live streams can be detected without one of them (see [Problems](#problems))
             - While **Stream checker** is **gallery-dl**, these arguments are used to check the livestream links that gallery-dl finds, with `{urls}` standing for those links
         - Stream checker - Chooses what finds a streamer's livestream. **yt-dlp** (the default) checks each streamer's URL directly. **gallery-dl** lists the newest posts of the streamer's X profile for a livestream link, and yt-dlp then checks each link found (see [Twitter/X livestreams](#twitterx-livestreams))
             - Choosing **yt-dlp** blanks the two gallery-dl fields below and turns them off. The text in them is cleared, so it is gone if **gallery-dl** is chosen again before the card is reverted
             - The **Twitter/X** template starts with **gallery-dl**
         - Path to gallery-dl executable - The full path to gallery-dl, just `gallery-dl` if it is on your `PATH`, or a relative path (see [gallery-dl path](#gallery-dl-path)). Leave blank to use the bundled gallery-dl for your platform. The hint shows the path that will be used. Blank and turned off while **Stream checker** is **yt-dlp**
-        - gallery-dl arguments ( {url} = streamer's profile URL ) - The gallery-dl arguments that list a streamer's profile posts, with `{url}` where the profile URL goes, without a trailing `/` or `/tweets` (nothing is added to it, so write `{url}/tweets`). The listing must be printed with `--dump-json`. Required while **Stream checker** is **gallery-dl**, and there is no default: the field has a red border, and Save changes (or Add site) is unavailable, while it has no `{url}`. Blank and turned off while **Stream checker** is **yt-dlp**
+        - gallery-dl checker arguments ( {url} = streamer's profile URL ) - The gallery-dl arguments that list a streamer's profile posts, with `{url}` where the profile URL goes, without a trailing `/` or `/tweets` (nothing is added to it, so write `{url}/tweets`). Shown to the right of **yt-dlp checker arguments**. The listing must be printed with `--dump-json`. Required while **Stream checker** is **gallery-dl**, and there is no default: the field has a red border, and Save changes (or Add site) is unavailable, while it has no `{url}`. Blank and turned off while **Stream checker** is **yt-dlp**
             - Use `-o cards=ytdl` so a post that only holds a livestream card is listed, and `--post-range 1-3` to list only the newest 3 posts
-        - Recorder arguments - The yt-dlp arguments or options to pass when downloading a livestream. Leave blank to use the default`
+        - yt-dlp recorder arguments ( {url} = the streamer's URL ) - The yt-dlp arguments or options to pass when downloading a livestream. Leave blank to use the default`
             - A warning is shown under the field when `--no-part` is missing, because the recording file cannot be verified without it. Not shown while the field is blank, because the default has `--no-part` (see [Recording file checks](#recording-file-checks))
         - Output folder - The path to save the livestream file. Leave blank to use the global output folder, and the hint shows the full path of the global output folder
             - **Browse** button - Shown beside the field. Opens your system's folder dialog, which starts in the folder that is used now. Choosing a folder fills the field, and nothing is saved until you press **Save changes**
@@ -1830,7 +1830,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Blank fields - Most Site card fields can be left blank. A blank field uses the default shown as grey hint text in the field
     - The default is applied each time it is needed and is not saved in the site, so a default changed in a later version applies to every site that leaves the field blank
     - A value typed in the field is used instead of the default
-    - **gallery-dl arguments** have no default. They start blank, and they are required while **Stream checker** is **gallery-dl** (see [Settings tab](#settings-tab))
+    - **gallery-dl checker arguments** have no default. They start blank, and they are required while **Stream checker** is **gallery-dl** (see [Settings tab](#settings-tab))
     - **Site name** and **URL template** have no defaults and start blank. **Output folder** uses the global output folder when blank (see [Settings tab](#settings-tab))
     - **Video player** and **Image player** start blank and use the global players when blank (see [Player commands](#player-commands))
     - **Interrupt patterns** and **Error patterns** are the exception. A blank field is only possible while both switches of its row are off, and it is not replaced by a default (see [Output warnings](#output-warnings))
