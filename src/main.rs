@@ -5,12 +5,14 @@ mod changelog;
 mod crash;
 mod delay;
 mod engine;
+mod experimental;
 mod filemgr;
 mod gui;
 mod instance;
 mod persist;
 mod perf;
 mod policy;
+mod rates;
 mod resets;
 mod settings;
 #[cfg(all(test, unix))]
@@ -20,7 +22,7 @@ mod web;
 
 use tokio::sync::mpsc::UnboundedReceiver;
 
-const USAGE: &str = "Usage: jj-dlp [--config-dir=<path>] [--perf] [--backend=<name>] [--no-watcher] [--no-gui | --engine-only | --update [--rc]]\n  --config-dir  keep config, logs and the instance lock in <path>, so several instances can run\n  --perf        write slow-operation timings to perf.log in the config folder\n  --backend     draw with dx12, vulkan, gl or software instead of the automatic choice\n  --no-watcher  run the app directly, without the watcher that relaunches it after a crash\n  (default)     engine + policy + GUI\n  --no-gui      engine + policy, no window\n  --engine-only engine only, reads the config files at launch\n  --update      install the latest release and exit (--rc includes release candidates)";
+const USAGE: &str = "Usage: jj-dlp [--config-dir=<path>] [--perf] [--experimental] [--backend=<name>] [--no-watcher] [--no-gui | --engine-only | --update [--rc]]\n  --config-dir  keep config, logs and the instance lock in <path>, so several instances can run\n  --perf        write slow-operation timings to perf.log in the config folder\n  --experimental show features that are still hidden from the main UI\n  --backend     draw with dx12, vulkan, gl or software instead of the automatic choice\n  --no-watcher  run the app directly, without the watcher that relaunches it after a crash\n  (default)     engine + policy + GUI\n  --no-gui      engine + policy, no window\n  --engine-only engine only, reads the config files at launch\n  --update      install the latest release and exit (--rc includes release candidates)";
 
 enum Mode {
     Gui,
@@ -64,6 +66,10 @@ fn main() {
     if let Some(i) = args.iter().position(|a| a == "--perf") {
         args.remove(i);
         perf::enable();
+    }
+    if let Some(i) = args.iter().position(|a| a == "--experimental") {
+        args.remove(i);
+        experimental::enable();
     }
     let mut watch = true;
     if let Some(i) = args.iter().position(|a| a == "--no-watcher") {
@@ -114,6 +120,7 @@ fn main() {
     if !matches!(mode, Mode::Update(_)) {
         policy::update::cleanup_stale();
         resets::run();
+        rates::init();
         if matches!(mode, Mode::Gui) {
             changelog::init();
         }

@@ -84,6 +84,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Crash log - A panic on any thread is written to `crash.log` with its location and a backtrace, and the next launch reports a previous session that did not exit cleanly. The watcher also writes how jj-dlp ended each time it was started again (see [Crash log](#crash-log) and [Watcher](#watcher))
 - Restart entry - The Log tab shows when jj-dlp was started again by the watcher, and when recorders left running by a crash were stopped (see [Log tab](#log-tab))
 - Performance log - `--perf` writes slow operations, message counts and window stalls to `perf.log` (see [Command-line modes](#command-line-modes))
+- Request rates (experimental) - `--experimental` adds a **Rates** page to the Settings tab that shows how many requests each check sends, learns what is normal for each check and warns when a command sends or prints far more than its options allow (see [Rates](#rates-experimental))
 
 ### Notifications
 
@@ -129,7 +130,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Idle animation - The pulsing in the title and on the status dots only runs while something is live, recording, being checked or needs attention, so jj-dlp uses very little CPU while it is idle. It also pauses while the window is minimized, and it stays off while **Enable animations** is turned off (see [Settings](#settings-tab))
 - Row colors - Turns a streamer's row red while a recording is stalled and yellow while `STALLED N×` is still shown after the recording has recovered, or while `RESTARTED N×`, `INTERRUPT N×` or `ERROR N×` is shown, in both the streamer row and Compact view, unless **Flash** is turned off for the kind of the chip (see [Livestreams tab](#livestreams-tab) and [Compact view](#compact-view))
 - Flash switches - Turn the pulsing of the **Livestreams** tab button and the coloring of a streamer's row off for one kind of warning (**Stalled**, **Restarts**, **Interrupts** or **Errors**) of a site, while its warning chips and the **Clear warnings** button still work as normal, set per site on the Notifications page (see [Settings tab](#settings-tab))
-- Settings sub-tabs - Switches the Settings tab between **Livestreams**, **Posts**, **Priority**, **Notifications**, **Web UI** and **General** (see [Settings tab](#settings-tab))
+- Settings sub-tabs - Switches the Settings tab between **Livestreams**, **Posts**, **Priority**, **Rates** (only with `--experimental`), **Notifications**, **Web UI** and **General** (see [Settings tab](#settings-tab))
 - Web UI - A web page served by jj-dlp for watching and managing streamers from a phone or another PC on the local network, in GUI mode and in `--no-gui` mode, protected by a username and password and turned on from the **Web UI** page of the Settings tab (see [Web UI](#web-ui))
 - Site templates - Every site template is always available in the site list when adding a streamer or a Posts account, so no site needs to be set up first (see [Livestreams tab](#livestreams-tab), [Posts](#posts) and [Settings tab](#settings-tab))
 - Settings are saved automatically, and the settings folder can be opened from the GUI
@@ -855,7 +856,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 - How it works - A site whose **Stream checker** is **gallery-dl** checks each streamer in two steps
     - gallery-dl lists the newest posts of the streamer's X profile, and jj-dlp looks in the posts' text for livestream links (`x.com/i/broadcasts/...`)
-    - yt-dlp checks each link found, using the site's **yt-dlp checker arguments**. A link that is live makes the streamer live, and the recording is made from that link
+    - yt-dlp checks each link found, using the site's **Checker arguments**. A link that is live makes the streamer live, and the recording is made from that link
 - The streamer must post - A livestream is only found when the streamer's post for it contains the livestream link. X has no other way to list a profile's livestreams, so a livestream started without a post is not found
 - Twitter/X template - Uses the URL template `https://x.com/{username}`, **Check every** 300 seconds, and the gallery-dl arguments `--cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}/tweets`. Firefox must be logged in to X
     - The newest 3 posts are listed, so a livestream post is still found when the streamer posts something else after it
@@ -1517,7 +1518,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 ## Settings tab
 
-- Page switch - **Livestreams**, **Posts**, **Priority**, **Notifications**, **Web UI** and **General** buttons at the top of the tab, with the **Open settings folder** button at the far right of the same row, shown on every page (see [Settings](#settings)).
+- Page switch - **Livestreams**, **Posts**, **Priority**, **Rates**, **Notifications**, **Web UI** and **General** buttons at the top of the tab, where **Rates** is only shown when jj-dlp was started with `--experimental`, with the **Open settings folder** button at the far right of the same row, shown on every page (see [Settings](#settings)).
 
 - Posts page - Holds the settings of the Posts sites (see [Posts site settings](#posts-site-settings))
 
@@ -1534,6 +1535,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Recording limit card - The **Recording limit** box, with the **Revert** and **Save changes** buttons on the right. A blank box means no limit, and only digits can be typed. It stays in place while the priority list scrolls, and shows an unsaved changes message beside the buttons while there are edits (see [Priority](#priority))
     - Priority card - The **PRIORITY** title with the **Move up** and **Move down** buttons, then one row for each streamer with its **Always record** switch. The title row stays in place, and only the rows scroll
     - Edits are held as a draft until you click **Save changes**. Nothing is applied while you edit
+
+- Rates page - Only shown with `--experimental`. Shows what each check requests, what is normal for it and what to change (see [Rates](#rates-experimental))
 
 - Notifications page - Holds the notification and warning settings of the sites and the global notification settings (see [Notifications](#notifications), [Output warnings](#output-warnings), [Restart warnings](#restart-warnings) and [Recording file checks](#recording-file-checks))
     - Sub-pages - **Livestreams**, **Posts** and **General** buttons at the top of the page
@@ -1653,17 +1656,17 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 																																							 
         - Name restarted recordings _partN - Names a recording that starts again during the same stream with the next `_partN` (see [Auto-suffix](#auto-suffix)). A streamer's own setting can override it. Shown beside **Consider a stream ended after (minutes)**
         - Path to yt-dlp executable - The full path to yt-dlp, just `yt-dlp` if it is on your `PATH`, or a relative path such as `bin\yt-dlp\windows\yt-dlp.exe` (see [yt-dlp path](#yt-dlp-path)). Leave blank to use the bundled yt-dlp for your platform. The hint shows the path that will be used
-        - yt-dlp checker arguments ( {urls} = list of streamer's URL ) - The yt-dlp arguments or options to pass when checking for livestreams. Shown to the left of **gallery-dl checker arguments**. Leave blank to use `--dump-json {urls}`
+        - Checker arguments - The yt-dlp arguments or options to pass when checking for livestreams. Leave blank to use `--dump-json {urls}`
             - The output format is detected from the arguments. `--dump-json` (or `-j`) reads one JSON line per live stream, and `--simulate` (or `-s`) reads the lines printed by `--print`. If both are present, `--dump-json` is used
-            - A warning is shown under the row when the arguments have neither, because no live streams can be detected without one of them (see [Problems](#problems))
+            - A warning is shown under the field when the arguments have neither, because no live streams can be detected without one of them (see [Problems](#problems))
             - While **Stream checker** is **gallery-dl**, these arguments are used to check the livestream links that gallery-dl finds, with `{urls}` standing for those links
         - Stream checker - Chooses what finds a streamer's livestream. **yt-dlp** (the default) checks each streamer's URL directly. **gallery-dl** lists the newest posts of the streamer's X profile for a livestream link, and yt-dlp then checks each link found (see [Twitter/X livestreams](#twitterx-livestreams))
             - Choosing **yt-dlp** blanks the two gallery-dl fields below and turns them off. The text in them is cleared, so it is gone if **gallery-dl** is chosen again before the card is reverted
             - The **Twitter/X** template starts with **gallery-dl**
         - Path to gallery-dl executable - The full path to gallery-dl, just `gallery-dl` if it is on your `PATH`, or a relative path (see [gallery-dl path](#gallery-dl-path)). Leave blank to use the bundled gallery-dl for your platform. The hint shows the path that will be used. Blank and turned off while **Stream checker** is **yt-dlp**
-        - gallery-dl checker arguments ( {url} = streamer's profile URL ) - The gallery-dl arguments that list a streamer's profile posts, with `{url}` where the profile URL goes, without a trailing `/` or `/tweets` (nothing is added to it, so write `{url}/tweets`). Shown to the right of **yt-dlp checker arguments**. The listing must be printed with `--dump-json`. Required while **Stream checker** is **gallery-dl**, and there is no default: the field has a red border, and Save changes (or Add site) is unavailable, while it has no `{url}`. Blank and turned off while **Stream checker** is **yt-dlp**
+        - gallery-dl arguments ( {url} = streamer's profile URL ) - The gallery-dl arguments that list a streamer's profile posts, with `{url}` where the profile URL goes, without a trailing `/` or `/tweets` (nothing is added to it, so write `{url}/tweets`). The listing must be printed with `--dump-json`. Required while **Stream checker** is **gallery-dl**, and there is no default: the field has a red border, and Save changes (or Add site) is unavailable, while it has no `{url}`. Blank and turned off while **Stream checker** is **yt-dlp**
             - Use `-o cards=ytdl` so a post that only holds a livestream card is listed, and `--post-range 1-3` to list only the newest 3 posts
-        - yt-dlp recorder arguments ( {url} = the streamer's URL ) - The yt-dlp arguments or options to pass when downloading a livestream. Leave blank to use the default`
+        - Recorder arguments - The yt-dlp arguments or options to pass when downloading a livestream. Leave blank to use the default`
             - A warning is shown under the field when `--no-part` is missing, because the recording file cannot be verified without it. Not shown while the field is blank, because the default has `--no-part` (see [Recording file checks](#recording-file-checks))
         - Output folder - The path to save the livestream file. Leave blank to use the global output folder, and the hint shows the full path of the global output folder
             - **Browse** button - Shown beside the field. Opens your system's folder dialog, which starts in the folder that is used now. Choosing a folder fills the field, and nothing is saved until you press **Save changes**
@@ -1827,7 +1830,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Blank fields - Most Site card fields can be left blank. A blank field uses the default shown as grey hint text in the field
     - The default is applied each time it is needed and is not saved in the site, so a default changed in a later version applies to every site that leaves the field blank
     - A value typed in the field is used instead of the default
-    - **gallery-dl checker arguments** have no default. They start blank, and they are required while **Stream checker** is **gallery-dl** (see [Settings tab](#settings-tab))
+    - **gallery-dl arguments** have no default. They start blank, and they are required while **Stream checker** is **gallery-dl** (see [Settings tab](#settings-tab))
     - **Site name** and **URL template** have no defaults and start blank. **Output folder** uses the global output folder when blank (see [Settings tab](#settings-tab))
     - **Video player** and **Image player** start blank and use the global players when blank (see [Player commands](#player-commands))
     - **Interrupt patterns** and **Error patterns** are the exception. A blank field is only possible while both switches of its row are off, and it is not replaced by a default (see [Output warnings](#output-warnings))
@@ -2076,6 +2079,122 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - A request from another site's page is refused, and a request body over 4 KB is refused
 - Settings - `web_ui`, `web_ui_port`, `web_ui_user` and `web_ui_pass` in `settings.json`. `web_ui_pass` holds the hash, so set the password from the Web UI page and not by hand (see [Settings](#settings))
 
+## Rates (experimental)
+
+- Shown only when jj-dlp is started with `--experimental` (see [Command-line modes](#command-line-modes)). It is the **Rates** page of the Settings tab (see [Settings tab](#settings-tab))
+- Purpose - Shows how many requests each check sends, how long it takes and how much it prints, so a wrong option does not quietly send many times more requests than intended
+- What counts as a check - One line for each site that has enabled streamers or accounts
+    - Livestreams - The livestream check of each site, and for a site that lists X profiles with gallery-dl, the broadcast listing as well
+    - Posts - The listing of a site checked by yt-dlp, or the fast check and the full listing of a site listed by gallery-dl
+- Where the numbers come from
+    - Request counts are read from the yt-dlp 2026.11.23 and gallery-dl 1.32.21 extractors and then follow the options in each check's command, so `--post-range 1-5` and `--post-range 1-3` on Instagram are counted separately. Newer or older versions can differ
+    - Each option has a plain description. Options the app does not know are listed as such and add nothing to the count
+    - What is normal is learned from your own runs, and is kept between launches in `rates.json`
+    - Calibrate counts the real requests of one command (see Calibration below)
+
+### Summary card
+
+- Shows how many checks there are, the estimated requests per hour in total, how many checks are still learning, how many need attention and how many unusual runs are listed
+- **Calibrate all** button - Runs a calibration for every check
+- **Clear alerts** button - Empties the list of unusual runs
+- A status line under the summary shows the result of the last button pressed
+
+### Unusual runs card
+
+- Shown while there are unusual runs. Lists the newest first, each with a **Note**, **Warning** or **Problem** label, the site and account, what was unusual and how long ago
+- A run is unusual when any of these is true
+    - It was stopped by the time limit
+    - It printed more files, posts or entries than its range options allow, such as `--range`, `--post-range` or `--playlist-end`. The message says the option may be wrong or ignored by that site
+    - It printed more than 2 MB, which a check normally never does
+    - Its time, output size or number of entries per streamer or account is far above what is normal for that check. This needs 8 successful runs first
+- The same alert is not repeated for the same check and account for 30 minutes. Each alert is also written to the Log tab as a line starting with `Rates:`
+
+### What each check requests
+
+- One line for each check, grouped by platform, with the requests per hour of the whole platform on the group heading. Livestreams and posts of the same platform are in one group
+- Columns
+    - **Site** and **Check** - The site and the kind of check
+    - **Requests** - Requests for one streamer or account when nothing is live and nothing is new, as one number or a range
+    - **Extra live** - Further requests when the streamer is live or the account has a new post
+    - **Waits** - The wait before each request after the first. Instagram shows its built-in wait of 6-12 seconds. A wait from `--sleep-requests` or `--sleep-request` replaces it
+    - **Per hour** - Projected requests per hour for the whole check, from the number of streamers or accounts, the interval and how long a round takes. A trailing `+` means nothing limits the listing
+    - **Avg time** - The average time per streamer or account over your recent runs
+    - **Status** - **Learning (n/8)**, **Normal**, **Slower than baseline**, **Output larger than baseline**, **More entries than expected**, **Timed out** or **Failing**, judged on the last 3 runs
+    - A findings count is added when the check has a warning or a problem
+- Select a line to open its details below, and select it again to close them
+
+### Details
+
+- Command and sample target - The command with its current options, and the streamer or account used for the counts
+- Requests - The requests for one streamer or account split into the steps they come from, such as the profile lookup, feed pages and one media request for each reel
+- Time and rate - The time per request, the time per streamer or account, how long one round takes, the time between rounds (the interval plus the round), the projected requests per hour and the estimated requests in the last hour
+- Learned baseline - The usual time, output size and number of entries per streamer or account, and the limit above which a run is flagged, the last run, how many runs failed or timed out, and whether recent runs are slowing down
+    - The limits are learned from the last 120 successful runs of the check. They use the median and the typical spread, so one odd run does not move them
+    - Until 8 successful runs exist the check is only judged against the limits that come from its options and the fixed 2 MB size limit
+- Options - Each option of the command with what it does, and what it does here, for example how many pages it needs
+- Waits applied by the app - Seconds between requests for yt-dlp and for gallery-dl, and for Posts sites the seconds between accounts or **Spread the accounts evenly over the interval**
+    - **Save waits** and **Clear waits** buttons - Save or remove them. They apply from the next check
+    - A wait is only added when the command has no wait of its own. For Instagram, a gallery-dl wait below 6 seconds is ignored, because the built-in wait is longer
+    - Between accounts, the app waits before each account except the first. The spread option waits the interval divided by the number of accounts, less the time a check takes, up to 5 minutes
+    - Only applied while jj-dlp is started with `--experimental`
+- Calibration - See below
+- Recommendations - Each with a **Note**, **Warning** or **Problem** label, an explanation and, where there is a safe change, a button that makes it (see Recommendations below)
+- **Forget learned history** button - Removes the learned history of this check
+- **Close** button - Closes the details
+
+### Calibration
+
+- **Calibrate** button - Runs the command once for the first enabled streamer or account, with verbose output, and counts the requests it sent, the waits it slept and the entries and bytes it printed
+    - It sends real requests
+    - It is refused for a command that would download files, with a message to fix the command first
+    - It is stopped after 150 seconds and keeps at most 8 MB of output
+    - The result shows how long ago it ran, the requests, the time, the waits, the entries, the output size and what the model expected, followed by the request lines
+    - After the options change the result is marked out of date, and the time per request is assumed again until it is calibrated again
+- A calibration that counted far more requests than the options account for is reported as a problem. A wrong or ignored option is the usual cause
+- The time per request is taken from the calibration (its time minus its waits, divided by its requests). Until then 0.8 seconds is assumed
+
+### Recommendations
+
+- Option problems, found by reading the command
+    - The command may download files - No `--dump-json`, `--resolve-json`, `--simulate` or `--no-download` for gallery-dl, no `--dump-json`, `--simulate` or `--skip-download` for yt-dlp, or `--no-simulate`. The button adds `--dump-json` and removes `--no-simulate`
+    - `--post-range` does nothing on a site - gallery-dl counts posts as one for the whole profile on sites such as Snapchat, VK, VSCO, Bilibili and most gallery sites, so everything is listed. The button replaces it with `--range`, which limits files on every site. The list of sites comes from the gallery-dl extractors
+    - `--post-range` may not limit a site - Only some URL types of the site report one post at a time. The button adds `--range` with the same numbers
+    - No limit on the listing - No range for gallery-dl or no `--playlist-end` for yt-dlp. The buttons add `--range 1-5` (`--range 1-1` for a fast check) or `--playlist-end 5`
+    - Every listed video is fully opened - No `--flat-playlist`. The button adds it
+    - The check waits for videos - `--wait-for-video`. The button removes it
+    - Extra files are written - A `--write-` option. The button removes them
+    - Many Instagram parts are listed - `include=` with reels, tagged, stories, highlights or reposts. Each reel costs one more request. The button sets `include=posts`
+    - Two X timelines are read - A profile URL without `/tweets` also reads the replies. The button changes `{url}` to `{url}/tweets`
+    - Wait shorter than the built-in one - A gallery-dl wait below 6 seconds on Instagram. The button removes it
+    - Large ranges, large `--playlist-end` values, many retries and options the app does not know are reported without a button
+    - The YouTube channel URL opens three tabs - A channel URL without `/videos` also opens the Streams and Shorts tabs, so each check is up to three requests. The button points the site's URL template and every account's URL at `/videos`
+- Timing
+    - Runs are about to hit the time limit, or use most of it - A livestream check is stopped after 300 seconds, and a posts listing after 180 seconds. Reported from 60% of the limit, as a problem from 90%
+    - A full round takes longer than the interval - Each account is then checked less often than the interval says
+- Spacing
+    - Streamers or accounts checked back to back - A yt-dlp livestream check of 25 or more streamers is offered a 1 second wait between requests (0.5 seconds if 1 second would leave too little of the time limit), and when neither fits it says to give some streamers their own interval. A Posts site with 3 or more accounts and at least 12 requests per round is offered a gap between accounts, or the spread option when the interval is long enough
+    - X has no built-in wait - gallery-dl does not wait between X requests, so 5 or more accounts are offered a 1.5 second wait
+- Learned from your runs
+    - The last run timed out, most recent runs failed, or recent runs are taking at least 1.5 times as long as the older baseline
+    - A run that is still running past the limit learned for it
+- TikTok accounts that have not posted for 3 weeks - TikTok is walked back one week per request until posts are found, so each of these adds about one request per week of silence to every check. Reported without a button
+- Calibration - The options changed since the last calibration, the last calibration failed, or it counted more or fewer requests than the model expected
+- Sites with no extractor model are listed with assumed counts and a note to calibrate
+
+### Try options
+
+- A card at the bottom that works out the cost of options you type, without changing any site
+- **gallery-dl** and **yt-dlp** buttons choose the program, and **Listing posts** and **Checking a live stream** choose the kind of check
+- The **Target URL** box decides the platform. The **Options** box takes the options of the command, with `{url}` for the target
+- Shows the requests per run, the steps they come from, the waits, the most the output should hold (or that nothing limits it), what each option does, and the same problems as above
+
+### Where it records
+
+- Each livestream check, broadcast listing, posts listing, fast check and full listing is timed, and its output is counted. Downloads, thumbnail requests and one-off lookups are not recorded
+- A posts site's wait settings apply to its listing and post info commands, but not to downloads
+- Nothing is recorded or applied without `--experimental`
+- The web UI has no Rates page
+
 ## Command-line modes
 
 - `jj-dlp` - Runs the app in GUI mode
@@ -2102,6 +2221,11 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - An `executor lag` line is added when background tasks of the window wake up late, and an `engine_stream send blocked` line when the window stops taking messages from the engine
     - Slow updates and redraws are labelled by message kind or tab, and redraws are counted along with updates
     - Can be combined with `--config-dir`, `--no-gui` and `--engine-only`
+    - After an update, jj-dlp starts again with the same option (see [Updates](#updates))
+- `jj-dlp --experimental` - Turns on features that are still hidden from the main window
+    - Adds the **Rates** page to the Settings tab, starts recording how long each check takes and how much it prints, and applies the wait settings saved on that page (see [Rates](#rates-experimental))
+    - Without it, nothing is recorded or changed and the Rates page is not shown, even if `rates.json` exists
+    - Can be combined with `--config-dir`, `--perf`, `--no-gui` and `--engine-only`
     - After an update, jj-dlp starts again with the same option (see [Updates](#updates))
 - `jj-dlp --backend=<name>` - Chooses how the window is drawn. The names are `dx12`, `vulkan`, `gl` and `software`, where `software` draws on the processor instead of the graphics card
     - Try another name when the window freezes or stutters, for example when it is minimized
@@ -2155,6 +2279,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - `crash.log` - Holds the panics that were recorded, reports of previous sessions that did not exit cleanly, and how the watcher saw jj-dlp exit (see [Crash log](#crash-log))
     - `session.json` - Exists while jj-dlp is running and is removed when it exits cleanly (see [Crash log](#crash-log))
     - `perf.log` - Written only when jj-dlp is started with `--perf` (see [Command-line modes](#command-line-modes))
+    - `rates.json` - Written only when jj-dlp is started with `--experimental`. Holds the learned history of each check, the wait settings of each site, the calibration results and the recent unusual runs (see [Rates](#rates-experimental))
     - `logs` folder - Holds the log files (see [Log files](#log-files))
     - `sidecars` folder - Holds one small file per recording streamer, used by the recording file checks (see [Sidecar files](#sidecar-files))
     - `post_sidecars` folder - Holds a small file for each post that is downloading, used to find the downloaded file (see [Posts](#posts))

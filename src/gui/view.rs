@@ -360,7 +360,7 @@ impl App {
             column![
                 iced::widget::text("What's new").font(s.font).size(18).color(s.accent2),
                 scrollable(container(lines).padding([0.0, 12.0])).height(Length::Fill),
-                button(btn_label(&s, "Close").size(13))
+                button(t(&s, "Close").size(13))
                     .on_press(Msg::CloseChangelog)
                     .padding([6.0, 14.0])
                     .style(skin::btn(s, BtnKind::Primary)),
@@ -493,7 +493,7 @@ impl App {
         let (detail, buttons): (Option<String>, Element<'_, Msg>) = match self.update_stage {
             UpdateStage::Idle => (
                 self.update_error.as_ref().map(|e| format!("Last attempt failed: {e}")),
-                button(btn_label(&s, "Update").size(13))
+                button(t(&s, "Update").size(13))
                     .on_press(Msg::UpdateClicked)
                     .padding([6.0, 14.0])
                     .style(skin::btn(s, BtnKind::Primary))
@@ -2103,25 +2103,32 @@ impl App {
                 .padding([6.0, 16.0])
                 .style(skin::btn(s, kind))
         };
-        let switcher = row![
+        let mut switcher = row![
             switch("Livestreams", SettingsTab::Sites),
             switch("Posts", SettingsTab::Posts),
             switch("Priority", SettingsTab::Priority),
-            switch("Notifications", SettingsTab::Notifications),
-            switch("Web UI", SettingsTab::WebUi),
-            switch("General", SettingsTab::General),
-            Space::new().width(Length::Fill),
-            button(t(&s, "Open settings folder").size(13))
-                .on_press(Msg::OpenConfigDir)
-                .padding([6.0, 14.0])
-                .style(skin::btn(s, BtnKind::Ghost)),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
+        if crate::experimental::enabled() {
+            switcher = switcher.push(switch("Rates", SettingsTab::Rates));
+        }
+        let switcher = switcher
+            .push(switch("Notifications", SettingsTab::Notifications))
+            .push(switch("Web UI", SettingsTab::WebUi))
+            .push(switch("General", SettingsTab::General))
+            .push(Space::new().width(Length::Fill))
+            .push(
+                button(t(&s, "Open settings folder").size(13))
+                    .on_press(Msg::OpenConfigDir)
+                    .padding([6.0, 14.0])
+                    .style(skin::btn(s, BtnKind::Ghost)),
+            );
         let body = match self.settings_tab {
             SettingsTab::Sites => self.settings_sites(s),
             SettingsTab::Posts => self.posts_settings(s),
             SettingsTab::Priority => self.priority_settings(s),
+            SettingsTab::Rates => self.rates_settings(s),
             SettingsTab::Notifications => self.notifications_settings(s),
             SettingsTab::General => self.settings_general(s),
             SettingsTab::WebUi => self.web_settings(s),
@@ -2685,11 +2692,28 @@ impl App {
             color_row = color_row.push(muted(&s, "Use a hex color such as #9146FF."));
         }
 
-        let url_row = required_field(
-            "URL template (example: https://twitch.tv/{username})",
-            &d.url_template,
-            DraftField::UrlTemplate,
-        );
+        let templates = row![
+            cell(
+                required_field(
+                    "URL template (example: https://twitch.tv/{username})",
+                    &d.url_template,
+                    DraftField::UrlTemplate
+                ),
+                Length::FillPortion(1)
+            ),
+            cell(
+                labeled(
+                    "Checker arguments ( {urls} = list of streamer's URL )",
+                    field(DEFAULT_CHECKER_ARGS, &d.checker, DraftField::Checker)
+                ),
+                Length::FillPortion(1)
+            ),
+        ]
+        .spacing(8);
+        let mut templates = column![templates].spacing(2);
+        if !d.checker.trim().is_empty() && CheckOutput::detect(&d.checker).is_none() {
+            templates = templates.push(warn_text(&s, CHECKER_FLAG_WARNING));
+        }
 
         let gallery_on = d.gallery_on();
         let gallery_input = |placeholder: &str, value: &str, f: fn(String) -> DraftField, invalid: bool| -> Element<'a, Msg> {
@@ -2704,7 +2728,7 @@ impl App {
             .padding(5)
             .text_size(13)
             .width(Length::Fill);
-        let mut stream_col = column![
+        let stream_col = column![
             row![
                 cell(labeled("Stream checker", stream_pick.into()), Length::Fixed(200.0)),
                 cell(
@@ -2716,31 +2740,15 @@ impl App {
                 ),
             ]
             .spacing(8),
-            row![
-                cell(
-                    labeled(
-                        "yt-dlp checker arguments ( {urls} = list of streamer's URL )",
-                        field(DEFAULT_CHECKER_ARGS, &d.checker, DraftField::Checker)
-                    ),
-                    Length::FillPortion(1)
-                ),
-                cell(
-                    labeled(
-                        "gallery-dl checker arguments ( {url} = streamer's profile URL )",
-                        gallery_input("", &d.gallery_args, DraftField::GalleryArgs, d.gallery_args_missing())
-                    ),
-                    Length::FillPortion(1)
-                ),
-            ]
-            .spacing(8),
+            labeled(
+                "gallery-dl arguments ( {url} = streamer's profile URL )",
+                gallery_input("", &d.gallery_args, DraftField::GalleryArgs, d.gallery_args_missing())
+            ),
         ]
         .spacing(2);
-        if !d.checker.trim().is_empty() && CheckOutput::detect(&d.checker).is_none() {
-            stream_col = stream_col.push(warn_text(&s, CHECKER_FLAG_WARNING));
-        }
 
         let mut recorder_col = column![labeled(
-            "yt-dlp recorder arguments ( {url} = the streamer's URL )",
+            "Recorder arguments ( {url} = the streamer's URL )",
             field(DEFAULT_RECORDER_ARGS, &d.recorder, DraftField::Recorder)
         )]
         .spacing(2);
@@ -2824,7 +2832,7 @@ impl App {
             .push(restart_stalled)
             .push(quick_check)
             .push(color_row)
-            .push(url_row)
+            .push(templates)
             .push(stream_col)
             .push(recorder_col)
             .push(actions);

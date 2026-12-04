@@ -27,6 +27,18 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(1800);
 const TIMEOUT_PREFIX: &str = "yt-dlp timed out";
 /// Log notes from resolving executables, waiting for the monitor to log them.
 static NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The site and account a running check belongs to, read by the rates tracker.
+#[derive(Clone)]
+struct RateCtx {
+    site_id: SiteId,
+    site: String,
+    subject: String,
+}
+
+tokio::task_local! {
+    static RATE_CTX: RateCtx;
+}
 const THUMB_MAX_BYTES: u64 = 8 * 1024 * 1024;
 const THUMB_BOX: (u32, u32) = (360, 640);
 /// Referer sent when downloading the images of TikTok photo posts.
@@ -93,7 +105,9 @@ fn resolve_and_note(raw: &str) -> String {
 
 /// Takes the notes queued by executable resolution.
 pub fn take_notes() -> Vec<String> {
-    NOTES.lock().map(|mut n| std::mem::take(&mut *n)).unwrap_or_default()
+    let mut notes = NOTES.lock().map(|mut n| std::mem::take(&mut *n)).unwrap_or_default();
+    notes.extend(crate::rates::take_notes());
+    notes
 }
 
 /// The most useful line of yt-dlp's error output.
@@ -115,6 +129,18 @@ fn download_log(site: &PostSite) -> CmdLog {
 }
 
 async fn run(exe: &str, args: &[String], limit: Duration, log: &CmdLog) -> Result<std::process::Output, String> {
+    run_as(crate::rates::Op::Other, exe, args, limit, log).await
+}
+
+/// Runs a command; a rates-tracked `op` inside a check also gets the site's wait settings and is timed.
+async fn run_as(op: crate::rates::Op, exe: &str, args: &[String], limit: Duration, log: &CmdLog) -> Result<std::process::Output, String> {
+    let ctx = RATE_CTX.try_with(|c| c.clone()).ok().filter(|_| op.recorded());
+    let args: Vec<String> = match &ctx {
+        Some(c) => crate::rates::paced_args(crate::rates::Area::Posts, c.site_id, op.tool(), args.to_vec()),
+        None => args.to_vec(),
+    };
+    let args = args.as_slice();
+    let mut track = ctx.as_ref().and_then(|c| crate::rates::begin(crate::rates::Area::Posts, c.site_id, &c.site, op, &c.subject, 1, args));
     let resolved = resolve_and_note(exe);
     let mut cmd = Command::new(&resolved);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
@@ -123,14 +149,23 @@ async fn run(exe: &str, args: &[String], limit: Duration, log: &CmdLog) -> Resul
     match tokio::time::timeout(limit, cmd.output()).await {
         Ok(Ok(out)) => {
             log.output(&resolved, args, &out, started.elapsed());
+            if let Some(r) = track.take() {
+                r.finish(out.status.success(), false, crate::rates::scan::count(&out.stdout));
+            }
             Ok(out)
         }
         Ok(Err(e)) => {
             log.failure(&resolved, args, &format!("failed to start: {e}"));
+            if let Some(r) = track.take() {
+                r.finish(false, false, Default::default());
+            }
             Err(format!("failed to start '{exe}': {e}"))
         }
         Err(_) => {
             log.failure(&resolved, args, &format!("timed out after {}s", limit.as_secs()));
+            if let Some(r) = track.take() {
+                r.finish(false, true, Default::default());
+            }
             Err(format!("{TIMEOUT_PREFIX} after {}s", limit.as_secs()))
         }
     }
@@ -155,12 +190,20 @@ pub async fn resolve_channel_id(exe: String, user_agent: Option<String>, url: St
 pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_video: HashSet<String>, progress: &UnboundedSender<PostsMsg>) -> CycleReport {
     let mut accounts = Vec::new();
     for site in &sites {
+        let enabled = site.accounts.iter().filter(|a| a.enabled).count();
+        let gap = crate::rates::account_gap(site.id, site.interval_or_default(), enabled);
+        let mut first = true;
         for acct in site.accounts.iter().filter(|a| a.enabled) {
+            if !first && !gap.is_zero() {
+                tokio::time::sleep(gap).await;
+            }
+            first = false;
             let signal = |on| {
                 let _ = progress.send(PostsMsg::AccountChecking { site_id: site.id, name: acct.name.clone(), on });
             };
             signal(true);
-            let report = check_account(site, acct, &known, &no_video).await;
+            let ctx = RateCtx { site_id: site.id, site: site.name.clone(), subject: acct.name.clone() };
+            let report = RATE_CTX.scope(ctx, check_account(site, acct, &known, &no_video)).await;
             signal(false);
             known.extend(report.new_posts.iter().map(|p| p.id.clone()));
             accounts.push(report);
@@ -186,7 +229,7 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
         PostLister::Off => {}
     }
     let log = checker_log(site, acct);
-    let mut out = match run(site.exe_or_default(), &checker_cmd(site, &acct.url), LIST_TIMEOUT, &log).await {
+    let mut out = match run_as(crate::rates::Op::PostsList, site.exe_or_default(), &checker_cmd(site, &acct.url), LIST_TIMEOUT, &log).await {
         Ok(o) => o,
         Err(e) => return fail(e),
     };
@@ -194,7 +237,7 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
     let mut entries: Vec<Entry> = stdout.lines().filter_map(parse_entry).collect();
     if entries.is_empty() && String::from_utf8_lossy(&out.stderr).contains(ID_ERROR_MARKER) {
         let Some(id) = acct.channel_id.as_deref() else { return fail(ID_RESOLUTION_FAILED.into()) };
-        out = match run(site.exe_or_default(), &checker_cmd(site, &format!("tiktokuser:{id}")), LIST_TIMEOUT, &log).await {
+        out = match run_as(crate::rates::Op::PostsList, site.exe_or_default(), &checker_cmd(site, &format!("tiktokuser:{id}")), LIST_TIMEOUT, &log).await {
             Ok(o) => o,
             Err(e) => return fail(e),
         };
@@ -264,7 +307,7 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
     let fail = |report: AccountReport, e: String| AccountReport { error: Some(e), ..report };
     let log = checker_log(site, acct);
     if let (Some(cmd), Some(stored)) = (gallery_fast_cmd(site, &acct.url), acct.latest_id.as_deref()) {
-        let out = match run(site.gallery_dl_exe_or_default(), &cmd, LIST_TIMEOUT, &log).await {
+        let out = match run_as(crate::rates::Op::PostsFast, site.gallery_dl_exe_or_default(), &cmd, LIST_TIMEOUT, &log).await {
             Ok(o) => o,
             Err(e) => return fail(report, e.replacen(TIMEOUT_PREFIX, "gallery-dl timed out", 1)),
         };
@@ -284,7 +327,7 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
             }
         }
     }
-    let out = match run(site.gallery_dl_exe_or_default(), &gallery_cmd(site, &acct.url), LIST_TIMEOUT, &log).await {
+    let out = match run_as(crate::rates::Op::PostsFull, site.gallery_dl_exe_or_default(), &gallery_cmd(site, &acct.url), LIST_TIMEOUT, &log).await {
         Ok(o) => o,
         Err(e) => return fail(report, e.replacen(TIMEOUT_PREFIX, "gallery-dl timed out", 1)),
     };
@@ -351,7 +394,7 @@ async fn check_x_videos(site: &PostSite, acct: &Account, user: &str, ids: Vec<St
     let log = checker_log(site, acct);
     for id in ids {
         let url = format!("https://x.com/{user}/status/{id}");
-        let out = match run(site.exe_or_default(), &checker_cmd(site, &url), INFO_TIMEOUT, &log).await {
+        let out = match run_as(crate::rates::Op::PostsInfo, site.exe_or_default(), &checker_cmd(site, &url), INFO_TIMEOUT, &log).await {
             Ok(o) => o,
             Err(e) => {
                 last_error = Some(e);
@@ -416,7 +459,7 @@ async fn make_post(site: &PostSite, acct: &Account, mut entry: Entry) -> (Post, 
 
 /// Full metadata of one post, or `None` when yt-dlp could not read it.
 async fn fetch_info(site: &PostSite, url: &str, log: &CmdLog) -> Option<Entry> {
-    let out = run(site.exe_or_default(), &checker_cmd(site, url), INFO_TIMEOUT, log).await.ok()?;
+    let out = run_as(crate::rates::Op::PostsInfo, site.exe_or_default(), &checker_cmd(site, url), INFO_TIMEOUT, log).await.ok()?;
     String::from_utf8_lossy(&out.stdout).lines().find_map(parse_entry)
 }
 

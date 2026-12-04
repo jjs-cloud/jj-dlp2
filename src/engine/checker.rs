@@ -245,6 +245,8 @@ async fn exec_ytdlp(
     internal: &UnboundedSender<Internal>,
 ) -> Result<YtdlpRun, String> {
     let args = template::expand(snap.site.checker_or_default(), "urls", urls);
+    let args = crate::rates::paced_args(crate::rates::Area::Live, snap.site.id, crate::rates::Tool::YtDlp, args);
+    let mut track = crate::rates::begin(crate::rates::Area::Live, snap.site.id, &snap.site.name, crate::rates::Op::LiveBatch, "", urls.len(), &args);
     let exe = exepath::resolve(snap.site.exe_or_default());
     if let Some(note) = exe.note {
         let _ = internal.send(Internal::Log(note));
@@ -299,16 +301,25 @@ async fn exec_ytdlp(
         Ok(Err(e)) => {
             report_progress(internal, snap, slot, None);
             log.failure(&exe.exe, &args, &format!("failed to run: {e}"));
+            if let Some(r) = track.take() {
+                r.finish(false, false, Default::default());
+            }
             return Err(format!("failed to run '{}': {e}", exe.exe));
         }
         Err(_) => {
             report_progress(internal, snap, slot, None);
             log.failure(&exe.exe, &args, &format!("timed out after {}s", CHECK_TIMEOUT.as_secs()));
+            if let Some(r) = track.take() {
+                r.finish(false, true, Default::default());
+            }
             return Err(format!("checker timed out after {}s", CHECK_TIMEOUT.as_secs()));
         }
     };
     report_progress(internal, snap, slot, None);
     log.output(&exe.exe, &args, &output, started.elapsed());
+    if let Some(r) = track.take() {
+        r.finish(output.status.success(), false, crate::rates::scan::count(&output.stdout));
+    }
     let stdout = String::from_utf8_lossy(&output.stdout);
     let entries = parse_output(kind, &stdout);
     let stderr: Vec<String> = String::from_utf8_lossy(&output.stderr).lines().map(str::to_string).collect();
@@ -321,6 +332,8 @@ async fn list_broadcasts(snap: &SiteSnapshot, profile_url: &str, internal: &Unbo
     let user = broadcast::user_of(profile_url).ok_or("not an X profile URL")?;
     let profile = broadcast::profile_url(profile_url);
     let args: Vec<String> = template::tokenize(&snap.site.gallery_dl_args).into_iter().map(|t| t.replace("{url}", &profile)).collect();
+    let args = crate::rates::paced_args(crate::rates::Area::Live, snap.site.id, crate::rates::Tool::GalleryDl, args);
+    let mut track = crate::rates::begin(crate::rates::Area::Live, snap.site.id, &snap.site.name, crate::rates::Op::LiveListing, &user, 1, &args);
     let exe = exepath::resolve(snap.site.gallery_dl_exe_or_default());
     if let Some(note) = exe.note {
         let _ = internal.send(Internal::Log(note));
@@ -334,14 +347,23 @@ async fn list_broadcasts(snap: &SiteSnapshot, profile_url: &str, internal: &Unbo
         Ok(Ok(output)) => output,
         Ok(Err(e)) => {
             log.failure(&exe.exe, &args, &format!("failed to start: {e}"));
+            if let Some(r) = track.take() {
+                r.finish(false, false, Default::default());
+            }
             return Err(format!("failed to start '{}': {e}", exe.exe));
         }
         Err(_) => {
             log.failure(&exe.exe, &args, &format!("timed out after {}s", GALLERY_TIMEOUT.as_secs()));
+            if let Some(r) = track.take() {
+                r.finish(false, true, Default::default());
+            }
             return Err(format!("gallery-dl timed out after {}s", GALLERY_TIMEOUT.as_secs()));
         }
     };
     log.output(&exe.exe, &args, &output, started.elapsed());
+    if let Some(r) = track.take() {
+        r.finish(output.status.success(), false, crate::rates::scan::count(&output.stdout));
+    }
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     match broadcast::listing_links(&stdout, &user) {
