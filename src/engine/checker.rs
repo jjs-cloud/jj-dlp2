@@ -326,7 +326,8 @@ async fn exec_ytdlp(
         let mut counts = crate::rates::scan::count(&tidy.clean.stdout);
         counts.requests = Some(tidy.requests);
         counts.scripts = tidy.scripts;
-        r.finish(tidy.clean.status.success(), false, counts);
+        let errs: Vec<String> = String::from_utf8_lossy(&tidy.clean.stderr).lines().map(str::to_string).collect();
+        r.finish(diagnose::run_ok(tidy.clean.status.success(), &errs), false, counts);
     }
     let output = tidy.clean;
     let stdout = String::from_utf8_lossy(&output.stdout);

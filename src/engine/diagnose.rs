@@ -108,6 +108,11 @@ pub fn check_problem(lines: &[String], success: bool, code: Option<i32>, has_ent
     Some(Problem { line, hint: None })
 }
 
+/// True when the process exited cleanly, or non-zero with only expected offline errors.
+pub fn run_ok(success: bool, stderr: &[String]) -> bool {
+    success || (stderr.iter().any(|l| is_error(l)) && stderr.iter().filter(|l| is_error(l)).all(|l| is_benign(l)))
+}
+
 /// Problem for checker arguments that contain neither `--dump-json` nor `--simulate`.
 pub fn missing_output_flag() -> Problem {
     let hint = "The checker arguments need --dump-json or --simulate, so no live streams can be detected.";
@@ -144,6 +149,15 @@ mod tests {
         assert!(hint(FFMPEG).unwrap().starts_with("ffmpeg is not installed"));
         assert!(hint("ERROR: Could not copy Chrome cookie database. See https://example.test").is_some());
         assert!(hint("ERROR: something else entirely").is_none());
+    }
+
+    #[test]
+    fn run_ok_ignores_only_offline_errors() {
+        assert!(run_ok(true, &lines(&["ERROR: boom"])));
+        assert!(run_ok(false, &lines(&[OFFLINE, "WARNING: x"])));
+        assert!(!run_ok(false, &lines(&[OFFLINE, "ERROR: boom"])));
+        assert!(!run_ok(false, &lines(&["WARNING: x"])));
+        assert!(!run_ok(false, &[]));
     }
 
     #[test]

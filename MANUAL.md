@@ -2131,6 +2131,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - **Per hour** - Projected requests per hour for the whole check, from the number of streamers or accounts, the interval and how long a round takes. A trailing `+` means nothing limits the listing
     - **Avg time** - The average time per streamer or account over your recent runs
     - **Status** - **Learning (n/8)**, **Normal**, **Slower than baseline**, **Output larger than baseline**, **More entries than expected**, **Timed out** or **Failing**, judged on the last 3 runs
+        - **Failing** - Shown when at least 3 of the last 5 runs failed. A yt-dlp check counts as failed only when it exits with an error code and prints an unexpected error or none at all. A check whose only errors are expected offline ones, such as `The channel is not currently live`, counts as successful
     - A findings count is added when the check has a warning or a problem
 - Select a line to open its details below, and select it again to close them
 
