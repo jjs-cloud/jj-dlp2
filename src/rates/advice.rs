@@ -152,6 +152,18 @@ pub struct RowStats {
     pub entries: Baseline,
     pub slowing: Option<f64>,
     pub status: Status,
+    /// Requests per item of the newest measured run.
+    pub meas_last: Option<f64>,
+    /// The requests per item runs are judged against, and where it comes from.
+    pub meas_base: Option<(f64, &'static str)>,
+    /// Measured runs in a row above that baseline.
+    pub streak: u32,
+    /// Page script requests of the newest run that read them.
+    pub scripts_last: u32,
+    /// Runs that read page scripts in the last 24 hours.
+    pub scripts_day: usize,
+    /// Runs in 24 hours that may read page scripts before an alert is raised.
+    pub scripts_limit: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -269,6 +281,12 @@ fn stats_of(snap: &Snapshot, key: &RowKey, now: u64) -> (RowStats, Option<f64>) 
         entries: s.baseline(Metric::Entries),
         slowing: s.slowing(),
         status,
+        meas_last: s.last_measured(),
+        meas_base: store::req_baseline(s, snap.calib.get(&key.id())),
+        streak: s.streak,
+        scripts_last: s.scripts_last,
+        scripts_day: s.scripts_in_day(now),
+        scripts_limit: snap.settings.script_runs_limit as usize,
     };
     (stats, observed)
 }

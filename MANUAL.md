@@ -76,6 +76,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Optionally write the checker's and the recorder's stdout and stderr to log files, per site and per streamer
     - Recorder logging can be turned on or off during a recording, from the Output sub-tab (see [Output sub-tab](#output-sub-tab))
     - Open logs folder button - Opens the folder that holds the log files, with the file that is open in the viewer selected, from the Output sub-tab (see [Output sub-tab](#output-sub-tab))
+    - Unfiltered output switch - Only with `--experimental`. Also writes the verbose lines of yt-dlp and gallery-dl to the log files (see [Output sub-tab](#output-sub-tab))
 - Posts logging - Optionally write the stdout and stderr of each Posts account's checker and of each Posts site's downloader to log files, turned on from the Output sub-tab (see [Output sub-tab](#output-sub-tab))
 - Failed commands - A checker or downloader command that times out or cannot be started is also written to its log files, with the reason (see [Log files](#log-files))
 - Output sub-tab - Lists the log files of every site and streamer, and of the checkers and downloaders of the Posts sites, with a switch to turn each one on or off and a viewer that shows the newest lines of a file and follows it as it grows (see [Output sub-tab](#output-sub-tab))
@@ -84,7 +85,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Crash log - A panic on any thread is written to `crash.log` with its location and a backtrace, and the next launch reports a previous session that did not exit cleanly. The watcher also writes how jj-dlp ended each time it was started again (see [Crash log](#crash-log) and [Watcher](#watcher))
 - Restart entry - The Log tab shows when jj-dlp was started again by the watcher, and when recorders left running by a crash were stopped (see [Log tab](#log-tab))
 - Performance log - `--perf` writes slow operations, message counts and window stalls to `perf.log` (see [Command-line modes](#command-line-modes))
-- Request rates (experimental) - `--experimental` adds a **Rates** page to the Settings tab that shows how many requests each check sends, learns what is normal for each check and warns when a command sends or prints far more than its options allow (see [Rates](#rates-experimental))
+- Request rates (experimental) - `--experimental` adds a **Rates** page to the Settings tab that shows how many requests each check sends, learns what is normal for each check, counts the real requests of every run and warns when a command sends or prints far more than its options allow, or sends one request too many run after run (see [Rates](#rates-experimental))
 
 ### Notifications
 
@@ -110,7 +111,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Open m3u8 instead of site - Plays a post that is not downloaded from its stream link, instead of opening its page, per site (see [Open m3u8 instead of site](#open-m3u8-instead-of-site))
 - Notifications - Desktop and ntfy notifications about new posts, set per site on the Notifications page (see [Posts](#posts))
 - Auto-download limits - Skips an automatic download that is larger than a set size or takes longer than a set time, per site (see [Auto-download limits](#auto-download-limits))
-- Post lister - Finds the newest posts of an account with yt-dlp, the basic HTML scraper (X only) or gallery-dl, chosen per site with a dropdown, and can let gallery-dl download the posts too, which is how the Instagram template works (see [Post lister](#post-lister))
+- Post lister - Finds the newest posts of an account with yt-dlp, the basic HTML scraper (X only) or gallery-dl, chosen per site with a dropdown, and downloads the files of a gallery-dl listed site directly, with gallery-dl or with yt-dlp, one at a time with a wait between them (see [Post lister](#post-lister))
 - TikTok Photos scraper - Saves the pictures of a TikTok photo post, with one card for each picture, turned on per site with a switch (see [TikTok photos scraper](#tiktok-photos-scraper))
 
 ### Interface
@@ -1102,6 +1103,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - When a site's list of posts does not include the time a post was made or the length of its video, the time the post was found is used and no length is shown, until the post has been downloaded. Then the real time and length are shown
         - Viewed posts, and posts that were opened and are waiting to be marked viewed, are shown dimmed
         - `Queued`, `Downloading…`, `Failed` and `Not saved` - The state of a post that has not been downloaded. The reason is shown under a `Failed` post
+        - On a site with a wait between downloads, the next `Queued` post shows `Waiting mm:ss before downloading` over its thumbnail (see [Paced downloads](#paced-downloads))
         - X button - Shown in the top right corner of the thumbnail of a post that is `Not saved` or `Failed`. Turns red when the mouse is over it. Removes the post from the library, and it is not found again by later checks. Downloaded posts do not have it
         - **Save** - Downloads a post that is `Not saved`. The limits for auto-downloads do not apply to it (see [Auto-download limits](#auto-download-limits))
         - **Retry** - Downloads a `Failed` post again, also without the limits for auto-downloads
@@ -1128,7 +1130,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Each site is checked on its own interval, independently of the other sites, so a check that takes a long time on one site does not delay the others. **Check all now** checks every site right away
         - The interval is counted from when the site's check has finished
         - A site's accounts are checked one after another, with one yt-dlp command for each account, and the sidebar shows which account is being checked (see [Posts](#posts))
-- Post lister - For a site whose **Post lister** is not **yt-dlp**, an account's posts are found by the lister instead of by the checker command, and with **Download posts with gallery-dl** on they are also downloaded by gallery-dl instead of yt-dlp (see [Post lister](#post-lister))
+- Post lister - For a site whose **Post lister** is not **yt-dlp**, an account's posts are found by the lister instead of by the checker command, and each file is downloaded by what the **Photo Downloader** and **Video Downloader** dropdowns choose, one at a time per site (see [Post lister](#post-lister))
 - TikTok Photos scraper - For a site with the **Use TikTok Photos scraper** switch turned on, a TikTok post that is a photo post is downloaded from its page instead of by yt-dlp (see [TikTok photos scraper](#tiktok-photos-scraper))
 - Downloads - Posts are downloaded in the background, a couple at a time, while **Download new posts automatically** is on for the site
     - A download that fails is shown as `Failed`, and is tried again automatically after later checks, until it has failed a few times. **Retry** tries again at once and starts the count over
@@ -1165,9 +1167,9 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - A template for a site's recorded streams (VODs) is offered with the others. It fills in a profile URL template that points to the account's recorded streams, and uses their stream link instead of the post's page (see [Open m3u8 instead of site](#open-m3u8-instead-of-site))
 																																											  
         - A template for a site that needs your login adds `--cookies-from-browser firefox` to its **yt-dlp listing arguments** and **yt-dlp download arguments**, so Firefox must have a profile (see [Requirements](#requirements))
-        - The **Twitter/X** template uses the **gallery-dl** post lister, checks every 900 seconds, and has `--cookies-from-browser firefox` in its checker and downloader arguments (see [Post lister](#post-lister))
-        - The **Instagram** template, shown below **Twitter/X**, uses the profile URL template `https://www.instagram.com/{username}/`, checks every 900 seconds, and uses gallery-dl both to list and to download posts, with `--cookies-from-browser firefox` in its arguments. Its listing arguments list posts of the profile and leave out pinned posts, and **Fast check latest post** is on (see [Post lister](#post-lister))
-        - The **Snapchat** template, shown below **Instagram**, uses the profile URL template `https://www.snapchat.com/@{username}`, checks every 900 seconds, and uses gallery-dl to list the account's live story with `--cookies-from-browser firefox --dump-json --range 1-1 {url}`. **Download photos directly** and **Download videos directly** are both on, so each snap is saved straight from its link (see [Post lister](#post-lister))
+        - The **Twitter/X** template uses the **gallery-dl** post lister, checks every 900 seconds, and has `--cookies-from-browser firefox` in its checker and downloader arguments. **Photo Downloader** is **Direct** and **Video Downloader** is **yt-dlp**, with a wait of 15 seconds plus up to 10 seconds between downloads (see [Post lister](#post-lister))
+        - The **Instagram** template, shown below **Twitter/X**, uses the profile URL template `https://www.instagram.com/{username}/`, checks every 900 seconds, and uses gallery-dl to list posts, with `--cookies-from-browser firefox` in its arguments. Its listing arguments list the newest 12 posts of the profile (`--post-range 1-12`, which is one feed page) and leave out pinned posts, and **Fast check latest post** is on. **Photo Downloader** and **Video Downloader** are both **Direct**, with a wait of 45 seconds plus up to 30 seconds between downloads (see [Post lister](#post-lister))
+        - The **Snapchat** template, shown below **Instagram**, uses the profile URL template `https://www.snapchat.com/@{username}`, checks every 900 seconds, and uses gallery-dl to list the account's live story with `--cookies-from-browser firefox --dump-json --range 1-1 {url}`. **Photo Downloader** and **Video Downloader** are both **Direct**, so each snap is saved straight from its link, with a wait of 15 seconds plus up to 10 seconds between downloads (see [Post lister](#post-lister))
         - The **Youtube Videos** template, shown below **Youtube Shorts**, uses the profile URL template `https://www.youtube.com/@{username}`, checks only the newest post (`--playlist-end 1`), and starts with a size limit of 1000 MB and a time limit of 120 seconds for auto-downloads
         - A template does not need to be chosen before accounts can be added. Its site is created when the first account is added to it from the Posts tab, in the same way as on the **Livestreams** page (see [Posts](#posts))
         - Posts settings are no longer shown in a General section. Every one of them is set per site
@@ -1182,12 +1184,14 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Path to gallery-dl executable - The full path to gallery-dl. Shown to the right of **Post lister:**, and greyed out, blank and without hint text unless **gallery-dl** is chosen. Leave blank to use the fallback shown as hint text (see [gallery-dl path](#gallery-dl-path))
         - gallery-dl listing arguments - The gallery-dl arguments or options to pass when listing an account. Greyed out, blank and without hint text unless **gallery-dl** is chosen. Leave blank to use the fallback shown as hint text. `{url}` is replaced by the account's profile URL, without a trailing `/` and, for Instagram, without `/posts`. Nothing is added to it, so write the tab in the arguments when one is needed, such as `{url}/tweets` for X. The field has a red border, and Save changes is unavailable, while it has text without `{url}`
         - gallery-dl fast check arguments - The gallery-dl arguments or options of the fast check, which lists only the newest post. Greyed out, blank and without hint text unless **gallery-dl** is chosen and **Fast check latest post** is on. There is no fallback, so it must be filled in while the switch is on: the field has a red border, and Save changes is unavailable, while it is blank or has no `{url}`. `{url}` is replaced as in the listing arguments (see [Post lister](#post-lister))
-        - gallery-dl download arguments - The gallery-dl arguments or options to pass when downloading a post. Greyed out, blank and without hint text unless **gallery-dl** is chosen and **Download posts with gallery-dl** is on. Leave blank to use the fallback shown as hint text. `{url}` is replaced by the post's URL. The field has a red border, and Save changes is unavailable, while it has text without `{url}` (see [Post lister](#post-lister))
+        - gallery-dl download arguments - The gallery-dl arguments or options to pass when downloading a post. Greyed out, blank and without hint text unless **gallery-dl** is chosen and **Photo Downloader** or **Video Downloader** is **gallery-dl**. Leave blank to use the fallback shown as hint text. `{url}` is replaced by the post's URL. The field has a red border, and Save changes is unavailable, while it has text without `{url}` (see [Post lister](#post-lister))
         - Fast check latest post - Checks only the newest post of each account first, and runs the full listing only when it has changed. Greyed out unless **gallery-dl** is chosen, at the top of the switches. It is off by default, and the Instagram template has it on. Turning it off clears **gallery-dl fast check arguments** (see [Post lister](#post-lister))
-        - Download posts with gallery-dl - Lets gallery-dl download the site's posts instead of yt-dlp, with one card for each file of a post. Greyed out and shown off unless **gallery-dl** is chosen, below **Fast check latest post**. It is off by default, and the Instagram template has it on (see [Post lister](#post-lister))
-        - Download photos directly - Saves the pictures of photo posts found by gallery-dl straight from their links, with one card for each picture. Greyed out unless **gallery-dl** is chosen and **Download posts with gallery-dl** is off, below that switch. It is on by default (see [Post lister](#post-lister))
-        - Download videos directly - Saves the video snaps found by gallery-dl straight from their links, with one card for each snap. Greyed out unless **gallery-dl** is chosen and **Download posts with gallery-dl** is off, below **Download photos directly**. It is off by default, and the Snapchat template has it on. It only has an effect on Snapchat sites (see [Post lister](#post-lister))
-        - While **Download posts with gallery-dl** is on, **Path to yt-dlp executable**, **yt-dlp listing arguments** and **yt-dlp download arguments** are greyed out and shown blank, with no hint text, because yt-dlp is not used. **Path to yt-dlp executable** stays available while **Open m3u8 instead of site** is on
+        - Photo Downloader: - A dropdown with **Direct** and **gallery-dl**. It chooses what downloads the photos of the site. **Direct** saves each picture from the link in the listing, and **gallery-dl** runs gallery-dl for each picture. Shown below the gallery-dl arguments, only while **gallery-dl** is chosen as the post lister. It is **Direct** by default (see [Post lister](#post-lister))
+        - Video Downloader: - A dropdown with **Direct**, **gallery-dl** and **yt-dlp**. It chooses what downloads the videos of the site. **Direct** saves the pre-merged video file from the link in the listing, which can be of lower quality than the separate video and audio that gallery-dl merges. **gallery-dl** runs gallery-dl for each video, with its own default format. **yt-dlp** runs yt-dlp on the post's page. Shown to the right of **Photo Downloader:**. It is **yt-dlp** by default (see [Post lister](#post-lister))
+        - Seconds to wait between downloads - The seconds a site waits after a download ends before the next one starts. Shown to the right of **Video Downloader:**. It is 30 by default, and a number up to 86400. See [Paced downloads](#paced-downloads)
+        - Up to this many random extra seconds - A random number of seconds from 0 up to this number is added to each wait. Shown to the right of the wait. It is 15 by default, and 0 adds nothing
+        - While **gallery-dl** is the post lister and **Video Downloader** is not **yt-dlp**, **Path to yt-dlp executable**, **yt-dlp listing arguments** and **yt-dlp download arguments** are greyed out and shown blank, with no hint text, because yt-dlp is not used. **Path to yt-dlp executable** stays available while **Open m3u8 instead of site** is on
+        - While jj-dlp is started with `--experimental`, the label of each arguments field adds a note on the options that are injected into the command, such as `(Note: --verbose and --sleep-request are injected as needed)` for gallery-dl and `--sleep-requests` for yt-dlp. With **yt-dlp requests are counted from** set to `--print-traffic`, `--print-traffic` is named too (see [Rates](#rates-experimental))
         - Notifications - The notification settings of the site are not on the card. They are set on the **Posts** sub-page of the Notifications page (see [Settings tab](#settings-tab))
 																																												  
 																																											
@@ -1206,12 +1210,12 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Image player - The command that opens this site's downloaded photos. Leave blank to use the global **Image player**, and the hint shows it (or `System Default Player` while that is blank). The label of the box is `Image player (example: C:\Program Files\IrfanView\i_view64.exe {file})`
         - yt-dlp listing arguments - The yt-dlp arguments or options to pass when checking an account for new posts. Leave blank to use the fallback shown as hint text
             - With the **gallery-dl** post lister on an X site, the arguments are used on the address of each X post with a video that gallery-dl finds (see [Post lister](#post-lister))
-            - Greyed out while **Download posts with gallery-dl** is on
+            - Greyed out while **gallery-dl** is the post lister and **Video Downloader** is not **yt-dlp**
         - yt-dlp download arguments - The yt-dlp arguments or options to pass when downloading a post. Leave blank to use the fallback shown as hint text
             - jj-dlp adds its own `--print-to-file` options to the end of the command, so it can find the file that was saved and read the time and length of the post (see [Posts](#posts))
             - A TikTok photo post is not downloaded with these arguments while the **Use TikTok Photos scraper** switch is on (see [TikTok photos scraper](#tiktok-photos-scraper))
             - For an automatic download that has a size limit, jj-dlp also adds a `--max-filesize` option
-            - Greyed out while **Download posts with gallery-dl** is on
+            - Greyed out while **gallery-dl** is the post lister and **Video Downloader** is not **yt-dlp**
         - The **SITE** heading is no longer shown, and the explanation lines on the page are gone
     - Buttons - Shown at the bottom of each card, in the same way as on the **Livestreams** page
         - Save changes button - Saves your edits. Unavailable while there are no edits, or while the site name or profile URL template is blank or any field is invalid
@@ -1259,43 +1263,50 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - **gallery-dl** - Runs gallery-dl on the profile with your Firefox cookies, so it can see accounts and posts that need a login. It works for X, Instagram and Snapchat profiles. An account on another site shows an account error
     - jj-dlp never switches from one lister to another by itself, so a gallery-dl problem is shown as an account error and the basic scraper is not tried
     - The Twitter/X, Instagram and Snapchat templates use **gallery-dl**. A Twitter/X site that existed before this setting was added is switched to **gallery-dl** once, and its **Check every** is set to 900 seconds. (see [Settings resets](#settings-resets))
-    - The dropdown used to be called **Twitter/X Helper**, and **Download photos directly** used to be called **Download X photos**. Their saved values are read from older settings files and saved again under the new names `post_lister` and `gallery_dl_photos`
+    - The dropdown used to be called **Twitter/X Helper**. Its saved value is read from older settings files and saved again under the new name `post_lister`. The switches **Download posts with gallery-dl**, **Download photos directly** and **Download videos directly** were replaced by the **Photo Downloader** and **Video Downloader** dropdowns. Their old values are not read, and a settings reset sets the dropdowns of the Twitter/X, Instagram and Snapchat sites to the template values (see [Settings resets](#settings-resets))
 - Finding posts - The newest posts are looked at, newest first, and only the posts of the account are kept
     - Posts of other accounts, such as reposts, are left out
     - With **Basic HTML scraper (X only)**, the posts are the ones linked on the profile page. A pinned post is looked at like any other post, so an older pinned post can be found on the first check
-    - With **gallery-dl**, the default arguments list the newest five posts with `--post-range 1-5`, which counts posts and not files, so a post with several pictures is always listed in full. With the default arguments a pinned post is placed by its age like any other post, but the Instagram template's arguments leave pinned posts out with `--option pinned=false`, so they do not use up the five posts. A post with no picture or video, such as an X post that is only text, is never added
+    - With **gallery-dl**, the default arguments list the newest five posts with `--post-range 1-5`, which counts posts and not files, so a post with several pictures is always listed in full. The Instagram template lists the newest 12 posts with `--post-range 1-12`, because the profile feed holds 12 posts per request, so 12 posts cost the same single request as 5. With the default arguments a pinned post is placed by its age like any other post, but the Instagram template's arguments leave pinned posts out with `--option pinned=false`, so they do not use up the 12 posts. A post with no picture or video, such as an X post that is only text, is never added
     - A post that is not known yet is checked once, and a post that was skipped is not checked again until jj-dlp restarts
-    - With **gallery-dl**, posts that are already known are left out first, and at most 10 of the rest are added per check, newest first. Any others are added at the next check
+    - With **gallery-dl**, posts that are already known are left out first, and at most 12 of the rest are added per check, newest first (Snapchat snaps oldest first, and at most 12 as well). Any others are added at the next check
 - Videos - On an X site where yt-dlp downloads, each post with a video that is not known yet is checked with yt-dlp, using the site's **yt-dlp listing arguments** on the post's own address
-    - A post that has a video is added to the list. A post that only has pictures is skipped, unless the **gallery-dl** lister is on and **Download photos directly** is on
+    - A post that has a video is added to the list. A post that only has pictures is added too, one card for each picture, with the **gallery-dl** lister
     - A post that fails for another reason, such as a network problem, is checked again at the next check
     - A post with more than one video is one post, and uses the first video
     - The post's page is the post's link
-    - On other sites where yt-dlp downloads, such as Instagram with **Download posts with gallery-dl** off, a post with a video is added from gallery-dl's listing without a yt-dlp check, and yt-dlp downloads it from the post's page
-- Photos - With **gallery-dl** and **Download photos directly** on, a post that has only pictures is added to the list from gallery-dl's listing, without a yt-dlp check
-    - The caption is the post's text, or `Photo post` when it has none, and the time is the time of the post
-    - The thumbnail is a small version of the first picture, and the links to the pictures are kept with the post, so downloading it does not run gallery-dl again
-    - Cards, files, limits and failures work as for TikTok photo posts, and the pictures are named `account_date_postid_N.ext` (see [TikTok photos scraper](#tiktok-photos-scraper))
-    - X pictures need no login to download. Instagram's picture links stop working after a while, so a photo post that is downloaded long after it was found can fail. Use **Download posts with gallery-dl** for Instagram
-    - A photo post that was skipped before the switch was turned on is looked at again after jj-dlp restarts
-- Download posts with gallery-dl - With the **gallery-dl** lister and **Download posts with gallery-dl** on, gallery-dl downloads the posts instead of yt-dlp or the direct picture downloads
-    - Every post that has a picture or a video is added to the list from gallery-dl's listing, without a yt-dlp check. The caption is the first line of the post's text, or `Video post` or `Photo post` when it has none
-    - A download runs gallery-dl on the post's page with the **gallery-dl download arguments**. jj-dlp adds `-D` with the download folder and `-f` so the files are named `account_date_postid_N.ext`, and for an automatic download that has a size limit it adds `--filesize-max`
-    - A post with one video is one card with that video. Any other post, such as a post with several pictures, is one card for each file, numbered like `(2/4)` in the caption, in the same way as TikTok photo posts. In a post with both pictures and videos, each file is its own card, and a card with a video has no picture icon (see [TikTok photos scraper](#tiktok-photos-scraper))
-    - The thumbnail comes from the listing when it has one, and otherwise from a frame of the video, which needs ffmpeg. The length of a video is not shown
-    - A download that is stopped by the time limit, or that has a file larger than the size limit, is skipped in the same way as other automatic downloads (see [Auto-download limits](#auto-download-limits)). Other failures show the last `[error]` line of gallery-dl's output, and the files already saved for that post are removed so that a retry starts again
-    - yt-dlp is not used, so **Path to yt-dlp executable**, **yt-dlp listing arguments** and **yt-dlp download arguments** are greyed out and shown blank
-    - gallery-dl can fetch an Instagram video through the yt-dlp built into the official gallery-dl program, and not through jj-dlp's yt-dlp. If that fails, gallery-dl falls back to a plain video file
+    - With **Video Downloader** set to **yt-dlp** on a site that is not X, a video is added from gallery-dl's listing without a yt-dlp check, and yt-dlp downloads it from the post's page. A post with several videos downloads the first one for each of them
+- One card for each file - With the **gallery-dl** lister, every picture and every video of an X or Instagram post is its own card as soon as the post is listed, and every snap of a Snapchat story is too. The cards are numbered like `(2/4)` in the caption, and the first file keeps the post's own id, so a post that was saved before this was added is not added again
+    - The caption is the first line of the post's text, or `Photo post` or `Video post` when it has none, and the time is the time of the post
+    - Instagram cards have no thumbnail until the file is downloaded, so the Instagram CDN is only asked for each file once. X pictures get a small thumbnail, and the thumbnail of a video is made from a frame of the file, which needs ffmpeg
+    - The link of each file comes from the listing. For a picture it is the picture, and for an Instagram video it is the pre-merged video file that gallery-dl lists next to the `ytdl:` link, so **Video Downloader** **Direct** needs no extra request
+- Photo Downloader - **Direct** saves each picture from its link, named `account_date_postid_N.ext`, with the size and time limits of auto-downloads (see [TikTok photos scraper](#tiktok-photos-scraper)). **gallery-dl** runs gallery-dl on the post's page with the **gallery-dl download arguments** and `--range N-N`, where N is the file's position, so each picture costs a post request
+- Video Downloader - **Direct** saves the video from its link to a `.part` file that is renamed when it is complete. **gallery-dl** runs gallery-dl like for pictures, using its own default format. **yt-dlp** runs yt-dlp on the post's page with the **yt-dlp download arguments**
+    - A download that is stopped by the time limit, or that has a file larger than the size limit, is skipped in the same way as other automatic downloads (see [Auto-download limits](#auto-download-limits)). Other failures show the last `[error]` line of gallery-dl's output, and the files already saved for that card are removed so that a retry starts again. Files of other cards of the same post are not touched
     - The stdout and stderr logs of the site's downloader also hold gallery-dl's output (see [Posts](#posts))
+
+### Paced downloads
+
+- Site-wide queue - The files of a gallery-dl listed site (X, Instagram and Snapchat in the templates) are downloaded one at a time for the whole site, whichever downloader is used and however many accounts post at once. Other sites are not changed
+    - After a download ends, the site waits **Seconds to wait between downloads** plus a random 0 to **Up to this many random extra seconds** before it starts the next one. The wait counts from the end of the download
+    - The wait also comes before the first download after files are found, and after jj-dlp starts with files waiting
+    - The next card of the site shows `Waiting mm:ss before downloading` over its thumbnail, and the other waiting cards show `Queued`. The later times depend on random waits, so they are not shown
+    - A download that you start by hand joins the queue ahead of the others and also waits its turn
+    - Order - Requested downloads first, then Snapchat snaps oldest first, then the newest post's files in order
+    - The queue is kept in memory only. After a restart the waiting cards get a new wait
+- Expired links - Instagram's links stop working after a few days, and a link that has passed the expiry time in its `oe=` value, or that gets a `403` or `410` answer, is not tried again
+    - The account is then listed once more, which gives fresh links for every waiting card of that account that is still in its newest 12 posts, and the card is tried again. The account's other cards wait up to 10 minutes for that listing
+    - A card gets only one new listing. When its new link fails too, the card fails with `The download link has expired` and nothing lists the account for it again
+- Counting - While jj-dlp is started with `--experimental`, the downloads of the site are counted for the **Downloads per hour** card of the Rates page (see [Rates](#rates-experimental))
 - Snapchat - With **gallery-dl** and the Snapchat template, each snap of an account's live story (the story that disappears after 24 hours) is its own card
     - The listing arguments are `--cookies-from-browser firefox --dump-json --range 1-1 {url}`. The first message gallery-dl prints for a profile holds the whole story, so only that message is read. Keep `--dump-json` and `--range 1-1`, because `--post-range` has no effect for Snapchat. Highlights, spotlights and the profile picture are not listed
     - The caption is `Photo post` or `Video post`, the time is the time of the snap, and the thumbnail is the snap's preview picture.
-    - At most 10 snaps are added per check, oldest first (earlier time first, and for snaps with the same time the earlier one in the story), because the oldest snaps disappear first. The rest wait for the next check and a line is added to the Log tab, so a story of 37 snaps is added over four checks
+    - At most 12 snaps are added per check, oldest first (earlier time first, and for snaps with the same time the earlier one in the story), because the oldest snaps disappear first. The rest wait for the next check and a line is added to the Log tab
     - While snaps are waiting, the account is treated as on its first check: no notifications are sent, and the snaps are downloaded automatically only when **Download existing posts when an account is first checked** is on
-    - Queued snaps are downloaded oldest first, before queued posts of other sites
+    - Queued snaps are downloaded oldest first, one at a time with the site's wait between them (see [Paced downloads](#paced-downloads))
     - An account with no live story is not an error, and nothing is added
-    - With **Download photos directly** and **Download videos directly** on, a snap is saved straight from its link as soon as it is found, without running gallery-dl. Pictures are named `account_date_snapid_1.ext` and videos `account_date_snapid.mp4`, and a video is written to a `.part` file that is renamed when it is complete. The size limit and the time limit of auto-downloads apply (see [Auto-download limits](#auto-download-limits)). A video without a preview picture gets its thumbnail from a frame of the video, which needs ffmpeg
-    - A snap whose switch is off, or any snap while **Download posts with gallery-dl** is on, is downloaded by gallery-dl on the snap's page with the **gallery-dl download arguments** and `--range N-N`, where N is the snap's position in the story. This loads the story page again for each snap.
+    - With **Photo Downloader** or **Video Downloader** set to **Direct**, a snap of that kind is saved straight from its link, without running gallery-dl. Pictures are named `account_date_snapid_1.ext` and videos `account_date_snapid.mp4`. The size limit and the time limit of auto-downloads apply (see [Auto-download limits](#auto-download-limits)). A video without a preview picture gets its thumbnail from a frame of the video, which needs ffmpeg
+    - A snap whose downloader is **gallery-dl** is downloaded by gallery-dl on the snap's page with the **gallery-dl download arguments** and `--range N-N`, where N is the snap's position in the story. This loads the story page again for each snap. A snap with no direct link is downloaded this way too
 - gallery-dl run - One gallery-dl command is run for each account at each check, using **gallery-dl listing arguments**, with `{url}` replaced by the account's profile address
     - The profile address has no trailing `/` and, for Instagram, no `/posts`. jj-dlp adds nothing to it and does not add the address when the arguments have no `{url}`, so the arguments must name the tab they list
     - The default arguments are `--cookies-from-browser firefox --dump-json --post-range 1-5 {url}`. jj-dlp reads the JSON that `--dump-json` prints, so keep `--dump-json` (or `-j`) in the arguments
@@ -2090,12 +2101,12 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Request counts are read from the yt-dlp 2026.11.23 and gallery-dl 1.32.21 extractors and then follow the options in each check's command, so `--post-range 1-5` and `--post-range 1-3` on Instagram are counted separately. Newer or older versions can differ
     - Each option has a plain description. Options the app does not know are listed as such and add nothing to the count
     - What is normal is learned from your own runs, and is kept between launches in `rates.json`
-    - Calibrate counts the real requests of one command (see Calibration below)
+    - **Run baseline** counts the real requests of one command (see Baseline below), and every later run of a check is counted too (see Counted runs below)
 
 ### Summary card
 
 - Shows how many checks there are, the estimated requests per hour in total, how many checks are still learning, how many need attention and how many unusual runs are listed
-- **Calibrate all** button - Runs a calibration for every check
+- **Run all baselines** button - Runs the baseline of every check
 - **Clear alerts** button - Empties the list of unusual runs
 - A status line under the summary shows the result of the last button pressed
 
@@ -2137,21 +2148,54 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - A wait is only added when the command has no wait of its own. For Instagram, a gallery-dl wait below 6 seconds is ignored, because the built-in wait is longer
     - Between accounts, the app waits before each account except the first. The spread option waits the interval divided by the number of accounts, less the time a check takes, up to 5 minutes
     - Only applied while jj-dlp is started with `--experimental`
-- Calibration - See below
+- Baseline - See below
 - Recommendations - Each with a **Note**, **Warning** or **Problem** label, an explanation and, where there is a safe change, a button that makes it (see Recommendations below)
 - **Forget learned history** button - Removes the learned history of this check
 - **Close** button - Closes the details
 
-### Calibration
+### Baseline
 
-- **Calibrate** button - Runs the command once for the first enabled streamer or account, with verbose output, and counts the requests it sent, the waits it slept and the entries and bytes it printed
+- **Run baseline** button - Runs the check's exact command once for the first enabled streamer or account, with `--verbose`, and counts the requests it sent, the waits it slept and the entries and bytes it printed. The count is the baseline that later runs are compared with
     - It sends real requests
     - It is refused for a command that would download files, with a message to fix the command first
     - It is stopped after 150 seconds and keeps at most 8 MB of output
     - The result shows how long ago it ran, the requests, the time, the waits, the entries, the output size and what the model expected, followed by the request lines
-    - After the options change the result is marked out of date, and the time per request is assumed again until it is calibrated again
-- A calibration that counted far more requests than the options account for is reported as a problem. A wrong or ignored option is the usual cause
-- The time per request is taken from the calibration (its time minus its waits, divided by its requests). Until then 0.8 seconds is assumed
+    - After the options change the result is marked out of date, it is no longer used as the baseline, and the time per request is assumed again until the baseline is run again
+- A baseline run that counted far more requests than the options account for is reported as a problem. A wrong or ignored option is the usual cause
+- The time per request is taken from the baseline run (its time minus its waits, divided by its requests). Until then 0.8 seconds is assumed
+
+### Counted runs
+
+- While jj-dlp is started with `--experimental`, every yt-dlp and gallery-dl run of a check is started with `--verbose` added to its command, and the requests of the run are counted from that output. This covers the livestream checks, the post listings, the fast checks, the post info lookups, and the gallery-dl and yt-dlp downloads of a site
+    - The stored command is not changed. The labels of the arguments fields name the options that are added, such as `--verbose` and `--sleep-request`
+    - Only the count is kept. The verbose lines are removed before the output reaches the log files and the rest of the app, unless **Unfiltered output** is on (see [Output sub-tab](#output-sub-tab))
+    - gallery-dl prints one line for each request, so its count is exact for listings. Requests to `static.cdninstagram.com` are counted apart from the other requests (see Page scripts below). Files that gallery-dl downloads through its yt-dlp downloader, such as Instagram videos in separate video and audio parts, are not shown in its request lines and are not counted
+    - yt-dlp does not list its requests with `--verbose`, so by default they are counted from its `"Downloading ..."` notes, which is approximate. With the setting **yt-dlp requests are counted from** set to `--print-traffic`, yt-dlp also logs every request it sends, and the requests are counted from the `director: Sending request via` lines, which are the same for every request handler, or from the printed `send:` request lines if there are none, taking the larger number. That count is exact. `--print-traffic` also prints headers, and the stream or download link with its token, so that output is removed before the logs, and **Unfiltered output** would write it to the logs
+    - Where the count appears - The **Last / baseline** column of each check, and the **Measured requests** part of its details
+- Baseline - A run is compared with the baseline of its check, per streamer or account. The baseline is the last **Run baseline** result made since the command last changed. Without one, it is the median of the first 10 counted runs after the command last changed. Runs with another command, apart from the profile address, start a new baseline
+- Too many requests - An alert is raised when either of these is true
+    - One run made 25% more requests than the baseline and at least 2 more
+    - More than 5 runs in a row each made at least one request more than the baseline, such as after a gallery-dl update that sends 2 requests where it sent 1. The number is set with **Alert when more than this many runs in a row make extra requests** (3, 5, 8, 10, 15 or 20). A run at or below the baseline ends the streak. Only successful runs count
+    - The check shows how many runs in a row are over the baseline
+- Page scripts - To learn Instagram's GraphQL parameters, gallery-dl reads about 9 script files from `static.cdninstagram.com` and keeps the result in its cache file `cache.sqlite3` for 24 hours, for all accounts together. These requests are left out of the request count, so the daily read does not look like extra requests, and are counted on their own
+    - Where they appear - The **Measured requests** part of a check shows the requests of the newest run that read the scripts and how many runs read them in the last 24 hours. A check that had more runs than that shows a `script reads a day` chip, the **Downloads per hour** card shows the same for each site, and a baseline run says how many script requests it made
+    - An alert is raised when more runs of a check than **Alert when more than this many runs a day read Instagram's page scripts** (2 by default) read the page scripts within 24 hours, because gallery-dl should do it about once a day. Its cache may be turned off (`cache.file` set to null), not writable, cleared, or a different cache file may be used. The alert flashes the tabs like the other alerts
+    - A second, informational alert is raised when a read takes more than twice as many requests as the one before, which can mean that Instagram changed its scripts
+- Alerts flash - While alerts that the **Rates** page has not shown yet exist, the **Settings** tab and the **Rates** page button pulse, until the **Rates** page is opened
+
+### Downloads per hour card
+
+- Shown once a site with a wait between downloads has downloaded a file. Lists each such site with the files it downloaded in the last hour and in the last 24 hours, and the most the site's wait allows in an hour
+    - An alert is raised when a site downloads more than that allows by 3 or more files
+    - Under each site, the runs of its gallery-dl and yt-dlp downloads, with the requests of the last run and the baseline
+    - Files saved directly are counted exactly. The count is kept in `rates.json`
+
+### Request counting card
+
+- **Alert when more than this many runs in a row make extra requests** - A dropdown with 3, 5, 8, 10, 15 and 20. It is 5 by default
+- **Alert when more than this many runs a day read Instagram's page scripts** - A dropdown with 1, 2, 3, 5 and 8. It is 2 by default. See Page scripts above
+- **yt-dlp requests are counted from** - A dropdown with **"Downloading ..." notes** and **--print-traffic**. It is **"Downloading ..." notes** by default
+- The settings are saved in `rates.json`
 
 ### Recommendations
 
@@ -2178,8 +2222,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - The last run timed out, most recent runs failed, or recent runs are taking at least 1.5 times as long as the older baseline
     - A run that is still running past the limit learned for it
 - TikTok accounts that have not posted for 3 weeks - TikTok is walked back one week per request until posts are found, so each of these adds about one request per week of silence to every check. Reported without a button
-- Calibration - The options changed since the last calibration, the last calibration failed, or it counted more or fewer requests than the model expected
-- Sites with no extractor model are listed with assumed counts and a note to calibrate
+- Baseline - The options changed since the last baseline run, the last baseline run failed, or it counted more or fewer requests than the model expected
+- Sites with no extractor model are listed with assumed counts and a note to run the baseline
 
 ### Try options
 
@@ -2279,7 +2323,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - `crash.log` - Holds the panics that were recorded, reports of previous sessions that did not exit cleanly, and how the watcher saw jj-dlp exit (see [Crash log](#crash-log))
     - `session.json` - Exists while jj-dlp is running and is removed when it exits cleanly (see [Crash log](#crash-log))
     - `perf.log` - Written only when jj-dlp is started with `--perf` (see [Command-line modes](#command-line-modes))
-    - `rates.json` - Written only when jj-dlp is started with `--experimental`. Holds the learned history of each check, the wait settings of each site, the calibration results and the recent unusual runs (see [Rates](#rates-experimental))
+    - `rates.json` - Written only when jj-dlp is started with `--experimental`. Holds the learned history of each check, the wait settings of each site, the baseline results, the recent unusual runs, the request counting settings and the downloads of each site in the last 24 hours (see [Rates](#rates-experimental))
     - `logs` folder - Holds the log files (see [Log files](#log-files))
     - `sidecars` folder - Holds one small file per recording streamer, used by the recording file checks (see [Sidecar files](#sidecar-files))
     - `post_sidecars` folder - Holds a small file for each post that is downloading, used to find the downloaded file (see [Posts](#posts))
@@ -2414,6 +2458,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - While it is off, new lines are held back and the switch shows how many (example: `Follow (3 new)`). Turning it on adds them and scrolls to the newest line
         - **Wrap** switch - Wraps long lines. With it off, long lines stay on one line. It is saved, and applies to every file. It is separate from the **Wrap** switch on the Processes tab (see [Process panel](#process-panel-1))
         - **Copy** button - Copies the selected text, or the whole view when nothing is selected. Unavailable until a file is open
+        - **Unfiltered output** switch - Only shown with `--experimental`, to the left of **Open logs folder**. Off by default. While jj-dlp counts requests, yt-dlp and gallery-dl run with `--verbose`, and their verbose lines (debug lines and, with `--print-traffic`, the printed HTTP traffic and yt-dlp's `director:` and `requests:` lines) are removed before the output is written to the log files. With the switch on, the log files get the output as it was, which can show URLs, gallery-dl's session tokens and, with `--print-traffic`, cookies and stream tokens. The rest of jj-dlp never sees the verbose lines. It is saved in `rates.json`
         - **Open logs folder** button - Shown beside **Copy**. Opens the `logs` folder inside the settings folder, and creates it if it does not exist
             - With a file open, the file is selected in the folder on Windows and macOS, and on Linux the folder is opened
             - Available while no file is open

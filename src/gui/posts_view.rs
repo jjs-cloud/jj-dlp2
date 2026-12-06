@@ -5,7 +5,7 @@ use super::prefs;
 use super::skin::{self, BtnKind, Skin};
 use super::view::{btn_label, card_box, chip, clip, fmt_ago, muted, t, warn_text};
 use super::{App, Msg};
-use crate::policy::posts::{self, Post, PostLister, PostSite, PostState, Preset};
+use crate::policy::posts::{self, PhotoDownloader, Post, PostLister, PostSite, PostState, Preset, VideoDownloader};
 use iced::widget::text::Wrapping;
 use iced::widget::text_editor::{self, Action};
 use iced::widget::{Column, Row, Space, button, column, container, pick_list, row, scrollable, slider, stack, text_editor as editor, text_input, toggler};
@@ -39,6 +39,11 @@ fn badge<'a>(label: String, color: Color) -> Element<'a, Msg> {
             ..Default::default()
         })
         .into()
+}
+
+/// `mm:ss`, or `h:mm:ss` from an hour up, for a countdown.
+fn fmt_countdown(secs: u64) -> String {
+    if secs >= 3600 { format!("{}:{:02}:{:02}", secs / 3600, (secs / 60) % 60, secs % 60) } else { format!("{:02}:{:02}", secs / 60, secs % 60) }
 }
 
 /// True for a file path with an image extension.
@@ -317,8 +322,15 @@ impl App {
         };
         let image = post.file.as_deref().is_none_or(is_image_path);
         let bottom_left: Element<'a, Msg> = if post.photo && image { photo_badge() } else { Space::new().into() };
+        let middle: Element<'a, Msg> = match (post.state, post.wait_until) {
+            (PostState::Queued, Some(at)) => container(badge(format!("Waiting {} before downloading", fmt_countdown(at.saturating_sub(self.now))), Color::WHITE))
+                .center_x(Length::Fill)
+                .center_y(Length::Fill)
+                .into(),
+            _ => Space::new().height(Length::Fill).into(),
+        };
         let overlay = container(
-            column![top, Space::new().height(Length::Fill), row![bottom_left, Space::new().width(Length::Fill), bottom].align_y(Alignment::End)],
+            column![top, middle, row![bottom_left, Space::new().width(Length::Fill), bottom].align_y(Alignment::End)],
         )
         .padding(6)
         .width(iw)
@@ -434,8 +446,9 @@ impl App {
         let base = saved.cloned().unwrap_or_default();
         let dirty = saved.is_none() || d.differs_from(&base);
         let valid = d.valid(&self.settings.notifications.ntfy_topic);
-        let (gallery, downloads) = (d.gallery_on(), d.gallery_downloads());
-        let ytdlp_unused = downloads;
+        let gallery = d.gallery_on();
+        let (experimental, traffic) = (crate::experimental::enabled(), crate::rates::settings().ytdlp_count == crate::rates::store::YtCount::Traffic);
+        let ytdlp_unused = gallery && d.video_downloader != VideoDownloader::YtDlp;
 
         let identity = row![
             cell(input("Site name (example: TikTok)", "", &d.name, SiteField::Name, d.name.trim().is_empty()), Length::FillPortion(1)),
@@ -483,7 +496,30 @@ impl App {
             pick_list(PostLister::ALL, Some(d.post_lister), move |l: PostLister| send(PostsMsg::Site(id, SiteField::PostLister(l)))).padding(5).text_size(13).width(Length::Fill),
         ]
         .spacing(2);
-        let gallery_col = column![
+        let photo_picker = column![
+            muted(&s, "Photo Downloader:"),
+            pick_list(PhotoDownloader::ALL, Some(d.photo_downloader), move |v: PhotoDownloader| send(PostsMsg::Site(id, SiteField::PhotoDownloader(v)))).padding(5).text_size(13).width(Length::Fill),
+        ]
+        .spacing(2);
+        let video_picker = column![
+            muted(&s, "Video Downloader:"),
+            pick_list(VideoDownloader::ALL, Some(d.video_downloader), move |v: VideoDownloader| send(PostsMsg::Site(id, SiteField::VideoDownloader(v)))).padding(5).text_size(13).width(Length::Fill),
+        ]
+        .spacing(2);
+        let downloaders = row![
+            cell(photo_picker.into(), Length::FillPortion(1)),
+            cell(video_picker.into(), Length::FillPortion(1)),
+            cell(
+                input_when("Seconds to wait between downloads", &posts::DEFAULT_DOWNLOAD_WAIT_SECS.to_string(), &d.download_wait, SiteField::DownloadWait, d.bad_download_wait(), gallery),
+                Length::FillPortion(1),
+            ),
+            cell(
+                input_when("Up to this many random extra seconds", &posts::DEFAULT_DOWNLOAD_JITTER_SECS.to_string(), &d.download_jitter, SiteField::DownloadJitter, d.bad_download_wait(), gallery),
+                Length::FillPortion(1),
+            ),
+        ]
+        .spacing(8);
+        let mut gallery_col = column![
             row![
                 cell(lister_picker.into(), Length::FillPortion(1)),
                 cell(
@@ -493,7 +529,7 @@ impl App {
             ]
             .spacing(8),
             input_when(
-                "gallery-dl listing arguments ({url} = profile URL)",
+                if experimental { "gallery-dl listing arguments ({url} = profile URL) (Note: --verbose and --sleep-request are injected as needed)" } else { "gallery-dl listing arguments ({url} = profile URL)" },
                 posts::DEFAULT_GALLERY_DL_ARGS,
                 &d.gallery_args,
                 SiteField::GalleryArgs,
@@ -501,7 +537,7 @@ impl App {
                 gallery,
             ),
             input_when(
-                "gallery-dl fast check arguments ({url} = profile URL)",
+                if experimental { "gallery-dl fast check arguments ({url} = profile URL) (Note: --verbose and --sleep-request are injected as needed)" } else { "gallery-dl fast check arguments ({url} = profile URL)" },
                 "",
                 &d.gallery_fast_args,
                 SiteField::GalleryFastArgs,
@@ -509,22 +545,22 @@ impl App {
                 gallery && d.gallery_fast,
             ),
             input_when(
-                "gallery-dl download arguments ({url} = post URL)",
+                if experimental { "gallery-dl download arguments ({url} = post URL) (Note: --verbose and --sleep-request are injected as needed)" } else { "gallery-dl download arguments ({url} = post URL)" },
                 posts::DEFAULT_GALLERY_DL_DOWNLOAD_ARGS,
                 &d.gallery_download_args,
                 SiteField::GalleryDownloadArgs,
                 d.bad_gallery_download_args(),
-                downloads,
+                d.gallery_downloads(),
             ),
         ]
         .spacing(10);
+        if gallery {
+            gallery_col = gallery_col.push(downloaders);
+        }
 
         let toggles = Row::new()
             .spacing(16)
             .push(toggle_when("Fast check latest post", d.gallery_fast, SiteField::GalleryFast, gallery))
-            .push(toggle_when("Download posts with gallery-dl", d.gallery_download, SiteField::GalleryDownload, gallery))
-            .push(toggle_when("Download photos directly", d.gallery_photos, SiteField::GalleryPhotos, gallery && !downloads))
-            .push(toggle_when("Download videos directly", d.gallery_videos, SiteField::GalleryVideos, gallery && !downloads))
             .push(toggle("Use TikTok Photos scraper", d.tiktok_photos, SiteField::TiktokPhotos))
             .push(toggle("Download new posts automatically", d.auto_download, SiteField::AutoDownload))
             .push(toggle("Download existing posts when an account is first checked", d.backfill, SiteField::Backfill))
@@ -600,8 +636,28 @@ impl App {
             toggles,
             stream,
             players,
-            args("yt-dlp listing arguments ({url} = profile URL)", posts::DEFAULT_CHECKER_ARGS, &d.checker, SiteField::Checker, !ytdlp_unused),
-            args("yt-dlp download arguments ({url} = post URL, {dir} = download folder)", posts::DEFAULT_DOWNLOAD_ARGS, &d.download, SiteField::Download, !ytdlp_unused),
+            args(
+                match (experimental, traffic) {
+                    (false, _) => "yt-dlp listing arguments ({url} = profile URL)",
+                    (true, false) => "yt-dlp listing arguments ({url} = profile URL) (Note: --verbose and --sleep-requests are injected as needed)",
+                    (true, true) => "yt-dlp listing arguments ({url} = profile URL) (Note: --verbose, --print-traffic and --sleep-requests are injected as needed)",
+                },
+                posts::DEFAULT_CHECKER_ARGS,
+                &d.checker,
+                SiteField::Checker,
+                !ytdlp_unused,
+            ),
+            args(
+                match (experimental, traffic) {
+                    (false, _) => "yt-dlp download arguments ({url} = post URL, {dir} = download folder)",
+                    (true, false) => "yt-dlp download arguments ({url} = post URL, {dir} = download folder) (Note: --verbose and --sleep-requests are injected as needed)",
+                    (true, true) => "yt-dlp download arguments ({url} = post URL, {dir} = download folder) (Note: --verbose, --print-traffic and --sleep-requests are injected as needed)",
+                },
+                posts::DEFAULT_DOWNLOAD_ARGS,
+                &d.download,
+                SiteField::Download,
+                !ytdlp_unused,
+            ),
             actions,
         ]
         .spacing(10);

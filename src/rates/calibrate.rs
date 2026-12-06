@@ -2,7 +2,8 @@
 
 use super::args::Tool;
 use super::scan;
-use super::store::{Calibration, RowKey};
+use super::store::{self, Calibration, RowKey, YtCount};
+use super::verbose;
 use crate::api::now_secs;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -42,14 +43,12 @@ async fn drain<R: AsyncRead + Unpin>(mut pipe: R) -> (Vec<u8>, u64) {
 }
 
 fn failed(spec: &ProbeSpec, secs: f64, error: String) -> Calibration {
-    Calibration { at: now_secs(), args_hash: spec.args_hash, subject: spec.subject.clone(), requests: 0, secs, sleep_secs: 0.0, entries: 0, bytes: 0, active: false, lines: Vec::new(), error: Some(error) }
+    Calibration { at: now_secs(), args_hash: spec.args_hash, subject: spec.subject.clone(), requests: 0, secs, sleep_secs: 0.0, entries: 0, bytes: 0, active: false, lines: Vec::new(), error: Some(error), scripts: 0 }
 }
 
 /// Runs the probe with verbose output and counts the request lines.
 pub async fn probe(spec: ProbeSpec) -> (RowKey, Calibration) {
-    let mut args = spec.args.clone();
-    let verbose = if spec.tool == Tool::YtDlp { "--no-quiet" } else { "-v" };
-    args.insert(0, verbose.to_string());
+    let args = verbose::inject(spec.tool, spec.args.clone());
     let exe = crate::engine::exepath::resolve(&spec.exe).exe;
     let mut cmd = Command::new(&exe);
     cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
@@ -74,25 +73,20 @@ pub async fn probe(spec: ProbeSpec) -> (RowKey, Calibration) {
     let mut counts = scan::count(&out);
     counts.bytes = out_total;
     let text = format!("{}\n{}", String::from_utf8_lossy(&out), String::from_utf8_lossy(&err));
-    let (requests, sleep_secs, lines) = count_requests(spec.tool, &text);
+    let (requests, sleep_secs, lines) = count_requests(spec.tool, store::settings().ytdlp_count, &text);
     let _ = err_total;
-    let cal = Calibration { at: now_secs(), args_hash: spec.args_hash, subject: spec.subject.clone(), requests, secs, sleep_secs, entries: counts.entries(), bytes: counts.bytes, active: counts.entries() > 0, lines, error: None };
+    let scripts = verbose::count_scripts(spec.tool, text.lines());
+    let cal = Calibration { at: now_secs(), args_hash: spec.args_hash, subject: spec.subject.clone(), requests, secs, sleep_secs, entries: counts.entries(), bytes: counts.bytes, active: counts.entries() > 0, lines, error: None, scripts };
     (spec.key, cal)
 }
 
 /// Counts the request lines in verbose output, returning the count, the seconds slept and the lines.
-pub fn count_requests(tool: Tool, text: &str) -> (u32, f64, Vec<String>) {
-    let (mut requests, mut slept) = (0u32, 0.0f64);
+pub fn count_requests(tool: Tool, mode: YtCount, text: &str) -> (u32, f64, Vec<String>) {
+    let mut slept = 0.0f64;
     let mut lines = Vec::new();
     for line in text.lines() {
         let l = line.trim();
-        let is_request = match tool {
-            Tool::YtDlp => l.starts_with('[') && l.contains("Downloading") && !l.starts_with("[download]") && !l.contains("Downloading item") && !l.contains(" items of "),
-            Tool::GalleryDl => l.contains(" HTTP/1.1\"") || l.contains(" HTTP/2\""),
-        };
-        if is_request {
-            requests += 1;
-        }
+        let is_request = verbose::is_request_line(tool, mode, l);
         if let Some(pos) = l.find("Sleeping ") {
             let rest = &l[pos + "Sleeping ".len()..];
             if let Some(v) = rest.split_whitespace().next().and_then(|v| v.parse::<f64>().ok()) {
@@ -103,7 +97,7 @@ pub fn count_requests(tool: Tool, text: &str) -> (u32, f64, Vec<String>) {
             lines.push(l.chars().take(160).collect());
         }
     }
-    (requests, slept, lines)
+    (verbose::count_lines(tool, mode, text.lines()), slept, lines)
 }
 
 #[cfg(test)]
@@ -113,7 +107,7 @@ mod tests {
     #[test]
     fn counts_ytdlp_request_notes() {
         let text = "[twitch:stream] x: Downloading stream GraphQL\n[download] Downloading item 1 of 2\n[youtube:tab] x: Downloading webpage\n[generic] Sleeping 1.5 seconds ...\n{\"id\": 1}\n";
-        let (n, slept, lines) = count_requests(Tool::YtDlp, text);
+        let (n, slept, lines) = count_requests(Tool::YtDlp, YtCount::Notes, text);
         assert_eq!(n, 2);
         assert_eq!(slept, 1.5);
         assert_eq!(lines.len(), 3);
@@ -122,7 +116,7 @@ mod tests {
     #[test]
     fn counts_gallery_requests() {
         let text = "[urllib3.connectionpool][debug] https://www.instagram.com:443 \"POST /graphql/query HTTP/1.1\" 200 None\n[instagram][debug] Sleeping 8.45 seconds (request)\n";
-        let (n, slept, _) = count_requests(Tool::GalleryDl, text);
+        let (n, slept, _) = count_requests(Tool::GalleryDl, YtCount::Notes, text);
         assert_eq!(n, 1);
         assert!((slept - 8.45).abs() < 1e-9);
     }

@@ -1571,6 +1571,9 @@ impl App {
             Msg::Tick(_) => {
                 crate::perf::heartbeat();
                 crate::rates::tick();
+                if self.tab == Tab::Settings && self.settings_tab == SettingsTab::Rates {
+                    crate::rates::store::mark_alerts_seen();
+                }
                 if crate::perf::enabled() {
                     crate::perf::set_context(self.perf_context());
                 }

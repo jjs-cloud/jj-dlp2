@@ -2,7 +2,8 @@
 
 use super::{prefs, App, Msg};
 use crate::api::now_secs;
-use crate::policy::posts::{Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, MIN_INTERVAL_SECS};
+use crate::policy::posts::{PhotoDownloader, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, VideoDownloader, MIN_INTERVAL_SECS};
+use crate::policy::posts::{DEFAULT_DOWNLOAD_JITTER_SECS, DEFAULT_DOWNLOAD_WAIT_SECS};
 use crate::policy::PolicyCommand;
 use iced::widget::text_editor::{Action, Content, Edit};
 use iced::Task;
@@ -12,6 +13,8 @@ use std::path::PathBuf;
 /// Cards shown before "Show more" is pressed, and added by each press.
 pub const PAGE: usize = 40;
 const STATUS_SECS: u64 = 5;
+/// Longest wait or jitter between downloads that can be set, in seconds.
+const MAX_DOWNLOAD_WAIT_SECS: u64 = 86_400;
 /// Draft key for the unsaved blank site; real site ids start at 1.
 pub const NEW_SITE: SiteId = 0;
 
@@ -93,13 +96,14 @@ pub struct SiteDraft {
     pub checker: Content,
     pub download: Content,
     pub post_lister: PostLister,
-    pub gallery_photos: bool,
-    pub gallery_videos: bool,
+    pub photo_downloader: PhotoDownloader,
+    pub video_downloader: VideoDownloader,
+    pub download_wait: String,
+    pub download_jitter: String,
     pub gallery_exe: String,
     pub gallery_args: String,
     pub gallery_fast: bool,
     pub gallery_fast_args: String,
-    pub gallery_download: bool,
     pub gallery_download_args: String,
     pub tiktok_photos: bool,
     pub paused: bool,
@@ -130,13 +134,14 @@ impl SiteDraft {
             checker: Content::with_text(&site.checker_args),
             download: Content::with_text(&site.download_args),
             post_lister: site.post_lister,
-            gallery_photos: site.gallery_dl_photos,
-            gallery_videos: site.gallery_dl_videos,
+            photo_downloader: site.photo_downloader,
+            video_downloader: site.video_downloader,
+            download_wait: site.download_wait_secs.to_string(),
+            download_jitter: site.download_jitter_secs.to_string(),
             gallery_exe: site.gallery_dl_path.clone(),
             gallery_args: site.gallery_dl_args.clone(),
             gallery_fast: site.gallery_dl_fast,
             gallery_fast_args: site.gallery_dl_fast_args.clone(),
-            gallery_download: site.gallery_dl_download,
             gallery_download_args: site.gallery_dl_download_args.clone(),
             tiktok_photos: site.use_tiktok_photos,
             paused: site.paused,
@@ -165,7 +170,11 @@ impl SiteDraft {
             "" => Some(None),
             t => t.parse::<u64>().ok().filter(|n| *n >= min).map(Some),
         };
-        if self.name.trim().is_empty() || self.url_template.trim().is_empty() || self.bad_gallery_args() || self.bad_gallery_fast_args() || self.bad_gallery_download_args() {
+        let seconds = |text: &str, default: u64| match text.trim() {
+            "" => Some(default),
+            t => t.parse::<u64>().ok().filter(|n| *n <= MAX_DOWNLOAD_WAIT_SECS),
+        };
+        if self.name.trim().is_empty() || self.url_template.trim().is_empty() || self.bad_download_wait() || self.bad_gallery_args() || self.bad_gallery_fast_args() || self.bad_gallery_download_args() {
             return None;
         }
         Some(PostSite {
@@ -180,13 +189,14 @@ impl SiteDraft {
             checker_args: self.checker.text(),
             download_args: self.download.text(),
             post_lister: self.post_lister,
-            gallery_dl_photos: self.gallery_photos,
-            gallery_dl_videos: self.gallery_videos,
+            photo_downloader: self.photo_downloader,
+            video_downloader: self.video_downloader,
+            download_wait_secs: seconds(&self.download_wait, DEFAULT_DOWNLOAD_WAIT_SECS)?,
+            download_jitter_secs: seconds(&self.download_jitter, DEFAULT_DOWNLOAD_JITTER_SECS)?,
             gallery_dl_path: self.gallery_exe.clone(),
             gallery_dl_args: self.gallery_args.clone(),
             gallery_dl_fast: self.gallery_fast,
             gallery_dl_fast_args: self.gallery_fast_args.clone(),
-            gallery_dl_download: self.gallery_download,
             gallery_dl_download_args: self.gallery_download_args.clone(),
             use_tiktok_photos: self.tiktok_photos,
             paused: self.paused,
@@ -210,9 +220,14 @@ impl SiteDraft {
         self.post_lister == PostLister::GalleryDl
     }
 
-    /// True when gallery-dl also downloads this site's posts.
+    /// True when gallery-dl also downloads photos or videos of this site.
     pub fn gallery_downloads(&self) -> bool {
-        self.gallery_on() && self.gallery_download
+        self.gallery_on() && (self.photo_downloader == PhotoDownloader::GalleryDl || self.video_downloader == VideoDownloader::GalleryDl)
+    }
+
+    /// True while the wait or the jitter is filled in with something that is not a number of seconds.
+    pub fn bad_download_wait(&self) -> bool {
+        self.gallery_on() && [&self.download_wait, &self.download_jitter].iter().any(|t| !t.trim().is_empty() && t.trim().parse::<u64>().map_or(true, |n| n > MAX_DOWNLOAD_WAIT_SECS))
     }
 
     /// True while gallery-dl lists and its listing arguments are filled in without `{url}`.
@@ -483,13 +498,14 @@ pub enum SiteField {
     Checker(Action),
     Download(Action),
     PostLister(PostLister),
-    GalleryPhotos(bool),
-    GalleryVideos(bool),
+    PhotoDownloader(PhotoDownloader),
+    VideoDownloader(VideoDownloader),
+    DownloadWait(String),
+    DownloadJitter(String),
     GalleryExe(String),
     GalleryArgs(String),
     GalleryFast(bool),
     GalleryFastArgs(String),
-    GalleryDownload(bool),
     GalleryDownloadArgs(String),
     TiktokPhotos(bool),
     Paused(bool),
@@ -726,8 +742,10 @@ impl App {
             SiteField::AutoLimit(v) => d.auto_limit = v,
             SiteField::AutoSecs(v) => d.auto_secs = v,
             SiteField::PostLister(v) => d.post_lister = v,
-            SiteField::GalleryPhotos(v) => d.gallery_photos = v,
-            SiteField::GalleryVideos(v) => d.gallery_videos = v,
+            SiteField::PhotoDownloader(v) => d.photo_downloader = v,
+            SiteField::VideoDownloader(v) => d.video_downloader = v,
+            SiteField::DownloadWait(v) => d.download_wait = v,
+            SiteField::DownloadJitter(v) => d.download_jitter = v,
             SiteField::GalleryExe(v) => d.gallery_exe = v,
             SiteField::GalleryArgs(v) => d.gallery_args = v,
             SiteField::GalleryFast(v) => {
@@ -737,7 +755,6 @@ impl App {
                 }
             }
             SiteField::GalleryFastArgs(v) => d.gallery_fast_args = v,
-            SiteField::GalleryDownload(v) => d.gallery_download = v,
             SiteField::GalleryDownloadArgs(v) => d.gallery_download_args = v,
             SiteField::TiktokPhotos(v) => d.tiktok_photos = v,
             SiteField::Paused(v) => d.paused = v,

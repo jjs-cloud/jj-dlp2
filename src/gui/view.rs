@@ -544,10 +544,16 @@ impl App {
         )
     }
 
+    /// True while Rates alerts were raised that the Rates tab has not shown yet.
+    pub(super) fn rates_alert(&self) -> bool {
+        crate::experimental::enabled() && crate::rates::store::unseen_alerts() > 0
+    }
+
     fn tabs(&self, s: Skin) -> Element<'_, Msg> {
         let alert = self.monitor_alert();
+        let rates_alert = self.rates_alert();
         let tab = |label: String, which: Tab| {
-            let pulsing = alert && which == Tab::Livestreams;
+            let pulsing = (alert && which == Tab::Livestreams) || (rates_alert && which == Tab::Settings);
             let kind = if self.tab == which {
                 BtnKind::TabActive
             } else {
@@ -926,6 +932,7 @@ impl App {
             || crate::settings::load_problem().is_some()
             || crate::policy::posts::load_problem().is_some()
             || self.monitor_alert()
+            || self.rates_alert()
             || (self.outline_posts && self.tab == Tab::Posts && !p.checking_accounts.is_empty())
             || (self.outline_streamers && self.tab == Tab::Livestreams && !self.checking.is_empty())
             || (p.add_choice().is_some() && p.cfg.sites.iter().all(|x| x.accounts.is_empty()))
@@ -2111,7 +2118,13 @@ impl App {
         .spacing(8)
         .align_y(Alignment::Center);
         if crate::experimental::enabled() {
-            switcher = switcher.push(switch("Rates", SettingsTab::Rates));
+            let (on, alert) = (self.settings_tab == SettingsTab::Rates, self.rates_alert());
+            let rates = button(t(&s, "Rates").size(13).color(if on || alert { s.bg } else { s.muted })).on_press(Msg::SetSettingsTab(SettingsTab::Rates)).padding([6.0, 16.0]);
+            switcher = switcher.push(if alert {
+                rates.style(skin::tab_alert(s, self.pulse()))
+            } else {
+                rates.style(skin::btn(s, if on { BtnKind::TabActive } else { BtnKind::TabIdle }))
+            });
         }
         let switcher = switcher
             .push(switch("Notifications", SettingsTab::Notifications))

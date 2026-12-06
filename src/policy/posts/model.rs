@@ -22,10 +22,18 @@ pub const DEFAULT_CHECKER_ARGS: &str = "--no-warnings --ignore-errors --flat-pla
 pub const DEFAULT_DOWNLOAD_ARGS: &str = r#"--no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
 /// gallery-dl listing arguments used when a site's own are blank; `{url}` is the profile URL.
 pub const DEFAULT_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --dump-json --post-range 1-5 {url}";
+/// Seconds a paced site waits between downloads unless its own setting says otherwise.
+pub const DEFAULT_DOWNLOAD_WAIT_SECS: u64 = 30;
+/// Longest random seconds added to each wait unless the site's own setting says otherwise.
+pub const DEFAULT_DOWNLOAD_JITTER_SECS: u64 = 15;
+/// Wait and jitter of the Instagram template.
+const INSTAGRAM_DOWNLOAD_WAIT: (u64, u64) = (45, 30);
+/// Wait and jitter of the X and Snapchat templates.
+const FAST_SITE_DOWNLOAD_WAIT: (u64, u64) = (15, 10);
 /// Twitter/X listing arguments: the profile's `/tweets`.
 const TWITTER_X_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --dump-json --post-range 1-5 {url}/tweets";
 /// Instagram listing arguments: posts without pinned posts.
-const INSTAGRAM_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-5 {url}";
+const INSTAGRAM_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-12 {url}";
 /// Fast check arguments of the Instagram template: the newest post.
 const INSTAGRAM_GALLERY_DL_FAST_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-1 {url}";
 /// Snapchat listing arguments: the profile page, whose first message holds the live story.
@@ -82,6 +90,57 @@ impl fmt::Display for PostLister {
             PostLister::Off => "yt-dlp",
             PostLister::BasicHtml => "Basic HTML scraper (X only)",
             PostLister::GalleryDl => "gallery-dl",
+        })
+    }
+}
+
+/// What downloads the photos of a gallery-dl listed site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum PhotoDownloader {
+    /// The app saves each image from the link in the listing.
+    #[default]
+    Direct,
+    /// gallery-dl downloads each image.
+    GalleryDl,
+}
+
+impl PhotoDownloader {
+    /// Every choice, in dropdown order.
+    pub const ALL: [PhotoDownloader; 2] = [PhotoDownloader::Direct, PhotoDownloader::GalleryDl];
+}
+
+impl fmt::Display for PhotoDownloader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            PhotoDownloader::Direct => "Direct",
+            PhotoDownloader::GalleryDl => "gallery-dl",
+        })
+    }
+}
+
+/// What downloads the videos of a gallery-dl listed site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum VideoDownloader {
+    /// The app saves the pre-merged video from the link in the listing.
+    Direct,
+    /// gallery-dl downloads each video, using its own default format.
+    GalleryDl,
+    /// yt-dlp downloads each video.
+    #[default]
+    YtDlp,
+}
+
+impl VideoDownloader {
+    /// Every choice, in dropdown order.
+    pub const ALL: [VideoDownloader; 3] = [VideoDownloader::Direct, VideoDownloader::GalleryDl, VideoDownloader::YtDlp];
+}
+
+impl fmt::Display for VideoDownloader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            VideoDownloader::Direct => "Direct",
+            VideoDownloader::GalleryDl => "gallery-dl",
+            VideoDownloader::YtDlp => "yt-dlp",
         })
     }
 }
@@ -216,11 +275,14 @@ pub struct PostSite {
     /// What lists the profiles instead of the checker command.
     #[serde(alias = "x_helper")]
     pub post_lister: PostLister,
-    /// Saves the images of photo posts listed by gallery-dl directly, one post per image, when yt-dlp downloads.
-    #[serde(alias = "use_x_photos")]
-    pub gallery_dl_photos: bool,
-    /// Saves the video snaps listed by gallery-dl directly, one post per snap.
-    pub gallery_dl_videos: bool,
+    /// What downloads the photos of a gallery-dl listed site.
+    pub photo_downloader: PhotoDownloader,
+    /// What downloads the videos of a gallery-dl listed site.
+    pub video_downloader: VideoDownloader,
+    /// Seconds a gallery-dl listed site waits after a download before the next one.
+    pub download_wait_secs: u64,
+    /// Longest random seconds added to each wait.
+    pub download_jitter_secs: u64,
     /// Blank uses `DEFAULT_GALLERY_DL_EXE`.
     pub gallery_dl_path: String,
     /// Blank uses `DEFAULT_GALLERY_DL_ARGS`.
@@ -229,8 +291,6 @@ pub struct PostSite {
     pub gallery_dl_fast: bool,
     /// Arguments of the fast check; required while it is on.
     pub gallery_dl_fast_args: String,
-    /// Downloads posts with gallery-dl instead of yt-dlp or direct image downloads.
-    pub gallery_dl_download: bool,
     /// Blank uses `DEFAULT_GALLERY_DL_DOWNLOAD_ARGS`.
     pub gallery_dl_download_args: String,
     /// Saves the images of TikTok photo posts from the post page, one post per image.
@@ -280,13 +340,14 @@ impl Default for PostSite {
             interval_secs: None,
             checker_args: String::new(),
             post_lister: PostLister::Off,
-            gallery_dl_photos: true,
-            gallery_dl_videos: false,
+            photo_downloader: PhotoDownloader::Direct,
+            video_downloader: VideoDownloader::YtDlp,
+            download_wait_secs: DEFAULT_DOWNLOAD_WAIT_SECS,
+            download_jitter_secs: DEFAULT_DOWNLOAD_JITTER_SECS,
             gallery_dl_path: String::new(),
             gallery_dl_args: String::new(),
             gallery_dl_fast: false,
             gallery_dl_fast_args: String::new(),
-            gallery_dl_download: false,
             gallery_dl_download_args: String::new(),
             use_tiktok_photos: false,
             download_args: String::new(),
@@ -363,6 +424,10 @@ impl PostSite {
                 url_template: TWITTER_X_URL_TEMPLATE.into(),
                 post_lister: PostLister::GalleryDl,
                 gallery_dl_args: TWITTER_X_GALLERY_DL_ARGS.into(),
+                photo_downloader: PhotoDownloader::Direct,
+                video_downloader: VideoDownloader::YtDlp,
+                download_wait_secs: FAST_SITE_DOWNLOAD_WAIT.0,
+                download_jitter_secs: FAST_SITE_DOWNLOAD_WAIT.1,
                 ..Default::default()
             },
             Preset::Instagram => PostSite {
@@ -373,8 +438,11 @@ impl PostSite {
                 gallery_dl_args: INSTAGRAM_GALLERY_DL_ARGS.into(),
                 gallery_dl_fast: true,
                 gallery_dl_fast_args: INSTAGRAM_GALLERY_DL_FAST_ARGS.into(),
-                gallery_dl_download: true,
                 gallery_dl_download_args: DEFAULT_GALLERY_DL_DOWNLOAD_ARGS.into(),
+                photo_downloader: PhotoDownloader::Direct,
+                video_downloader: VideoDownloader::Direct,
+                download_wait_secs: INSTAGRAM_DOWNLOAD_WAIT.0,
+                download_jitter_secs: INSTAGRAM_DOWNLOAD_WAIT.1,
                 ..Default::default()
             },
             Preset::Snapchat => PostSite {
@@ -383,8 +451,11 @@ impl PostSite {
                 url_template: SNAPCHAT_URL_TEMPLATE.into(),
                 post_lister: PostLister::GalleryDl,
                 gallery_dl_args: SNAPCHAT_GALLERY_DL_ARGS.into(),
-                gallery_dl_videos: true,
                 gallery_dl_download_args: DEFAULT_GALLERY_DL_DOWNLOAD_ARGS.into(),
+                photo_downloader: PhotoDownloader::Direct,
+                video_downloader: VideoDownloader::Direct,
+                download_wait_secs: FAST_SITE_DOWNLOAD_WAIT.0,
+                download_jitter_secs: FAST_SITE_DOWNLOAD_WAIT.1,
                 ..Default::default()
             },
             Preset::Blank => PostSite::default(),
@@ -427,9 +498,20 @@ impl PostSite {
         if t.is_empty() { DEFAULT_GALLERY_DL_DOWNLOAD_ARGS } else { t }
     }
 
-    /// True when gallery-dl lists the profiles and also downloads the posts.
+    /// True when gallery-dl lists the profiles and also downloads photos or videos.
     pub fn gallery_dl_downloads(&self) -> bool {
-        self.post_lister == PostLister::GalleryDl && self.gallery_dl_download
+        self.post_lister == PostLister::GalleryDl && (self.photo_downloader == PhotoDownloader::GalleryDl || self.video_downloader == VideoDownloader::GalleryDl)
+    }
+
+    /// True when the site's downloads go through one site-wide paced queue.
+    pub fn paces_downloads(&self) -> bool {
+        self.post_lister == PostLister::GalleryDl
+    }
+
+    /// Seconds to wait before the next download: the wait plus a random share of the jitter.
+    pub fn next_download_wait(&self) -> std::time::Duration {
+        let jitter = if self.download_jitter_secs == 0 { 0 } else { crate::delay::random_u64() % (self.download_jitter_secs + 1) };
+        std::time::Duration::from_secs(self.download_wait_secs.saturating_add(jitter))
     }
 
     pub fn m3u8_or_default(&self) -> &str {
@@ -592,13 +674,23 @@ pub struct Post {
     /// Video link of a snap listed by gallery-dl, saved when it is listed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub video_url: Option<String>,
-    /// Position of a Snapchat snap in its story, counting from 1; 0 for other posts.
+    /// Position of a file in its post or story, counting from 1; 0 for other posts.
     #[serde(skip_serializing_if = "is_zero")]
     pub num: u32,
+    /// True once an expired link sent the card's account for a fresh listing.
+    #[serde(skip_serializing_if = "is_false")]
+    pub relisted: bool,
+    /// Unix time the card's download starts, set only on the next card of a paced site.
+    #[serde(skip)]
+    pub wait_until: Option<u64>,
 }
 
 fn is_zero(n: &u32) -> bool {
     *n == 0
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 impl Post {
@@ -649,8 +741,10 @@ pub struct Entry {
     pub image_urls: Vec<String>,
     /// Video link of a snap listed by gallery-dl, for direct download.
     pub video_url: Option<String>,
-    /// Position of a Snapchat snap in its story, counting from 1; 0 for other posts.
+    /// Position of a file in its post or story, counting from 1; 0 for other posts.
     pub num: u32,
+    /// True for a photo file listed by gallery-dl.
+    pub photo: bool,
 }
 
 /// Parses one line of yt-dlp `--dump-json` output; `None` when it has no id or URL.
@@ -672,7 +766,7 @@ pub fn parse_entry(line: &str) -> Option<Entry> {
         v.get("thumbnails")?.as_array()?.iter().rev().find_map(|t| t.get("url")?.as_str().map(str::to_string))
     });
     let (posted_at, duration) = time_fields(&v);
-    Some(Entry { id, url, title, thumb_url, posted_at, duration, image_urls: Vec::new(), video_url: None, num: 0 })
+    Some(Entry { id, url, title, thumb_url, posted_at, duration, image_urls: Vec::new(), video_url: None, num: 0, photo: false })
 }
 
 /// Post time and duration in seconds from a yt-dlp JSON object.
@@ -952,7 +1046,7 @@ mod tests {
     fn twitter_x_preset_uses_gallery_dl_and_checks_every_900_seconds() {
         let site = PostSite::from_preset(Preset::TwitterX);
         assert_eq!(site.post_lister, PostLister::GalleryDl);
-        assert!(site.gallery_dl_photos && !site.gallery_dl_download);
+        assert_eq!((site.photo_downloader, site.video_downloader), (PhotoDownloader::Direct, VideoDownloader::YtDlp));
         assert_eq!(site.interval_or_default(), 900);
         assert_eq!(site.gallery_dl_args, TWITTER_X_GALLERY_DL_ARGS);
         assert!(site.gallery_dl_args.ends_with("{url}/tweets"));
@@ -999,7 +1093,7 @@ mod tests {
         let args = gallery_cmd(&site, "https://www.instagram.com/a/posts/");
         assert_eq!(args.last().map(String::as_str), Some("https://www.instagram.com/a"));
         assert_eq!(args.iter().filter(|a| a.contains("instagram.com")).count(), 1);
-        for flag in ["--resolve-json", "include=posts", "pinned=false", "1-5"] {
+        for flag in ["--resolve-json", "include=posts", "pinned=false", "1-12"] {
             assert!(args.iter().any(|a| a == flag), "missing {flag}");
         }
     }
@@ -1021,11 +1115,13 @@ mod tests {
     }
 
     #[test]
-    fn instagram_preset_lets_gallery_dl_list_and_download_every_900_seconds() {
+    fn instagram_preset_lists_with_gallery_dl_and_downloads_directly_every_900_seconds() {
         let site = PostSite::from_preset(Preset::Instagram);
         assert_eq!((site.name.as_str(), site.site_key.as_str()), ("Instagram", "instagram"));
         assert_eq!(site.interval_or_default(), 900);
-        assert!(site.gallery_dl_downloads());
+        assert!(!site.gallery_dl_downloads() && site.paces_downloads());
+        assert_eq!((site.photo_downloader, site.video_downloader), (PhotoDownloader::Direct, VideoDownloader::Direct));
+        assert_eq!((site.download_wait_secs, site.download_jitter_secs), (45, 30));
         assert_eq!(site.gallery_dl_download_or_default(), DEFAULT_GALLERY_DL_DOWNLOAD_ARGS);
         assert_eq!(site.account_from_input("@IceyWifey444").unwrap().url, "https://www.instagram.com/iceywifey444/");
         assert_eq!(site.account_from_input("https://www.instagram.com/ash/posts/").unwrap().name, "ash");
@@ -1036,7 +1132,7 @@ mod tests {
     fn snapchat_preset_lists_the_profile_and_downloads_snaps_directly() {
         let site = PostSite::from_preset(Preset::Snapchat);
         assert_eq!((site.name.as_str(), site.site_key.as_str(), site.interval_or_default()), ("Snapchat", "snapchat", 900));
-        assert_eq!((site.post_lister, site.gallery_dl_photos, site.gallery_dl_videos), (PostLister::GalleryDl, true, true));
+        assert_eq!((site.post_lister, site.photo_downloader, site.video_downloader), (PostLister::GalleryDl, PhotoDownloader::Direct, VideoDownloader::Direct));
         assert!(!site.gallery_dl_downloads() && !site.gallery_dl_fast);
         assert_eq!(site.account_from_input("@Charli").unwrap().url, "https://www.snapchat.com/@charli");
         assert_eq!(site.account_from_input("https://www.snapchat.com/@carlyjoy.b").unwrap().name, "carlyjoy.b");
@@ -1044,7 +1140,7 @@ mod tests {
         assert_eq!(args.last().map(String::as_str), Some("https://www.snapchat.com/@charli"));
         assert!(args.iter().any(|a| a == "--range") && args.iter().any(|a| a == "1-1"));
         assert!(!args.iter().any(|a| a == "--post-range"));
-        assert!(!PostSite::default().gallery_dl_videos);
+        assert_eq!(PostSite::default().video_downloader, VideoDownloader::YtDlp);
     }
 
     #[test]
@@ -1060,9 +1156,9 @@ mod tests {
     #[test]
     fn old_posts_json_without_the_new_fields_still_loads() {
         let site: PostSite = serde_json::from_str(r#"{"id":3,"name":"Twitter/X","use_x_scraper":true}"#).unwrap();
-        assert_eq!((site.post_lister, site.gallery_dl_photos, site.gallery_dl_download), (PostLister::Off, true, false));
+        assert_eq!((site.post_lister, site.photo_downloader, site.video_downloader), (PostLister::Off, PhotoDownloader::Direct, VideoDownloader::YtDlp));
         assert!(site.site_key.is_empty());
-        assert!(!site.gallery_dl_videos);
+        assert_eq!((site.download_wait_secs, site.download_jitter_secs), (DEFAULT_DOWNLOAD_WAIT_SECS, DEFAULT_DOWNLOAD_JITTER_SECS));
         let post: Post = serde_json::from_str(r#"{"id":"1"}"#).unwrap();
         assert!(post.image_urls.is_empty() && post.video_url.is_none() && post.num == 0);
         let saved = serde_json::to_string(&post).unwrap();
@@ -1070,10 +1166,21 @@ mod tests {
     }
 
     #[test]
-    fn renamed_helper_fields_load_from_old_posts_json() {
-        let json = r#"{"id":3,"name":"Twitter/X","x_helper":"GalleryDl","use_x_photos":false}"#;
+    fn next_download_wait_stays_within_wait_and_jitter() {
+        let site = PostSite { download_wait_secs: 45, download_jitter_secs: 30, ..Default::default() };
+        for _ in 0..50 {
+            let secs = site.next_download_wait().as_secs();
+            assert!((45..=75).contains(&secs));
+        }
+        let fixed = PostSite { download_wait_secs: 10, download_jitter_secs: 0, ..Default::default() };
+        assert_eq!(fixed.next_download_wait().as_secs(), 10);
+    }
+
+    #[test]
+    fn renamed_helper_field_and_removed_toggles_load_from_old_posts_json() {
+        let json = r#"{"id":3,"name":"Twitter/X","x_helper":"GalleryDl","gallery_dl_photos":false}"#;
         let site: PostSite = serde_json::from_str(json).unwrap();
-        assert_eq!((site.post_lister, site.gallery_dl_photos), (PostLister::GalleryDl, false));
+        assert_eq!((site.post_lister, site.photo_downloader), (PostLister::GalleryDl, PhotoDownloader::Direct));
         let saved = serde_json::to_string(&site).unwrap();
         assert!(saved.contains("\"post_lister\":\"GalleryDl\"") && !saved.contains("x_helper"));
     }

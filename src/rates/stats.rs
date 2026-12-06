@@ -9,6 +9,14 @@ pub const KEEP: usize = 120;
 pub const MIN_SAMPLES: usize = 8;
 /// Runs needed before a slowing trend is reported.
 pub const TREND_MIN: usize = 20;
+/// Measured runs a request baseline is learned from.
+pub const LEARN_RUNS: usize = 10;
+/// Runs in a day that may read page scripts before an alert is raised, unless set otherwise; gallery-dl reads them about once a day.
+pub const DEFAULT_SCRIPT_RUNS_LIMIT: u32 = 2;
+/// How long a run that read page scripts is remembered, in seconds.
+const SCRIPT_WINDOW_SECS: u64 = 86_400;
+/// Runs that read page scripts kept at most.
+const SCRIPT_KEEP: usize = 50;
 
 /// Flag bits stored on a run.
 pub const FLAG_SLOW: u8 = 1;
@@ -33,6 +41,15 @@ pub struct RunRec {
     pub flags: u8,
     #[serde(default)]
     pub subject: String,
+    /// Requests the run made, counted from its verbose output.
+    #[serde(default)]
+    pub meas: Option<u32>,
+    /// Hash of the arguments the run used, without its URLs.
+    #[serde(default)]
+    pub ah: u64,
+    /// Page script requests the run made, apart from `meas`.
+    #[serde(default)]
+    pub scripts: u32,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -42,6 +59,22 @@ pub struct Series {
     pub total_runs: u64,
     pub total_failed: u64,
     pub total_timeouts: u64,
+    /// Hash of the arguments the learned request baseline belongs to.
+    pub learn_ah: u64,
+    /// Requests per item of the first measured runs of those arguments.
+    pub learn_vals: Vec<f32>,
+    /// The learned requests per item, once enough runs were measured.
+    pub learned: Option<f32>,
+    /// Unix time the arguments last changed.
+    pub since: u64,
+    /// Measured runs in a row above the request baseline.
+    pub streak: u32,
+    /// Page script requests of the run before the newest one that read them.
+    pub scripts_typ: u32,
+    /// Unix times of the recent runs that read page scripts.
+    pub script_runs: VecDeque<u64>,
+    /// Page script requests of the newest run that read them.
+    pub scripts_last: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -86,6 +119,47 @@ impl Series {
         }
     }
 
+    /// Starts a new request baseline when the run's arguments differ from the previous ones.
+    pub fn track_args(&mut self, ah: u64, now: u64) {
+        if self.learn_ah == ah {
+            return;
+        }
+        if self.learn_ah != 0 {
+            self.since = now;
+        }
+        self.learn_ah = ah;
+        self.learn_vals.clear();
+        self.learned = None;
+        self.streak = 0;
+    }
+
+    /// Records a run that read page scripts and returns how many such runs the last day had.
+    pub fn note_scripts(&mut self, now: u64, count: u32) -> usize {
+        self.script_runs.push_back(now);
+        self.scripts_last = count;
+        while self.script_runs.len() > SCRIPT_KEEP {
+            self.script_runs.pop_front();
+        }
+        self.scripts_in_day(now)
+    }
+
+    /// Runs that read page scripts in the day before `now`.
+    pub fn scripts_in_day(&self, now: u64) -> usize {
+        self.script_runs.iter().filter(|t| **t + SCRIPT_WINDOW_SECS >= now).count()
+    }
+
+    /// Adds a measured run's requests per item to the learning of the request baseline.
+    pub fn learn(&mut self, per_item: f64) {
+        if self.learned.is_some() {
+            return;
+        }
+        self.learn_vals.push(per_item as f32);
+        if self.learn_vals.len() >= LEARN_RUNS {
+            let mut v: Vec<f64> = self.learn_vals.iter().map(|x| f64::from(*x)).collect();
+            self.learned = Some(median(&mut v) as f32);
+        }
+    }
+
     /// Per-item values of `metric` over the successful runs, oldest first.
     fn values(&self, metric: Metric, skip_newest: usize) -> Vec<f64> {
         let keep = self.recs.len().saturating_sub(skip_newest);
@@ -124,9 +198,14 @@ impl Series {
         Some(median(&mut recent) / base.median)
     }
 
-    /// Runs and estimated requests started in the hour before `now`.
+    /// Runs and requests started in the hour before `now`; a run's requests are the measured ones when it has them.
     pub fn last_hour(&self, now: u64) -> (u32, f64) {
-        self.recs.iter().rev().take_while(|r| r.at + 3600 >= now).fold((0, 0.0), |(n, q), r| (n + 1, q + r.req as f64))
+        self.recs.iter().rev().take_while(|r| r.at + 3600 >= now).fold((0, 0.0), |(n, q), r| (n + 1, q + r.meas.map_or(r.req as f64, f64::from)))
+    }
+
+    /// Requests per item of the newest measured run.
+    pub fn last_measured(&self) -> Option<f64> {
+        self.recs.iter().rev().find_map(|r| r.meas.map(|m| f64::from(m) / r.items.max(1) as f64))
     }
 
     /// Average seconds per item over the successful runs.
@@ -173,7 +252,7 @@ mod tests {
     use super::*;
 
     fn rec(at: u64, secs: f32, bytes: u64) -> RunRec {
-        RunRec { at, secs, bytes, entries: 5, items: 1, ok: true, timed_out: false, req: 3.0, flags: 0, subject: String::new() }
+        RunRec { at, secs, bytes, entries: 5, items: 1, ok: true, timed_out: false, req: 3.0, flags: 0, subject: String::new(), meas: None, ah: 0, scripts: 0 }
     }
 
     #[test]
@@ -217,6 +296,48 @@ mod tests {
         s.push(rec(5000, 1.0, 1));
         s.push(rec(5100, 1.0, 1));
         assert_eq!(s.last_hour(5200), (2, 6.0));
+    }
+
+    #[test]
+    fn request_baseline_is_learned_once_and_restarts_when_the_arguments_change() {
+        let mut s = Series::default();
+        s.track_args(7, 100);
+        for _ in 0..LEARN_RUNS {
+            assert!(s.learned.is_none());
+            s.learn(2.0);
+        }
+        assert_eq!(s.learned, Some(2.0));
+        s.learn(9.0);
+        assert_eq!(s.learned, Some(2.0));
+        assert_eq!(s.since, 0);
+        s.track_args(8, 200);
+        assert!(s.learned.is_none() && s.learn_vals.is_empty());
+        assert_eq!(s.since, 200);
+    }
+
+    #[test]
+    fn runs_that_read_scripts_are_counted_over_the_last_day() {
+        let mut s = Series::default();
+        assert_eq!(s.note_scripts(1_000, 9), 1);
+        assert_eq!(s.note_scripts(50_000, 9), 2);
+        assert_eq!(s.note_scripts(100_000, 7), 2);
+        assert_eq!(s.scripts_last, 7);
+        assert_eq!(s.scripts_in_day(100_000 + 80_000), 0);
+        for i in 0..80 {
+            s.note_scripts(200_000 + i, 1);
+        }
+        assert_eq!(s.script_runs.len(), 50);
+    }
+
+    #[test]
+    fn last_hour_prefers_measured_requests() {
+        let mut s = Series::default();
+        let mut r = rec(5100, 1.0, 1);
+        r.meas = Some(1);
+        s.push(r);
+        s.push(rec(5150, 1.0, 1));
+        assert_eq!(s.last_hour(5200), (2, 4.0));
+        assert_eq!(s.last_measured(), Some(1.0));
     }
 
     #[test]

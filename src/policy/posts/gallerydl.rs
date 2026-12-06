@@ -1,7 +1,21 @@
 //! Reads gallery-dl's JSON listing of an X/Twitter, Instagram or Snapchat account into posts.
 
-use super::xprofile::{self, host_is, MAX_CANDIDATES};
+use super::model::{photo_id, photo_title};
+use super::xprofile::{self, host_is};
 use serde_json::Value;
+
+/// Posts taken from one listing; the profile feed holds 12 posts per request.
+pub const MAX_POSTS: usize = 12;
+
+/// One file of a listed post.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct GalleryFile {
+    /// Position in the post, counting from 1.
+    pub num: u32,
+    pub is_video: bool,
+    /// The direct link: the image, or the pre-merged video; `None` when the listing has no direct video link.
+    pub link: Option<String>,
+}
 
 /// One post found in the listing.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -21,9 +35,32 @@ pub struct GalleryPost {
     pub video: Option<String>,
     /// The file's 1-based position in its post when the listing gives one; 0 otherwise.
     pub num: u32,
+    /// Every file of an X or Instagram post, in order; empty for Snapchat snaps.
+    pub files: Vec<GalleryFile>,
 }
 
 impl GalleryPost {
+    /// The title of file `n` (counting from 1): the text's first line, else a generic one, numbered when the post has several files.
+    pub fn file_title(&self, file: &GalleryFile, n: usize) -> String {
+        let line = self.text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
+        let base = if !line.is_empty() {
+            line
+        } else if file.is_video {
+            "Video post"
+        } else {
+            "Photo post"
+        };
+        photo_title(base, n, self.files.len())
+    }
+
+    /// Each card id of the post with its current direct link.
+    pub fn links(&self) -> Vec<(String, Option<String>)> {
+        if self.files.is_empty() {
+            return vec![(self.id.clone(), self.video.clone().or_else(|| self.photos.first().cloned()))];
+        }
+        self.files.iter().map(|f| (photo_id(&self.id, f.num as usize), f.link.clone())).collect()
+    }
+
     /// True when the post has any file to download.
     pub fn has_media(&self) -> bool {
         self.has_video || !self.photos.is_empty()
@@ -150,6 +187,11 @@ fn post_with<'a>(posts: &'a mut Vec<GalleryPost>, id: &str, make: impl FnOnce() 
     &mut posts[idx]
 }
 
+/// The file position the listing gives, else the next free one.
+fn file_num(meta: &Value, listed: usize) -> u32 {
+    meta.get("num").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0).unwrap_or(listed as u32 + 1)
+}
+
 /// Adds one listed message of an X post to `posts`.
 fn add_tweet(posts: &mut Vec<GalleryPost>, user: &str, url: Option<&str>, meta: &Value) {
     let author = meta.get("author").and_then(|a| a.get("name")).and_then(Value::as_str);
@@ -165,10 +207,19 @@ fn add_tweet(posts: &mut Vec<GalleryPost>, user: &str, url: Option<&str>, meta: 
         ..Default::default()
     });
     let Some(url) = url else { return };
+    let num = file_num(meta, post.files.len());
     match meta.get("type").and_then(Value::as_str) {
-        Some("photo") if !post.photos.iter().any(|p| p == url) => post.photos.push(url.to_string()),
+        Some("photo") if !post.photos.iter().any(|p| p == url) => {
+            post.photos.push(url.to_string());
+            post.files.push(GalleryFile { num, is_video: false, link: Some(url.to_string()) });
+        }
         Some("photo") | None => {}
-        Some(_) => post.has_video = true,
+        Some(_) => {
+            post.has_video = true;
+            if !post.files.iter().any(|f| f.num == num) {
+                post.files.push(GalleryFile { num, is_video: true, link: (!url.starts_with("ytdl:")).then(|| url.to_string()) });
+            }
+        }
     }
 }
 
@@ -192,10 +243,15 @@ fn add_instagram(posts: &mut Vec<GalleryPost>, user: &str, url: Option<&str>, me
         post.thumb = text("display_url").map(str::to_string);
     }
     let video = url.starts_with("ytdl:") || meta.get("video_url").is_some_and(Value::is_string);
+    let num = file_num(meta, post.files.len());
     if video {
         post.has_video = true;
+        if !post.files.iter().any(|f| f.num == num) {
+            post.files.push(GalleryFile { num, is_video: true, link: text("video_url").map(str::to_string) });
+        }
     } else if !post.photos.iter().any(|p| p == url) {
         post.photos.push(url.to_string());
+        post.files.push(GalleryFile { num, is_video: false, link: Some(url.to_string()) });
     }
 }
 
@@ -254,6 +310,9 @@ pub fn parse_listing(json: &str, user: &str) -> Result<Vec<GalleryPost>, String>
             Some(other) => unsupported = Some(other.to_string()),
         }
     }
+    for post in &mut posts {
+        post.files.sort_by_key(|f| f.num);
+    }
     match unsupported {
         Some(category) if posts.is_empty() => Err(format!("listing {category} posts with gallery-dl is not supported")),
         _ => Ok(posts),
@@ -265,15 +324,15 @@ fn order_key(p: &GalleryPost) -> (u64, u64) {
     if p.num > 0 { (p.posted_at.unwrap_or(0), u64::from(p.num)) } else { (p.id.parse().unwrap_or(0), 0) }
 }
 
-/// The first `MAX_CANDIDATES` posts, oldest first when `oldest_first` else newest first, and how many were left over.
+/// The first `MAX_POSTS` posts, oldest first when `oldest_first` else newest first, and how many were left over.
 pub fn batch(mut posts: Vec<GalleryPost>, oldest_first: bool) -> (Vec<GalleryPost>, usize) {
     if oldest_first {
         posts.sort_by_key(order_key);
     } else {
         posts.sort_by_key(|p| std::cmp::Reverse(order_key(p)));
     }
-    let left = posts.len().saturating_sub(MAX_CANDIDATES);
-    posts.truncate(MAX_CANDIDATES);
+    let left = posts.len().saturating_sub(MAX_POSTS);
+    posts.truncate(MAX_POSTS);
     (posts, left)
 }
 
@@ -289,9 +348,9 @@ pub fn is_snap_story_url(url: &str) -> bool {
     host_is(&host.to_ascii_lowercase(), "snapchat.com") && segs.len() == 2 && segs[0].starts_with('@')
 }
 
-/// The `--range` value that picks file `num` of a Snapchat story URL; `None` for other URLs.
-pub fn snap_range(url: &str, num: u32) -> Option<String> {
-    (num > 0 && is_snap_story_url(url)).then(|| format!("{num}-{num}"))
+/// The `--range` value that picks file `num` of a post or story; `None` when `num` is 0.
+pub fn file_range(num: u32) -> Option<String> {
+    (num > 0).then(|| format!("{num}-{num}"))
 }
 
 /// What a fast check's listing says about the newest post.
@@ -398,9 +457,10 @@ mod tests {
     fn batch_sorts_by_id_caps_and_counts_the_rest() {
         let posts: Vec<GalleryPost> = (1..=12).map(|n| GalleryPost { id: n.to_string(), ..Default::default() }).collect();
         let (top, left) = batch(posts.clone(), false);
-        assert_eq!((top.len(), top[0].id.as_str(), top[9].id.as_str(), left), (MAX_CANDIDATES, "12", "3", 2));
-        let (first, left) = batch(posts, true);
-        assert_eq!((first.len(), first[0].id.as_str(), first[9].id.as_str(), left), (MAX_CANDIDATES, "1", "10", 2));
+        assert_eq!((top.len(), top[0].id.as_str(), top[11].id.as_str(), left), (MAX_POSTS, "12", "1", 0));
+        let more: Vec<GalleryPost> = (1..=14).map(|n| GalleryPost { id: n.to_string(), ..Default::default() }).collect();
+        let (first, left) = batch(more, true);
+        assert_eq!((first.len(), first[0].id.as_str(), first[11].id.as_str(), left), (MAX_POSTS, "1", "12", 2));
         assert_eq!(batch(Vec::new(), true), (Vec::new(), 0));
     }
 
@@ -499,9 +559,31 @@ mod tests {
         assert_eq!(profile_url("https://www.snapchat.com/@ash/"), "https://www.snapchat.com/@ash");
         assert!(is_snap_story_url("https://www.snapchat.com/@ash/UfYwcr_mR-2uim8SHP7RgAAAgZ3Fuemxrw"));
         assert!(!is_snap_story_url("https://www.snapchat.com/@ash") && !is_snap_story_url("https://www.instagram.com/@a/b"));
-        assert_eq!(snap_range("https://www.snapchat.com/@ash/UfYwcr_mR", 3).as_deref(), Some("3-3"));
-        assert_eq!(snap_range("https://www.snapchat.com/@ash/UfYwcr_mR", 0), None);
-        assert_eq!(snap_range("https://x.com/a/status/1", 3), None);
+        assert_eq!(file_range(3).as_deref(), Some("3-3"));
+        assert_eq!(file_range(0), None);
+    }
+
+    #[test]
+    fn instagram_files_keep_their_order_kind_and_direct_links() {
+        let posts = parse_listing(INSTAGRAM, "iceywifey444").unwrap();
+        let reel = &posts[0];
+        assert_eq!(reel.files, [GalleryFile { num: 1, is_video: true, link: Some("https://cdn.example/reel.mp4".into()) }]);
+        let carousel = &posts[1];
+        let links: Vec<(u32, bool, Option<&str>)> = carousel.files.iter().map(|f| (f.num, f.is_video, f.link.as_deref())).collect();
+        assert_eq!(links, [(1, false, Some("https://cdn.example/a.jpg")), (2, false, Some("https://cdn.example/b.jpg"))]);
+        assert_eq!(carousel.file_title(&carousel.files[1], 2), "Barbie (2/2)");
+        let ids: Vec<String> = carousel.links().into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, ["4036290719198961422", "4036290719198961422_2"]);
+    }
+
+    #[test]
+    fn x_files_keep_photo_and_video_links() {
+        let posts = parse_listing(LISTING, "smeepsx").unwrap();
+        assert_eq!(posts[0].files.iter().map(|f| f.num).collect::<Vec<_>>(), [1, 2]);
+        assert!(posts[0].files.iter().all(|f| !f.is_video && f.link.is_some()));
+        assert_eq!(posts[1].files, [GalleryFile { num: 1, is_video: true, link: Some("https://video.twimg.com/amplify_video/1/vid/V.mp4?tag=29".into()) }]);
+        let titled = GalleryPost { files: vec![GalleryFile { num: 1, is_video: true, link: None }], ..Default::default() };
+        assert_eq!(titled.file_title(&titled.files[0], 1), "Video post");
     }
 
     #[test]

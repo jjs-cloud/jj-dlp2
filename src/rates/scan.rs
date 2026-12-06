@@ -13,6 +13,10 @@ pub struct Counts {
     pub files: u32,
     /// gallery-dl: links handed to other extractors.
     pub queued: u32,
+    /// Requests counted from the verbose output, when it was read.
+    pub requests: Option<u32>,
+    /// Page script requests counted apart from `requests`.
+    pub scripts: u32,
 }
 
 impl Counts {

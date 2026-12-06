@@ -65,7 +65,7 @@ impl Default for RatesState {
             calc_tool: Tool::GalleryDl,
             calc_live: false,
             calc_url: "https://www.instagram.com/someone/".into(),
-            calc_args: "--cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-5 {url}".into(),
+            calc_args: "--cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-12 {url}".into(),
         }
     }
 }
@@ -89,6 +89,9 @@ pub enum RatesMsg {
     CalcLive(bool),
     CalcUrl(String),
     CalcArgs(String),
+    SetCreepRuns(u32),
+    SetScriptRuns(u32),
+    SetYtCount(store::YtCount),
 }
 
 impl App {
@@ -218,6 +221,9 @@ impl App {
             RatesMsg::CalcLive(on) => self.rates.calc_live = on,
             RatesMsg::CalcUrl(v) => self.rates.calc_url = v,
             RatesMsg::CalcArgs(v) => self.rates.calc_args = v,
+            RatesMsg::SetCreepRuns(n) => store::set_settings(store::RatesSettings { creep_runs: n, ..store::settings() }),
+            RatesMsg::SetScriptRuns(n) => store::set_settings(store::RatesSettings { script_runs_limit: n, ..store::settings() }),
+            RatesMsg::SetYtCount(mode) => store::set_settings(store::RatesSettings { ytdlp_count: mode, ..store::settings() }),
         }
         Task::none()
     }

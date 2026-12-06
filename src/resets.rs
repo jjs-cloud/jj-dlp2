@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 9;
+pub const CONFIG_REV: u32 = 10;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -75,6 +75,21 @@ pub const RESETS: &[Reset] = &[
     Reset::always(8, Key::Posts(PostsField::GalleryDlFast)).site(SiteKey::Instagram),
     // Turns Flash for errors off on the Twitter/X Livestreams site (the template value).
     Reset::always(9, Key::Live(LiveField::FlashErrors)).site(SiteKey::TwitterX),
+    // Sets the downloaders and the wait between downloads of the Twitter/X, Instagram and Snapchat sites to the template values.
+    Reset::always(10, Key::Posts(PostsField::PhotoDownloader)).site(SiteKey::TwitterX),
+    Reset::always(10, Key::Posts(PostsField::VideoDownloader)).site(SiteKey::TwitterX),
+    Reset::always(10, Key::Posts(PostsField::DownloadWaitSecs)).site(SiteKey::TwitterX),
+    Reset::always(10, Key::Posts(PostsField::DownloadJitterSecs)).site(SiteKey::TwitterX),
+    Reset::always(10, Key::Posts(PostsField::PhotoDownloader)).site(SiteKey::Instagram),
+    Reset::always(10, Key::Posts(PostsField::VideoDownloader)).site(SiteKey::Instagram),
+    Reset::always(10, Key::Posts(PostsField::DownloadWaitSecs)).site(SiteKey::Instagram),
+    Reset::always(10, Key::Posts(PostsField::DownloadJitterSecs)).site(SiteKey::Instagram),
+    Reset::always(10, Key::Posts(PostsField::PhotoDownloader)).site(SiteKey::Snapchat),
+    Reset::always(10, Key::Posts(PostsField::VideoDownloader)).site(SiteKey::Snapchat),
+    Reset::always(10, Key::Posts(PostsField::DownloadWaitSecs)).site(SiteKey::Snapchat),
+    Reset::always(10, Key::Posts(PostsField::DownloadJitterSecs)).site(SiteKey::Snapchat),
+    // Lists the newest 12 Instagram posts (one feed request) instead of 5.
+    Reset::always(10, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Instagram),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -163,6 +178,10 @@ pub enum PostsField {
     GalleryDlArgs,
     GalleryDlFastArgs,
     GalleryDlFast,
+    PhotoDownloader,
+    VideoDownloader,
+    DownloadWaitSecs,
+    DownloadJitterSecs,
     UseTiktokPhotos,
     AutoDownload,
     AutoDownloadLimitMb,
@@ -277,6 +296,24 @@ impl Resettable for f32 {
 impl Resettable for posts::PostLister {
     fn eq_val(&self, _: &Val) -> bool {
         false
+    }
+}
+
+impl Resettable for posts::PhotoDownloader {
+    fn eq_val(&self, _: &Val) -> bool {
+        false
+    }
+}
+
+impl Resettable for posts::VideoDownloader {
+    fn eq_val(&self, _: &Val) -> bool {
+        false
+    }
+}
+
+impl Resettable for u64 {
+    fn eq_val(&self, v: &Val) -> bool {
+        matches!(v, Val::Num(n) if self == n)
     }
 }
 
@@ -421,6 +458,14 @@ fn reset_post_site(site: &mut PostSite, field: PostsField, when: &When) -> Optio
         ),
         PostsField::GalleryDlFast => {
             reset_preset(&mut site.gallery_dl_fast, p.map(|p| p.gallery_dl_fast), "gallery_dl_fast", when)
+        }
+        PostsField::PhotoDownloader => reset_preset(&mut site.photo_downloader, p.map(|p| p.photo_downloader), "photo_downloader", when),
+        PostsField::VideoDownloader => reset_preset(&mut site.video_downloader, p.map(|p| p.video_downloader), "video_downloader", when),
+        PostsField::DownloadWaitSecs => {
+            reset_preset(&mut site.download_wait_secs, p.map(|p| p.download_wait_secs), "download_wait_secs", when)
+        }
+        PostsField::DownloadJitterSecs => {
+            reset_preset(&mut site.download_jitter_secs, p.map(|p| p.download_jitter_secs), "download_jitter_secs", when)
         }
         PostsField::UseTiktokPhotos => {
             reset_preset(&mut site.use_tiktok_photos, p.map(|p| p.use_tiktok_photos), "use_tiktok_photos", when)
@@ -867,6 +912,27 @@ mod tests {
         assert_eq!((&cfg.sites[0].gallery_dl_args, &cfg.sites[0].gallery_dl_fast_args), (&tpl.gallery_dl_args, &tpl.gallery_dl_fast_args));
         assert!(!tpl.gallery_dl_args.contains("reels") && !tpl.gallery_dl_fast_args.contains("reels"));
         assert_eq!(log.len(), 2);
+    }
+
+    #[test]
+    fn rev_10_sets_downloaders_and_waits_on_the_three_gallery_dl_sites_only() {
+        let (ig_tpl, x_tpl) = (PostSite::from_preset(PostsPreset::Instagram), PostSite::from_preset(PostsPreset::TwitterX));
+        let mut ig = post_site("Instagram");
+        ig.video_downloader = posts::VideoDownloader::GalleryDl;
+        ig.download_wait_secs = 1;
+        ig.gallery_dl_args = "--post-range 1-5 {url}".into();
+        let mut x = post_site("Twitter/X");
+        x.photo_downloader = posts::PhotoDownloader::GalleryDl;
+        let mut tiktok = post_site("TikTok");
+        tiktok.download_wait_secs = 7;
+        let mut cfg = PostsConfig { sites: vec![ig, x, tiktok] };
+        let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 10).collect();
+        let log = reset_posts(&mut cfg, &rs);
+        assert_eq!((cfg.sites[0].video_downloader, cfg.sites[0].download_wait_secs), (ig_tpl.video_downloader, ig_tpl.download_wait_secs));
+        assert!(cfg.sites[0].gallery_dl_args.contains("--post-range 1-12"));
+        assert_eq!((cfg.sites[1].photo_downloader, cfg.sites[1].video_downloader), (x_tpl.photo_downloader, x_tpl.video_downloader));
+        assert_eq!(cfg.sites[2].download_wait_secs, 7);
+        assert!(!log.is_empty());
     }
 
     #[test]

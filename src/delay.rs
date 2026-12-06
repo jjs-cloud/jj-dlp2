@@ -42,7 +42,7 @@ fn delay_for(interval_secs: u64, roll: u64) -> Duration {
     Duration::from_secs(half + 1 + roll % half)
 }
 
-fn random_u64() -> u64 {
+pub fn random_u64() -> u64 {
     let mut buf = [0u8; 8];
     if getrandom::getrandom(&mut buf).is_ok() {
         return u64::from_le_bytes(buf);

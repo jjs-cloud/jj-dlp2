@@ -247,6 +247,7 @@ async fn exec_ytdlp(
     let args = template::expand(snap.site.checker_or_default(), "urls", urls);
     let args = crate::rates::paced_args(crate::rates::Area::Live, snap.site.id, crate::rates::Tool::YtDlp, args);
     let mut track = crate::rates::begin(crate::rates::Area::Live, snap.site.id, &snap.site.name, crate::rates::Op::LiveBatch, "", urls.len(), &args);
+    let args = if track.is_some() { crate::rates::verbose::inject(crate::rates::Tool::YtDlp, args) } else { args };
     let exe = exepath::resolve(snap.site.exe_or_default());
     if let Some(note) = exe.note {
         let _ = internal.send(Internal::Log(note));
@@ -281,7 +282,10 @@ async fn exec_ytdlp(
     let run = async {
         let (mut out, mut err) = (Vec::new(), Vec::new());
         while let Some((is_err, bytes)) = rx.recv().await {
-            sweep.feed(kind, is_err, &String::from_utf8_lossy(&bytes));
+            let line = String::from_utf8_lossy(&bytes);
+            if !crate::rates::verbose::is_verbose_line(&line) {
+                sweep.feed(kind, is_err, &line);
+            }
             let now = sweep.owner().map(str::to_string);
             if now != last {
                 report_progress(internal, snap, slot, now.as_deref());
@@ -316,10 +320,15 @@ async fn exec_ytdlp(
         }
     };
     report_progress(internal, snap, slot, None);
-    log.output(&exe.exe, &args, &output, started.elapsed());
+    let tidy = crate::rates::verbose::tidy(track.is_some(), crate::rates::Tool::YtDlp, output);
+    log.output(&exe.exe, &args, tidy.for_log(), started.elapsed());
     if let Some(r) = track.take() {
-        r.finish(output.status.success(), false, crate::rates::scan::count(&output.stdout));
+        let mut counts = crate::rates::scan::count(&tidy.clean.stdout);
+        counts.requests = Some(tidy.requests);
+        counts.scripts = tidy.scripts;
+        r.finish(tidy.clean.status.success(), false, counts);
     }
+    let output = tidy.clean;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let entries = parse_output(kind, &stdout);
     let stderr: Vec<String> = String::from_utf8_lossy(&output.stderr).lines().map(str::to_string).collect();
@@ -334,6 +343,7 @@ async fn list_broadcasts(snap: &SiteSnapshot, profile_url: &str, internal: &Unbo
     let args: Vec<String> = template::tokenize(&snap.site.gallery_dl_args).into_iter().map(|t| t.replace("{url}", &profile)).collect();
     let args = crate::rates::paced_args(crate::rates::Area::Live, snap.site.id, crate::rates::Tool::GalleryDl, args);
     let mut track = crate::rates::begin(crate::rates::Area::Live, snap.site.id, &snap.site.name, crate::rates::Op::LiveListing, &user, 1, &args);
+    let args = if track.is_some() { crate::rates::verbose::inject(crate::rates::Tool::GalleryDl, args) } else { args };
     let exe = exepath::resolve(snap.site.gallery_dl_exe_or_default());
     if let Some(note) = exe.note {
         let _ = internal.send(Internal::Log(note));
@@ -360,10 +370,15 @@ async fn list_broadcasts(snap: &SiteSnapshot, profile_url: &str, internal: &Unbo
             return Err(format!("gallery-dl timed out after {}s", GALLERY_TIMEOUT.as_secs()));
         }
     };
-    log.output(&exe.exe, &args, &output, started.elapsed());
+    let tidy = crate::rates::verbose::tidy(track.is_some(), crate::rates::Tool::GalleryDl, output);
+    log.output(&exe.exe, &args, tidy.for_log(), started.elapsed());
     if let Some(r) = track.take() {
-        r.finish(output.status.success(), false, crate::rates::scan::count(&output.stdout));
+        let mut counts = crate::rates::scan::count(&tidy.clean.stdout);
+        counts.requests = Some(tidy.requests);
+        counts.scripts = tidy.scripts;
+        r.finish(tidy.clean.status.success(), false, counts);
     }
+    let output = tidy.clean;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     match broadcast::listing_links(&stdout, &user) {
