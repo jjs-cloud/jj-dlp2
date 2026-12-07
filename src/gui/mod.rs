@@ -857,7 +857,6 @@ pub enum Msg {
     Files(files::FilesMsg),
     Posts(posts::PostsMsg),
     Priority(priority::PriorityMsg),
-    Rates(rates::RatesMsg),
     SetSettingsTab(SettingsTab),
     SetNotifyTab(NotifyTab),
     PickNotifySite(SiteId),
@@ -1172,7 +1171,6 @@ pub struct App {
     files: files::FilesState,
     posts: posts::PostsState,
     priority: priority::PriorityState,
-    rates: rates::RatesState,
     disks: disks::Snapshot,
     extra_drives: Vec<PathBuf>,
     drive_order: Vec<PathBuf>,
@@ -1284,7 +1282,6 @@ impl App {
             files: files::FilesState::new(),
             posts: posts::PostsState::new(),
             priority: priority::PriorityState::default(),
-            rates: rates::RatesState::default(),
             disks: disks::Snapshot::default(),
             extra_drives: prefs::load_extra_drives().into_iter().map(PathBuf::from).collect(),
             drive_order: prefs::load_drive_order().into_iter().map(PathBuf::from).collect(),
@@ -1568,9 +1565,6 @@ impl App {
             Msg::Tick(_) => {
                 crate::perf::heartbeat();
                 crate::rates::tick();
-                if self.tab == Tab::Settings && self.settings_tab == SettingsTab::Rates {
-                    crate::rates::store::mark_alerts_seen();
-                }
                 if crate::perf::enabled() {
                     crate::perf::set_context(self.perf_context());
                 }
@@ -1619,7 +1613,6 @@ impl App {
             Msg::Logs(m) => return self.logs_update(m),
             Msg::Posts(m) => return self.posts_update(m),
             Msg::Priority(m) => return self.priority_update(m),
-            Msg::Rates(m) => return self.rates_update(m),
             Msg::SetSettingsTab(w) => {
                 self.settings_tab = w;
                 if w == SettingsTab::WebUi {
@@ -2327,7 +2320,6 @@ fn update_label(msg: &Msg) -> &'static str {
         Msg::Logs(_) => "gui.update[logs]",
         Msg::Posts(_) => "gui.update[posts]",
         Msg::Priority(_) => "gui.update[priority]",
-        Msg::Rates(_) => "gui.update[rates]",
         _ => "gui.update[other]",
     }
 }

@@ -77,7 +77,6 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Optionally write the checker's and the recorder's stdout and stderr to log files, per site and per streamer
     - Recorder logging can be turned on or off during a recording, from the Output sub-tab (see [Output sub-tab](#output-sub-tab))
     - Open logs folder button - Opens the folder that holds the log files, with the file that is open in the viewer selected, from the Output sub-tab (see [Output sub-tab](#output-sub-tab))
-    - Unfiltered output switch - Only with `--experimental`. Also writes the verbose lines of yt-dlp and gallery-dl to the log files (see [Output sub-tab](#output-sub-tab))
 - Posts logging - Optionally write the stdout and stderr of each Posts account's checker and of each Posts site's downloader to log files, turned on from the Output sub-tab (see [Output sub-tab](#output-sub-tab))
 - Failed commands - A checker or downloader command that times out or cannot be started is also written to its log files, with the reason (see [Log files](#log-files))
 - Output sub-tab - Lists the log files of every site and streamer, and of the checkers and downloaders of the Posts sites, with a switch to turn each one on or off and a viewer that shows the newest lines of a file and follows it as it grows (see [Output sub-tab](#output-sub-tab))
@@ -86,7 +85,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Crash log - A panic on any thread is written to `crash.log` with its location and a backtrace, and the next launch reports a previous session that did not exit cleanly. The watcher also writes how jj-dlp ended each time it was started again (see [Crash log](#crash-log) and [Watcher](#watcher))
 - Restart entry - The Log tab shows when jj-dlp was started again by the watcher, and when recorders left running by a crash were stopped (see [Log tab](#log-tab))
 - Performance log - `--perf` writes slow operations, message counts and window stalls to `perf.log` (see [Command-line modes](#command-line-modes))
-- Request rates (experimental) - `--experimental` adds a **Rates** page to the Settings tab that shows how many requests each check sends, learns what is normal for each check, counts the real requests of every run and warns when a command sends or prints far more than its options allow, or sends one request too many run after run (see [Rates](#rates-experimental))
+- Request rates - The **Rates** page of the Settings tab shows how many requests each check made in its last run and in the last hour, counted from the verbose output of yt-dlp and gallery-dl (see [Rates](#rates))
 
 ### Notifications
 
@@ -132,7 +131,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Idle animation - The pulsing in the title and on the status dots only runs while something is live, recording, being checked or needs attention, so jj-dlp uses very little CPU while it is idle. It also pauses while the window is minimized, and it stays off while **Enable animations** is turned off (see [Settings](#settings-tab))
 - Row colors - Turns a streamer's row red while a recording is stalled and yellow while `STALLED N×` is still shown after the recording has recovered, or while `RESTARTED N×`, `INTERRUPT N×` or `ERROR N×` is shown, in both the streamer row and Compact view, unless **Flash** is turned off for the kind of the chip (see [Livestreams tab](#livestreams-tab) and [Compact view](#compact-view))
 - Flash switches - Turn the pulsing of the **Livestreams** tab button and the coloring of a streamer's row off for one kind of warning (**Stalled**, **Restarts**, **Interrupts** or **Errors**) of a site, while its warning chips and the **Clear warnings** button still work as normal, set per site on the Notifications page (see [Settings tab](#settings-tab))
-- Settings sub-tabs - Switches the Settings tab between **Livestreams**, **Posts**, **Priority**, **Rates** (only with `--experimental`), **Notifications**, **Web UI** and **General** (see [Settings tab](#settings-tab))
+- Settings sub-tabs - Switches the Settings tab between **Livestreams**, **Posts**, **Priority**, **Rates**, **Notifications**, **Web UI** and **General** (see [Settings tab](#settings-tab))
 - Web UI - A web page served by jj-dlp for watching and managing streamers from a phone or another PC on the local network, in GUI mode and in `--no-gui` mode, protected by a username and password and turned on from the **Web UI** page of the Settings tab (see [Web UI](#web-ui))
 - Site templates - Every site template is always available in the site list when adding a streamer or a Posts account, so no site needs to be set up first (see [Livestreams tab](#livestreams-tab), [Posts](#posts) and [Settings tab](#settings-tab))
 - Settings are saved automatically, and the settings folder can be opened from the GUI
@@ -860,7 +859,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - gallery-dl lists the newest posts of the streamer's X profile, and jj-dlp looks in the posts' text for livestream links (`x.com/i/broadcasts/...`)
     - yt-dlp checks each link found, using the site's **yt-dlp checker arguments**. A link that is live makes the streamer live, and the recording is made from that link
 - The streamer must post - A livestream is only found when the streamer's post for it contains the livestream link. X has no other way to list a profile's livestreams, so a livestream started without a post is not found
-- Twitter/X template - Uses the URL template `https://x.com/{username}`, and the gallery-dl arguments `--cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}/tweets`. Firefox must be logged in to X
+- Twitter/X template - Uses the URL template `https://x.com/{username}`, and the gallery-dl arguments `--verbose --cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}/tweets`. Firefox must be logged in to X
     - The newest 3 posts are listed, so a livestream post is still found when the streamer posts something else after it
 - While a streamer is live, only yt-dlp is run for it, which keeps the number of requests to X low. When that check finds the livestream has ended, the profile is listed again in the same check, so a new livestream the streamer started is found at once
 - X can keep reporting a livestream as live for a few minutes after its video has stopped. A recording that stalls in that time is restarted as usual, and ends on its own once X removes the livestream (see [Restart stalled recordings](#restart-stalled-recordings))
@@ -1172,7 +1171,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - A template for a site that needs your login adds `--cookies-from-browser firefox` to its **yt-dlp listing arguments** and **yt-dlp download arguments**, so Firefox must have a profile (see [Requirements](#requirements))
         - The **Twitter/X** template uses the **gallery-dl** post lister, checks every 900 seconds, and has `--cookies-from-browser firefox` in its checker and downloader arguments. **Photo Downloader** is **Direct** and **Video Downloader** is **yt-dlp**, with a wait of 15 seconds plus up to 10 seconds between downloads (see [Post lister](#post-lister))
         - The **Instagram** template, shown below **Twitter/X**, uses the profile URL template `https://www.instagram.com/{username}/`, checks every 900 seconds, and uses gallery-dl to list posts, with `--cookies-from-browser firefox` in its arguments. Its listing arguments list the newest 12 posts of the profile (`--post-range 1-12`, which is one feed page) and leave out pinned posts, and **Fast check latest post** is on. **Photo Downloader** and **Video Downloader** are both **Direct**, with a wait of 45 seconds plus up to 30 seconds between downloads (see [Post lister](#post-lister))
-        - The **Snapchat** template, shown below **Instagram**, uses the profile URL template `https://www.snapchat.com/@{username}`, checks every 900 seconds, and uses gallery-dl to list the account's live story with `--cookies-from-browser firefox --dump-json --range 1-1 {url}`. **Photo Downloader** and **Video Downloader** are both **Direct**, so each snap is saved straight from its link, with a wait of 15 seconds plus up to 10 seconds between downloads (see [Post lister](#post-lister))
+        - The **Snapchat** template, shown below **Instagram**, uses the profile URL template `https://www.snapchat.com/@{username}`, checks every 900 seconds, and uses gallery-dl to list the account's live story with `--verbose --cookies-from-browser firefox --dump-json --range 1-1 {url}`. **Photo Downloader** and **Video Downloader** are both **Direct**, so each snap is saved straight from its link, with a wait of 15 seconds plus up to 10 seconds between downloads (see [Post lister](#post-lister))
         - The **Youtube Videos** template, shown below **Youtube Shorts**, uses the profile URL template `https://www.youtube.com/@{username}`, checks only the newest post (`--playlist-end 1`), and starts with a size limit of 1000 MB and a time limit of 120 seconds for auto-downloads
         - A template does not need to be chosen before accounts can be added. Its site is created when the first account is added to it from the Posts tab, in the same way as on the **Livestreams** page (see [Posts](#posts))
         - Posts settings are no longer shown in a General section. Every one of them is set per site
@@ -1194,7 +1193,6 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Seconds to wait between downloads - The seconds a site waits after a download ends before the next one starts. Shown to the right of **Video Downloader:**. It is 30 by default, and a number up to 86400. See [Paced downloads](#paced-downloads)
         - Up to this many random extra seconds - A random number of seconds from 0 up to this number is added to each wait. Shown to the right of the wait. It is 15 by default, and 0 adds nothing
         - While **gallery-dl** is the post lister and **Video Downloader** is not **yt-dlp**, **Path to yt-dlp executable**, **yt-dlp listing arguments** and **yt-dlp download arguments** are greyed out and shown blank, with no hint text, because yt-dlp is not used. **Path to yt-dlp executable** stays available while **Open m3u8 instead of site** is on
-        - While jj-dlp is started with `--experimental`, the label of each arguments field adds a note on the options that are injected into the command, such as `(Note: --verbose and --sleep-request are injected as needed)` for gallery-dl and `--sleep-requests` for yt-dlp. With **yt-dlp requests are counted from** set to `--print-traffic`, `--print-traffic` is named too (see [Rates](#rates-experimental))
         - Notifications - The notification settings of the site are not on the card. They are set on the **Posts** sub-page of the Notifications page (see [Settings tab](#settings-tab))
 																																												  
 																																											
@@ -1300,9 +1298,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Expired links - Instagram's links stop working after a few days, and a link that has passed the expiry time in its `oe=` value, or that gets a `403` or `410` answer, is not tried again
     - The account is then listed once more, which gives fresh links for every waiting card of that account that is still in its newest 12 posts, and the card is tried again. The account's other cards wait up to 10 minutes for that listing
     - A card gets only one new listing. When its new link fails too, the card fails with `The download link has expired` and nothing lists the account for it again
-- Counting - While jj-dlp is started with `--experimental`, the downloads of the site are counted for the **Downloads per hour** card of the Rates page (see [Rates](#rates-experimental))
 - Snapchat - With **gallery-dl** and the Snapchat template, each snap of an account's live story (the story that disappears after 24 hours) is its own card
-    - The listing arguments are `--cookies-from-browser firefox --dump-json --range 1-1 {url}`. The first message gallery-dl prints for a profile holds the whole story, so only that message is read. Keep `--dump-json` and `--range 1-1`, because `--post-range` has no effect for Snapchat. Highlights, spotlights and the profile picture are not listed
+    - The listing arguments are `--verbose --cookies-from-browser firefox --dump-json --range 1-1 {url}`. The first message gallery-dl prints for a profile holds the whole story, so only that message is read. Keep `--dump-json` and `--range 1-1`, because `--post-range` has no effect for Snapchat. Highlights, spotlights and the profile picture are not listed
     - The caption is `Photo post` or `Video post`, the time is the time of the snap, and the thumbnail is the snap's preview picture.
     - At most 12 snaps are added per check, oldest first (earlier time first, and for snaps with the same time the earlier one in the story), because the oldest snaps disappear first. The rest wait for the next check and a line is added to the Log tab
     - While snaps are waiting, the account is treated as on its first check: no notifications are sent, and the snaps are downloaded automatically only when **Download existing posts when an account is first checked** is on
@@ -1312,7 +1309,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - A snap whose downloader is **gallery-dl** is downloaded by gallery-dl on the snap's page with the **gallery-dl download arguments** and `--range N-N`, where N is the snap's position in the story. This loads the story page again for each snap. A snap with no direct link is downloaded this way too
 - gallery-dl run - One gallery-dl command is run for each account at each check, using **gallery-dl listing arguments**, with `{url}` replaced by the account's profile address
     - The profile address has no trailing `/` and, for Instagram, no `/posts`. jj-dlp adds nothing to it and does not add the address when the arguments have no `{url}`, so the arguments must name the tab they list
-    - The default arguments are `--cookies-from-browser firefox --dump-json --post-range 1-5 {url}`. jj-dlp reads the JSON that `--dump-json` prints, so keep `--dump-json` (or `-j`) in the arguments
+    - The default arguments are `--verbose --cookies-from-browser firefox --dump-json --post-range 1-5 {url}`. jj-dlp reads the JSON that `--dump-json` prints, so keep `--dump-json` (or `-j`) in the arguments
     - The Twitter/X template uses the same arguments with `{url}/tweets`, so the command lists the account's own posts
     - The Instagram template uses `--resolve-json --option include=posts --option pinned=false --post-range 1-5 {url}`, so only posts are listed. Keep `--resolve-json` (or `--dump-json`) in the arguments
     - The command is stopped after 180 seconds. A rate limit can make gallery-dl wait, so it can run into that limit
@@ -1532,7 +1529,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 ## Settings tab
 
-- Page switch - **Livestreams**, **Posts**, **Priority**, **Rates**, **Notifications**, **Web UI** and **General** buttons at the top of the tab, where **Rates** is only shown when jj-dlp was started with `--experimental`, with the **Open settings folder** button at the far right of the same row, shown on every page (see [Settings](#settings)).
+- Page switch - **Livestreams**, **Posts**, **Priority**, **Rates**, **Notifications**, **Web UI** and **General** buttons at the top of the tab, with the **Open settings folder** button at the far right of the same row, shown on every page (see [Settings](#settings)).
 
 - Posts page - Holds the settings of the Posts sites (see [Posts site settings](#posts-site-settings))
 
@@ -1550,7 +1547,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Priority card - The **PRIORITY** title with the **Move up** and **Move down** buttons, then one row for each streamer with its **Always record** switch. The title row stays in place, and only the rows scroll
     - Edits are held as a draft until you click **Save changes**. Nothing is applied while you edit
 
-- Rates page - Only shown with `--experimental`. Shows what each check requests, what is normal for it and what to change (see [Rates](#rates-experimental))
+- Rates page - Shows the requests each check makes (see [Rates](#rates))
 
 - Notifications page - Holds the notification and warning settings of the sites and the global notification settings (see [Notifications](#notifications), [Output warnings](#output-warnings), [Restart warnings](#restart-warnings) and [Recording file checks](#recording-file-checks))
     - Sub-pages - **Livestreams**, **Posts** and **General** buttons at the top of the page
@@ -1670,7 +1667,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 																																							 
         - Name restarted recordings _partN - Names a recording that starts again during the same stream with the next `_partN` (see [Auto-suffix](#auto-suffix)). A streamer's own setting can override it. Shown beside **Consider a stream ended after (minutes)**
         - Path to yt-dlp executable - The full path to yt-dlp, just `yt-dlp` if it is on your `PATH`, or a relative path such as `bin\yt-dlp\windows\yt-dlp.exe` (see [yt-dlp path](#yt-dlp-path)). Leave blank to use the bundled yt-dlp for your platform. The hint shows the path that will be used
-        - yt-dlp checker arguments ( {urls} = list of streamer's URL ) - The yt-dlp arguments or options to pass when checking for livestreams. Shown to the left of **gallery-dl checker arguments**. Leave blank to use `--dump-json {urls}`
+        - yt-dlp checker arguments ( {urls} = list of streamer's URL ) - The yt-dlp arguments or options to pass when checking for livestreams. Shown to the left of **gallery-dl checker arguments**. Leave blank to use `--verbose --print-traffic --dump-json {urls}`
             - The output format is detected from the arguments. `--dump-json` (or `-j`) reads one JSON line per live stream, and `--simulate` (or `-s`) reads the lines printed by `--print`. If both are present, `--dump-json` is used
             - A warning is shown under the row when the arguments have neither, because no live streams can be detected without one of them (see [Problems](#problems))
             - While **Stream checker** is **gallery-dl**, these arguments are used to check the livestream links that gallery-dl finds, with `{urls}` standing for those links
@@ -2093,154 +2090,29 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - A request from another site's page is refused, and a request body over 4 KB is refused
 - Settings - `web_ui`, `web_ui_port`, `web_ui_user` and `web_ui_pass` in `settings.json`. `web_ui_pass` holds the hash, so set the password from the Web UI page and not by hand (see [Settings](#settings))
 
-## Rates (experimental)
+## Rates
 
-- Shown only when jj-dlp is started with `--experimental` (see [Command-line modes](#command-line-modes)). It is the **Rates** page of the Settings tab (see [Settings tab](#settings-tab))
-- Purpose - Shows how many requests each check sends, how long it takes and how much it prints, so a wrong option does not quietly send many times more requests than intended
-- What counts as a check - One line for each site that has enabled streamers or accounts
-    - Livestreams - The livestream check of each site, and for a site that lists X profiles with gallery-dl, the broadcast listing as well
-    - Posts - The listing of a site checked by yt-dlp, or the fast check and the full listing of a site listed by gallery-dl
-- Where the numbers come from
-    - Request counts are read from the yt-dlp 2026.11.23 and gallery-dl 1.32.21 extractors and then follow the options in each check's command, so `--post-range 1-5` and `--post-range 1-3` on Instagram are counted separately. Newer or older versions can differ
-    - Each option has a plain description. Options the app does not know are listed as such and add nothing to the count
-    - What is normal is learned from your own runs, and is kept between launches in `rates.json`
-    - **Run baseline** counts the real requests of one command (see Baseline below), and every later run of a check is counted too (see Counted runs below)
-
-### Summary card
-
-- Shows how many checks there are, the estimated requests per hour in total, how many checks are still learning, how many need attention and how many unusual runs are listed
-- **Run all baselines** button - Runs the baseline of every check
-- **Clear alerts** button - Empties the list of unusual runs
-- A status line under the summary shows the result of the last button pressed
-
-### Unusual runs card
-
-- Shown while there are unusual runs. Lists the newest first, each with a **Note**, **Warning** or **Problem** label, the site and account, what was unusual and how long ago
-- A run is unusual when any of these is true
-    - It was stopped by the time limit
-    - It printed more files, posts or entries than its range options allow, such as `--range`, `--post-range` or `--playlist-end`. The message says the option may be wrong or ignored by that site
-    - It printed more than 2 MB, which a check normally never does
-    - Its time, output size or number of entries per streamer or account is far above what is normal for that check. This needs 8 successful runs first
-- The same alert is not repeated for the same check and account for 30 minutes. Each alert is also written to the Log tab as a line starting with `Rates:`
-
-### What each check requests
-
-- One line for each check, grouped by platform, with the requests per hour of the whole platform on the group heading. Livestreams and posts of the same platform are in one group
-- Columns
-    - **Site** and **Check** - The site and the kind of check
-    - **Requests** - Requests for one streamer or account when nothing is live and nothing is new, as one number or a range
-    - **Extra live** - Further requests when the streamer is live or the account has a new post
-    - **Waits** - The wait before each request after the first. Instagram shows its built-in wait of 6-12 seconds. A wait from `--sleep-requests` or `--sleep-request` replaces it
-    - **Per hour** - Projected requests per hour for the whole check, from the number of streamers or accounts, the interval and how long a round takes. A trailing `+` means nothing limits the listing
-    - **Avg time** - The average time per streamer or account over your recent runs
-    - **Status** - **Learning (n/8)**, **Normal**, **Slower than baseline**, **Output larger than baseline**, **More entries than expected**, **Timed out** or **Failing**, judged on the last 3 runs
-        - **Failing** - Shown when at least 3 of the last 5 runs failed. A yt-dlp check counts as failed only when it exits with an error code and prints an unexpected error or none at all. A check whose only errors are expected offline ones, such as `The channel is not currently live`, counts as successful
-    - A findings count is added when the check has a warning or a problem
-- Select a line to open its details below, and select it again to close them
-
-### Details
-
-- Command and sample target - The command with its current options, and the streamer or account used for the counts
-- Requests - The requests for one streamer or account split into the steps they come from, such as the profile lookup, feed pages and one media request for each reel
-- Time and rate - The time per request, the time per streamer or account, how long one round takes, the time between rounds (the interval plus the round), the projected requests per hour and the estimated requests in the last hour
-- Learned baseline - The usual time, output size and number of entries per streamer or account, and the limit above which a run is flagged, the last run, how many runs failed or timed out, and whether recent runs are slowing down
-    - The limits are learned from the last 120 successful runs of the check. They use the median and the typical spread, so one odd run does not move them
-    - Until 8 successful runs exist the check is only judged against the limits that come from its options and the fixed 2 MB size limit
-- Options - Each option of the command with what it does, and what it does here, for example how many pages it needs
-- Waits applied by the app - Seconds between requests for yt-dlp and for gallery-dl, and for Posts sites the seconds between accounts
-    - **Save waits** and **Clear waits** buttons - Save or remove them. They apply from the next check
-    - A wait is only added when the command has no wait of its own. For Instagram, a gallery-dl wait below 6 seconds is ignored, because the built-in wait is longer
-    - Between accounts, the app waits before each account except the first, in a **Check all now** round. Accounts checked on their own schedule are not delayed by it
-    - Only applied while jj-dlp is started with `--experimental`
-- Baseline - See below
-- Recommendations - Each with a **Note**, **Warning** or **Problem** label, an explanation and, where there is a safe change, a button that makes it (see Recommendations below)
-- **Forget learned history** button - Removes the learned history of this check
-- **Close** button - Closes the details
-
-### Baseline
-
-- **Run baseline** button - Runs the check's exact command once for the first enabled streamer or account, with `--verbose`, and counts the requests it sent, the waits it slept and the entries and bytes it printed. The count is the baseline that later runs are compared with
-    - It sends real requests
-    - It is refused for a command that would download files, with a message to fix the command first
-    - It is stopped after 150 seconds and keeps at most 8 MB of output
-    - The result shows how long ago it ran, the requests, the time, the waits, the entries, the output size and what the model expected, followed by the request lines
-    - After the options change the result is marked out of date, it is no longer used as the baseline, and the time per request is assumed again until the baseline is run again
-- A baseline run that counted far more requests than the options account for is reported as a problem. A wrong or ignored option is the usual cause
-- The time per request is taken from the baseline run (its time minus its waits, divided by its requests). Until then 0.8 seconds is assumed
-
-### Counted runs
-
-- While jj-dlp is started with `--experimental`, every yt-dlp and gallery-dl run of a check is started with `--verbose` added to its command, and the requests of the run are counted from that output. This covers the livestream checks, the post listings, the fast checks, the post info lookups, and the gallery-dl and yt-dlp downloads of a site
-    - The stored command is not changed. The labels of the arguments fields name the options that are added, such as `--verbose` and `--sleep-request`
-    - Only the count is kept. The verbose lines are removed before the output reaches the log files and the rest of the app, unless **Unfiltered output** is on (see [Output sub-tab](#output-sub-tab))
-    - gallery-dl prints one line for each request, so its count is exact for listings. Requests to `static.cdninstagram.com` are counted apart from the other requests (see Page scripts below). Files that gallery-dl downloads through its yt-dlp downloader, such as Instagram videos in separate video and audio parts, are not shown in its request lines and are not counted
-    - yt-dlp does not list its requests with `--verbose`, so by default they are counted from its `"Downloading ..."` notes, which is approximate. With the setting **yt-dlp requests are counted from** set to `--print-traffic`, yt-dlp also logs every request it sends, and the requests are counted from the `director: Sending request via` lines, which are the same for every request handler, or from the printed `send:` request lines if there are none, taking the larger number. That count is exact. `--print-traffic` also prints headers, and the stream or download link with its token, so that output is removed before the logs, and **Unfiltered output** would write it to the logs
-    - Where the count appears - The **Last / baseline** column of each check, and the **Measured requests** part of its details
-- Baseline - A run is compared with the baseline of its check, per streamer or account. The baseline is the last **Run baseline** result made since the command last changed. Without one, it is the median of the first 10 counted runs after the command last changed. Runs with another command, apart from the profile address, start a new baseline
-- Too many requests - An alert is raised when either of these is true
-    - One run made 25% more requests than the baseline and at least 2 more
-    - More than 5 runs in a row each made at least one request more than the baseline, such as after a gallery-dl update that sends 2 requests where it sent 1. The number is set with **Alert when more than this many runs in a row make extra requests** (3, 5, 8, 10, 15 or 20). A run at or below the baseline ends the streak. Only successful runs count
-    - The check shows how many runs in a row are over the baseline
-- Page scripts - To learn Instagram's GraphQL parameters, gallery-dl reads about 9 script files from `static.cdninstagram.com` and keeps the result in its cache file `cache.sqlite3` for 24 hours, for all accounts together. These requests are left out of the request count, so the daily read does not look like extra requests, and are counted on their own
-    - Where they appear - The **Measured requests** part of a check shows the requests of the newest run that read the scripts and how many runs read them in the last 24 hours. A check that had more runs than that shows a `script reads a day` chip, the **Downloads per hour** card shows the same for each site, and a baseline run says how many script requests it made
-    - An alert is raised when more runs of a check than **Alert when more than this many runs a day read Instagram's page scripts** (2 by default) read the page scripts within 24 hours, because gallery-dl should do it about once a day. Its cache may be turned off (`cache.file` set to null), not writable, cleared, or a different cache file may be used. The alert flashes the tabs like the other alerts
-    - A second, informational alert is raised when a read takes more than twice as many requests as the one before, which can mean that Instagram changed its scripts
-- Alerts flash - While alerts that the **Rates** page has not shown yet exist, the **Settings** tab and the **Rates** page button pulse, until the **Rates** page is opened
-
-### Downloads per hour card
-
-- Shown once a site with a wait between downloads has downloaded a file. Lists each such site with the files it downloaded in the last hour and in the last 24 hours, and the most the site's wait allows in an hour
-    - An alert is raised when a site downloads more than that allows by 3 or more files
-    - Under each site, the runs of its gallery-dl and yt-dlp downloads, with the requests of the last run and the baseline
-    - Files saved directly are counted exactly. The count is kept in `rates.json`
-
-### Request counting card
-
-- **Alert when more than this many runs in a row make extra requests** - A dropdown with 3, 5, 8, 10, 15 and 20. It is 5 by default
-- **Alert when more than this many runs a day read Instagram's page scripts** - A dropdown with 1, 2, 3, 5 and 8. It is 2 by default. See Page scripts above
-- **yt-dlp requests are counted from** - A dropdown with **"Downloading ..." notes** and **--print-traffic**. It is **"Downloading ..." notes** by default
-- The settings are saved in `rates.json`
-
-### Recommendations
-
-- Option problems, found by reading the command
-    - The command may download files - No `--dump-json`, `--resolve-json`, `--simulate` or `--no-download` for gallery-dl, no `--dump-json`, `--simulate` or `--skip-download` for yt-dlp, or `--no-simulate`. The button adds `--dump-json` and removes `--no-simulate`
-    - `--post-range` does nothing on a site - gallery-dl counts posts as one for the whole profile on sites such as Snapchat, VK, VSCO, Bilibili and most gallery sites, so everything is listed. The button replaces it with `--range`, which limits files on every site. The list of sites comes from the gallery-dl extractors
-    - `--post-range` may not limit a site - Only some URL types of the site report one post at a time. The button adds `--range` with the same numbers
-    - No limit on the listing - No range for gallery-dl or no `--playlist-end` for yt-dlp. The buttons add `--range 1-5` (`--range 1-1` for a fast check) or `--playlist-end 5`
-    - Every listed video is fully opened - No `--flat-playlist`. The button adds it
-    - The check waits for videos - `--wait-for-video`. The button removes it
-    - Extra files are written - A `--write-` option. The button removes them
-    - Many Instagram parts are listed - `include=` with reels, tagged, stories, highlights or reposts. Each reel costs one more request. The button sets `include=posts`
-    - Two X timelines are read - A profile URL without `/tweets` also reads the replies. The button changes `{url}` to `{url}/tweets`
-    - Wait shorter than the built-in one - A gallery-dl wait below 6 seconds on Instagram. The button removes it
-    - Large ranges, large `--playlist-end` values, many retries and options the app does not know are reported without a button
-    - The YouTube channel URL opens three tabs - A channel URL without `/videos` also opens the Streams and Shorts tabs, so each check is up to three requests. The button points the site's URL template and every account's URL at `/videos`
-- Timing
-    - Runs are about to hit the time limit, or use most of it - A livestream check is stopped after 300 seconds, and a posts listing after 180 seconds. Reported from 60% of the limit, as a problem from 90%
-    - A full round takes longer than the interval - Each account is then checked less often than the interval says
-- Spacing
-    - Streamers or accounts checked back to back - A yt-dlp livestream check of 25 or more streamers is offered a 1 second wait between requests (0.5 seconds if 1 second would leave too little of the time limit), and when neither fits it says to give some streamers their own interval. A Posts site with 3 or more accounts and at least 12 requests per round is offered a gap between accounts, or the spread option when the interval is long enough
-    - X has no built-in wait - gallery-dl does not wait between X requests, so 5 or more accounts are offered a 1.5 second wait
-- Learned from your runs
-    - The last run timed out, most recent runs failed, or recent runs are taking at least 1.5 times as long as the older baseline
-    - A run that is still running past the limit learned for it
-- TikTok accounts that have not posted for 3 weeks - TikTok is walked back one week per request until posts are found, so each of these adds about one request per week of silence to every check. Reported without a button
-- Baseline - The options changed since the last baseline run, the last baseline run failed, or it counted more or fewer requests than the model expected
-- Sites with no extractor model are listed with assumed counts and a note to run the baseline
-
-### Try options
-
-- A card at the bottom that works out the cost of options you type, without changing any site
-- **gallery-dl** and **yt-dlp** buttons choose the program, and **Listing posts** and **Checking a live stream** choose the kind of check
-- The **Target URL** box decides the platform. The **Options** box takes the options of the command, with `{url}` for the target
-- Shows the requests per run, the steps they come from, the waits, the most the output should hold (or that nothing limits it), what each option does, and the same problems as above
-
-### Where it records
-
-- Each livestream check, broadcast listing, posts listing, fast check and full listing is timed, and its output is counted. Downloads, thumbnail requests and one-off lookups are not recorded
-- A posts site's wait settings apply to its listing and post info commands, but not to downloads
-- Nothing is recorded or applied without `--experimental`
+- The **Rates** page of the Settings tab (see [Settings tab](#settings-tab)). It shows how many requests each check sends, so a wrong option does not quietly send many times more requests than intended
+- One row for each check of a site that has enabled streamers or accounts. The table has these columns
+    - **Site** - The site's name
+    - **Type** - **Livestreams** or **Posts**
+    - **Check** - **Normal check**, **Quick check**, **Full listing** or **Fast listing**
+        - **Normal check** - The regular livestream check of a Livestreams site, or the listing of a Posts site that is listed by yt-dlp
+        - **Quick check** - The check made again shortly after a recording ends (see [Quick check](#quick-check)). Shown once the site has quick check turned on, or after one has run
+        - **Full listing** - The full listing of a Posts site that is listed by gallery-dl
+        - **Fast listing** - The fast check of a Posts site that is listed by gallery-dl, shown while **Fast check latest post** is on (see [Post lister](#post-lister))
+    - **Checker/Lister** - **yt-dlp** or **gallery-dl**, the program that made the check. A Livestreams site with **Stream checker** set to **gallery-dl** has one row for each program, because gallery-dl lists the posts and yt-dlp checks the links found (see [Twitter/X livestreams](#twitterx-livestreams))
+    - **Requests (last)** - The requests per streamer or account in the last run of the check
+    - **Per hour** - The requests of every run of the check in the last hour, for all of its streamers or accounts
+- A cell shows `-` until the check has run and made at least one counted request
+- How requests are counted
+    - The checker arguments of the built-in sites start with `--verbose`, and the yt-dlp ones also with `--print-traffic`. jj-dlp counts the request lines in that output. Instagram's page script requests are not counted, because gallery-dl reads them only about once a day
+    - A settings reset sets the checker arguments of the built-in sites to the template values once, in the first launch of this version, which adds these options. Edits made to those arguments before are replaced, and custom sites are not changed (see [Settings resets](#settings-resets))
+    - A custom site, or a built-in site whose arguments were edited, needs `--verbose` in its gallery-dl arguments and `--verbose --print-traffic` in its yt-dlp arguments, or its requests are not counted
+    - The full output is written to the log files, so with logging turned on they hold the verbose lines, which can show URLs, session tokens and, with `--print-traffic`, cookies and stream tokens. The rest of jj-dlp does not see the verbose lines
+    - Downloads and the lookup of one post's details are not counted
+- The counts are kept between launches in `rates.json` (see [Settings](#settings))
+- A run that failed to start, timed out or printed no request lines is not recorded
 - The web UI has no Rates page
 
 ## Command-line modes
@@ -2270,9 +2142,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Slow updates and redraws are labelled by message kind or tab, and redraws are counted along with updates
     - Can be combined with `--config-dir`, `--no-gui` and `--engine-only`
     - After an update, jj-dlp starts again with the same option (see [Updates](#updates))
-- `jj-dlp --experimental` - Turns on features that are still hidden from the main window
-    - Adds the **Rates** page to the Settings tab, starts recording how long each check takes and how much it prints, and applies the wait settings saved on that page (see [Rates](#rates-experimental))
-    - Without it, nothing is recorded or changed and the Rates page is not shown, even if `rates.json` exists
+- `jj-dlp --experimental` - Reserved for features that are still hidden from the main window. Nothing is hidden behind it at the moment, so it changes nothing
     - Can be combined with `--config-dir`, `--perf`, `--no-gui` and `--engine-only`
     - After an update, jj-dlp starts again with the same option (see [Updates](#updates))
 - `jj-dlp --backend=<name>` - Chooses how the window is drawn. The names are `dx12`, `vulkan`, `gl` and `software`, where `software` draws on the processor instead of the graphics card
@@ -2327,7 +2197,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - `crash.log` - Holds the panics that were recorded, reports of previous sessions that did not exit cleanly, and how the watcher saw jj-dlp exit (see [Crash log](#crash-log))
     - `session.json` - Exists while jj-dlp is running and is removed when it exits cleanly (see [Crash log](#crash-log))
     - `perf.log` - Written only when jj-dlp is started with `--perf` (see [Command-line modes](#command-line-modes))
-    - `rates.json` - Written only when jj-dlp is started with `--experimental`. Holds the learned history of each check, the wait settings of each site, the baseline results, the recent unusual runs, the request counting settings and the downloads of each site in the last 24 hours (see [Rates](#rates-experimental))
+    - `rates.json` - Holds the requests of the last run of each check and of its runs in the last hour (see [Rates](#rates))
     - `logs` folder - Holds the log files (see [Log files](#log-files))
     - `sidecars` folder - Holds one small file per recording streamer, used by the recording file checks (see [Sidecar files](#sidecar-files))
     - `post_sidecars` folder - Holds a small file for each post that is downloading, used to find the downloaded file (see [Posts](#posts))
@@ -2462,7 +2332,6 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - While it is off, new lines are held back and the switch shows how many (example: `Follow (3 new)`). Turning it on adds them and scrolls to the newest line
         - **Wrap** switch - Wraps long lines. With it off, long lines stay on one line. It is saved, and applies to every file. It is separate from the **Wrap** switch on the Processes tab (see [Process panel](#process-panel-1))
         - **Copy** button - Copies the selected text, or the whole view when nothing is selected. Unavailable until a file is open
-        - **Unfiltered output** switch - Only shown with `--experimental`, to the left of **Open logs folder**. Off by default. While jj-dlp counts requests, yt-dlp and gallery-dl run with `--verbose`, and their verbose lines (debug lines and, with `--print-traffic`, the printed HTTP traffic and yt-dlp's `director:` and `requests:` lines) are removed before the output is written to the log files. With the switch on, the log files get the output as it was, which can show URLs, gallery-dl's session tokens and, with `--print-traffic`, cookies and stream tokens. The rest of jj-dlp never sees the verbose lines. It is saved in `rates.json`
         - **Open logs folder** button - Shown beside **Copy**. Opens the `logs` folder inside the settings folder, and creates it if it does not exist
             - With a file open, the file is selected in the folder on Windows and macOS, and on Linux the folder is opened
             - Available while no file is open

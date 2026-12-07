@@ -1,14 +1,29 @@
-//! Request rates (experimental): what each check costs, what is normal for it, and what to change.
+//! Request counts of each check, shown in the Rates tab.
 
-pub mod advice;
-pub mod args;
-pub mod calibrate;
-pub mod cost;
-mod hosts;
-pub mod scan;
-pub mod stats;
 pub mod store;
 pub mod verbose;
 
-pub use args::Tool;
-pub use store::{account_gap, begin, init, note_download, paced_args, settings, take_notes, tick, Area, Op};
+pub use store::{begin, init, tick, Area, Check, Key};
+
+/// The program a check runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Tool {
+    YtDlp,
+    GalleryDl,
+}
+
+impl Tool {
+    pub fn label(self) -> &'static str {
+        match self {
+            Tool::YtDlp => "yt-dlp",
+            Tool::GalleryDl => "gallery-dl",
+        }
+    }
+
+    fn slug(self) -> &'static str {
+        match self {
+            Tool::YtDlp => "ytdlp",
+            Tool::GalleryDl => "gallerydl",
+        }
+    }
+}

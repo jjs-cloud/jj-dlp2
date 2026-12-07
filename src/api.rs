@@ -86,7 +86,7 @@ impl CheckOutput {
 }
 
 /// Checker arguments used when a site's own are blank.
-pub const DEFAULT_CHECKER_ARGS: &str = "--dump-json {urls}";
+pub const DEFAULT_CHECKER_ARGS: &str = "--verbose --print-traffic --dump-json {urls}";
 /// Recorder arguments used when a site's own are blank.
 pub const DEFAULT_RECORDER_ARGS: &str = r#"--fixup never --no-part --output "%(title)s.%(ext)s" {url}"#;
 /// yt-dlp path used when a site's own is blank: the bundled binary on Windows/Linux, else PATH.

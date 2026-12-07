@@ -1,6 +1,6 @@
 //! Posts monitor: checks accounts for new posts, downloads them and keeps the post library.
 
-pub mod gallerydl;
+mod gallerydl;
 mod model;
 mod monitor;
 mod runner;
@@ -43,8 +43,6 @@ pub enum PostsCommand {
     AddSite(PostSite),
     /// Replaces a site's settings; its accounts are left as they are.
     UpdateSite(PostSite),
-    /// Points a YouTube site's URL template and account URLs at the channels' Videos tab.
-    UseVideosTab(SiteId),
     /// Removes a custom site with its accounts and posts; built-in sites are kept.
     RemoveSite(SiteId),
     AddAccount { site_id: SiteId, input: String },

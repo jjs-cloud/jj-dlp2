@@ -18,11 +18,11 @@ pub const DEFAULT_AUTO_DOWNLOAD_LIMIT_MB: u64 = 15;
 pub const DEFAULT_AUTO_DOWNLOAD_SECS: u64 = 30;
 pub const MIN_INTERVAL_SECS: u64 = 15;
 /// Checker arguments used when a site's own are blank; `{url}` is the profile (or post) URL.
-pub const DEFAULT_CHECKER_ARGS: &str = "--no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 5 {url}";
+pub const DEFAULT_CHECKER_ARGS: &str = "--verbose --print-traffic --no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 5 {url}";
 /// Download arguments used when a site's own are blank; `{url}` is the post URL and `{dir}` the download folder.
 pub const DEFAULT_DOWNLOAD_ARGS: &str = r#"--no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
 /// gallery-dl listing arguments used when a site's own are blank; `{url}` is the profile URL.
-pub const DEFAULT_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --dump-json --post-range 1-5 {url}";
+pub const DEFAULT_GALLERY_DL_ARGS: &str = "--verbose --cookies-from-browser firefox --dump-json --post-range 1-5 {url}";
 /// Seconds a paced site waits between downloads unless its own setting says otherwise.
 pub const DEFAULT_DOWNLOAD_WAIT_SECS: u64 = 30;
 /// Longest random seconds added to each wait unless the site's own setting says otherwise.
@@ -32,13 +32,13 @@ const INSTAGRAM_DOWNLOAD_WAIT: (u64, u64) = (45, 30);
 /// Wait and jitter of the X and Snapchat templates.
 const FAST_SITE_DOWNLOAD_WAIT: (u64, u64) = (15, 10);
 /// Twitter/X listing arguments: the profile's `/tweets`.
-const TWITTER_X_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --dump-json --post-range 1-5 {url}/tweets";
+const TWITTER_X_GALLERY_DL_ARGS: &str = "--verbose --cookies-from-browser firefox --dump-json --post-range 1-5 {url}/tweets";
 /// Instagram listing arguments: posts without pinned posts.
-const INSTAGRAM_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-12 {url}";
+const INSTAGRAM_GALLERY_DL_ARGS: &str = "--verbose --cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-12 {url}";
 /// Fast check arguments of the Instagram template: the newest post.
-const INSTAGRAM_GALLERY_DL_FAST_ARGS: &str = "--cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-1 {url}";
+const INSTAGRAM_GALLERY_DL_FAST_ARGS: &str = "--verbose --cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-1 {url}";
 /// Snapchat listing arguments: the profile page, whose first message holds the live story.
-const SNAPCHAT_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox --dump-json --range 1-1 {url}";
+const SNAPCHAT_GALLERY_DL_ARGS: &str = "--verbose --cookies-from-browser firefox --dump-json --range 1-1 {url}";
 /// gallery-dl download arguments used when a site's own are blank; `{url}` is the post URL.
 pub const DEFAULT_GALLERY_DL_DOWNLOAD_ARGS: &str = "--cookies-from-browser firefox {url}";
 /// gallery-dl path used when a site's own is blank: the bundled binary on Windows/Linux, else PATH.
@@ -48,17 +48,17 @@ pub const DEFAULT_M3U8_ARGS: &str = "--no-warnings --no-playlist --get-url {url}
 const TWITCH_VODS_URL_TEMPLATE: &str = "https://www.twitch.tv/{username}/videos?filter=archives";
 const YOUTUBE_SHORTS_URL_TEMPLATE: &str = "https://www.youtube.com/@{username}/shorts";
 const YOUTUBE_VIDEOS_URL_TEMPLATE: &str = "https://www.youtube.com/@{username}";
-const YOUTUBE_VIDEOS_CHECKER_ARGS: &str = "--no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 1 {url}";
+const YOUTUBE_VIDEOS_CHECKER_ARGS: &str = "--verbose --print-traffic --no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 1 {url}";
 const YOUTUBE_VIDEOS_AUTO_DOWNLOAD_LIMIT_MB: u64 = 1000;
 const YOUTUBE_VIDEOS_AUTO_DOWNLOAD_SECS: u64 = 120;
 const YOUTUBE_SHORTS_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
-const TWITTER_X_CHECKER_ARGS: &str = "--cookies-from-browser firefox --no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 5 {url}";
+const TWITTER_X_CHECKER_ARGS: &str = "--verbose --print-traffic --cookies-from-browser firefox --no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 5 {url}";
 const TWITTER_X_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(display_id)s.%(ext)s" {url}"#;
 const TWITTER_X_URL_TEMPLATE: &str = "https://x.com/{username}";
 const INSTAGRAM_URL_TEMPLATE: &str = "https://www.instagram.com/{username}/";
 const SNAPCHAT_URL_TEMPLATE: &str = "https://www.snapchat.com/@{username}";
 const TIKTOK_URL_TEMPLATE: &str = "https://www.tiktok.com/@{username}";
-const TIKTOK_CHECKER_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0" --flat-playlist --dump-json --playlist-end 5 {url}"#;
+const TIKTOK_CHECKER_ARGS: &str = r#"--verbose --print-traffic --cookies-from-browser firefox --no-warnings --ignore-errors --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0" --flat-playlist --dump-json --playlist-end 5 {url}"#;
 const TIKTOK_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0" --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s_%(resolution)s.%(ext)s" {url}"#;
 /// Failed downloads are retried until they have failed this many times.
 pub const MAX_ATTEMPTS: u8 = 3;

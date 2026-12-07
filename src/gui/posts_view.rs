@@ -498,7 +498,6 @@ impl App {
         let dirty = saved.is_none() || d.differs_from(&base);
         let valid = d.valid(&self.settings.notifications.ntfy_topic);
         let gallery = d.gallery_on();
-        let (experimental, traffic) = (crate::experimental::enabled(), crate::rates::settings().ytdlp_count == crate::rates::store::YtCount::Traffic);
         let ytdlp_unused = gallery && d.video_downloader != VideoDownloader::YtDlp;
 
         let identity = row![
@@ -588,7 +587,7 @@ impl App {
             ]
             .spacing(8),
             input_when(
-                if experimental { "gallery-dl listing arguments ({url} = profile URL) (Note: --verbose and --sleep-request are injected as needed)" } else { "gallery-dl listing arguments ({url} = profile URL)" },
+                "gallery-dl listing arguments ({url} = profile URL)",
                 posts::DEFAULT_GALLERY_DL_ARGS,
                 &d.gallery_args,
                 SiteField::GalleryArgs,
@@ -596,7 +595,7 @@ impl App {
                 gallery,
             ),
             input_when(
-                if experimental { "gallery-dl fast check arguments ({url} = profile URL) (Note: --verbose and --sleep-request are injected as needed)" } else { "gallery-dl fast check arguments ({url} = profile URL)" },
+                "gallery-dl fast check arguments ({url} = profile URL)",
                 "",
                 &d.gallery_fast_args,
                 SiteField::GalleryFastArgs,
@@ -604,7 +603,7 @@ impl App {
                 gallery && d.gallery_fast,
             ),
             input_when(
-                if experimental { "gallery-dl download arguments ({url} = post URL) (Note: --verbose and --sleep-request are injected as needed)" } else { "gallery-dl download arguments ({url} = post URL)" },
+                "gallery-dl download arguments ({url} = post URL)",
                 posts::DEFAULT_GALLERY_DL_DOWNLOAD_ARGS,
                 &d.gallery_download_args,
                 SiteField::GalleryDownloadArgs,
@@ -697,22 +696,14 @@ impl App {
             stream,
             players,
             args(
-                match (experimental, traffic) {
-                    (false, _) => "yt-dlp listing arguments ({url} = profile URL)",
-                    (true, false) => "yt-dlp listing arguments ({url} = profile URL) (Note: --verbose and --sleep-requests are injected as needed)",
-                    (true, true) => "yt-dlp listing arguments ({url} = profile URL) (Note: --verbose, --print-traffic and --sleep-requests are injected as needed)",
-                },
+                "yt-dlp listing arguments ({url} = profile URL)",
                 posts::DEFAULT_CHECKER_ARGS,
                 &d.checker,
                 SiteField::Checker,
                 !ytdlp_unused,
             ),
             args(
-                match (experimental, traffic) {
-                    (false, _) => "yt-dlp download arguments ({url} = post URL, {dir} = download folder)",
-                    (true, false) => "yt-dlp download arguments ({url} = post URL, {dir} = download folder) (Note: --verbose and --sleep-requests are injected as needed)",
-                    (true, true) => "yt-dlp download arguments ({url} = post URL, {dir} = download folder) (Note: --verbose, --print-traffic and --sleep-requests are injected as needed)",
-                },
+                "yt-dlp download arguments ({url} = post URL, {dir} = download folder)",
                 posts::DEFAULT_DOWNLOAD_ARGS,
                 &d.download,
                 SiteField::Download,

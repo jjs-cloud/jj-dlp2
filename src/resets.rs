@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 10;
+pub const CONFIG_REV: u32 = 11;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -88,6 +88,14 @@ pub const RESETS: &[Reset] = &[
     Reset::always(10, Key::Posts(PostsField::DownloadJitterSecs)).site(SiteKey::Snapchat),
     // Lists the newest 12 Instagram posts (one feed request) instead of 5.
     Reset::always(10, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Instagram),
+    // Adds --verbose (and --print-traffic for yt-dlp) to the checker arguments of the built-in sites, so their requests are counted.
+    Reset::always(11, Key::Live(LiveField::CheckerArgs)),
+    Reset::always(11, Key::Live(LiveField::GalleryDlArgs)).site(SiteKey::TwitterX),
+    Reset::always(11, Key::Posts(PostsField::CheckerArgs)),
+    Reset::always(11, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::TwitterX),
+    Reset::always(11, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Instagram),
+    Reset::always(11, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Snapchat),
+    Reset::always(11, Key::Posts(PostsField::GalleryDlFastArgs)).site(SiteKey::Instagram),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.

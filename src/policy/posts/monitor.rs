@@ -653,10 +653,9 @@ impl PostsMonitor {
             return;
         }
         self.downloads = self.downloads.saturating_sub(1);
-        let paced = self.post(id).and_then(|p| self.cfg.site(p.site_id)).filter(|s| s.paces_downloads()).map(|s| (s.id, s.name.clone(), s.download_wait_secs, s.next_download_wait()));
-        if let Some((site_id, name, wait_secs, wait)) = &paced {
+        let paced = self.post(id).and_then(|p| self.cfg.site(p.site_id)).filter(|s| s.paces_downloads()).map(|s| (s.id, s.next_download_wait()));
+        if let Some((site_id, wait)) = &paced {
             self.gates.insert(*site_id, (Instant::now() + *wait, now_secs() + wait.as_secs()));
-            crate::rates::note_download(*site_id, name, *wait_secs);
         }
         let mut log = None;
         let mut relist: Option<AccountKey> = None;
@@ -841,7 +840,6 @@ impl PostsMonitor {
             }
             PostsCommand::AddSite(site) => self.add_site(site),
             PostsCommand::UpdateSite(site) => self.update_site(site),
-            PostsCommand::UseVideosTab(id) => self.use_videos_tab(id),
             PostsCommand::RemoveSite(id) => self.remove_site(id),
             PostsCommand::AddAccount { site_id, input } => self.add_account(site_id, &input),
             PostsCommand::AddAccountToPreset { preset, input } => self.add_account_to_preset(preset, &input),
@@ -889,21 +887,6 @@ impl PostsMonitor {
         self.emit_config();
         self.emit_status();
         self.notice("Changes saved");
-    }
-
-    fn use_videos_tab(&mut self, site_id: SiteId) {
-        let Some(slot) = self.cfg.site_mut(site_id) else { return };
-        if let Some(t) = with_videos_tab(&slot.url_template) {
-            slot.url_template = t;
-        }
-        for acct in &mut slot.accounts {
-            if let Some(u) = with_videos_tab(&acct.url) {
-                acct.url = u;
-            }
-        }
-        self.save_cfg();
-        self.emit_config();
-        self.notice("Now checking the Videos tab");
     }
 
     fn remove_site(&mut self, site_id: SiteId) {
@@ -1182,24 +1165,6 @@ impl PostsMonitor {
     }
 }
 
-/// `url` with `/videos` added when it is a YouTube channel URL without a tab.
-fn with_videos_tab(url: &str) -> Option<String> {
-    let base = url.trim().trim_end_matches('/');
-    let rest = base.split("://").nth(1)?;
-    let mut parts = rest.split('/');
-    let host = parts.next()?.to_ascii_lowercase();
-    if !host.ends_with("youtube.com") {
-        return None;
-    }
-    let segs: Vec<&str> = parts.filter(|s| !s.is_empty()).collect();
-    let bare = match segs.as_slice() {
-        [handle] => handle.starts_with('@'),
-        [kind, _] => matches!(*kind, "channel" | "c" | "user"),
-        _ => false,
-    };
-    bare.then(|| format!("{base}/videos"))
-}
-
 /// Download order of a queued post; the smallest goes first.
 fn order_key(p: &Post) -> (u8, u64, u64) {
     if p.manual {
@@ -1208,20 +1173,6 @@ fn order_key(p: &Post) -> (u8, u64, u64) {
         (1, p.sort_time(), u64::from(p.num))
     } else {
         (2, u64::MAX - p.sort_time(), u64::from(p.num))
-    }
-}
-
-#[cfg(test)]
-mod videos_tab_tests {
-    use super::with_videos_tab;
-
-    #[test]
-    fn adds_the_videos_tab_only_to_bare_channel_urls() {
-        assert_eq!(with_videos_tab("https://www.youtube.com/@x").as_deref(), Some("https://www.youtube.com/@x/videos"));
-        assert_eq!(with_videos_tab("https://www.youtube.com/@x/").as_deref(), Some("https://www.youtube.com/@x/videos"));
-        assert_eq!(with_videos_tab("https://www.youtube.com/channel/UC1").as_deref(), Some("https://www.youtube.com/channel/UC1/videos"));
-        assert_eq!(with_videos_tab("https://www.youtube.com/@x/shorts"), None);
-        assert_eq!(with_videos_tab("https://example.com/@x"), None);
     }
 }
 

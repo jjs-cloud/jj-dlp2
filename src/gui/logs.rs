@@ -45,7 +45,6 @@ pub enum LogsMsg {
     Action(Action),
     SetFollow(bool),
     SetWrap(bool),
-    SetUnfiltered(bool),
     Copy,
     RevealFolder,
     OpenUiLog,
@@ -252,10 +251,6 @@ impl App {
             LogsMsg::SetWrap(on) => {
                 self.logs.wrap = on;
                 prefs::save_wrap_logs(on);
-            }
-            LogsMsg::SetUnfiltered(on) => {
-                let settings = crate::rates::store::RatesSettings { unfiltered_logs: on, ..crate::rates::settings() };
-                crate::rates::store::set_settings(settings);
             }
             LogsMsg::Copy => {
                 let text = self.logs.content.selection().unwrap_or_else(|| self.logs.content.text());

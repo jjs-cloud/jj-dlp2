@@ -134,11 +134,6 @@ impl App {
         let l = &self.logs;
         let title = l.open.as_ref().map_or("No file selected", |(_, name)| name.as_str());
         let follow_label = if l.pending.is_empty() { "Follow".to_string() } else { format!("Follow ({} new)", l.pending.len()) };
-        let unfiltered: Element<'_, Msg> = if crate::experimental::enabled() {
-            toggler(crate::rates::settings().unfiltered_logs).label("Unfiltered output (may show URLs)").on_toggle(|v| Msg::Logs(LogsMsg::SetUnfiltered(v))).text_size(12).into()
-        } else {
-            Space::new().into()
-        };
         let header = row![
             iced::widget::text(title).font(s.font).size(13).color(s.accent2),
             Space::new().width(Length::Fill),
@@ -148,7 +143,6 @@ impl App {
                 .on_press_maybe(l.open.is_some().then_some(Msg::Logs(LogsMsg::Copy)))
                 .padding([3.0, 10.0])
                 .style(skin::btn(s, BtnKind::Ghost)),
-            unfiltered,
             button(btn_label(&s, "Open logs folder").size(12))
                 .on_press(Msg::Logs(LogsMsg::RevealFolder))
                 .padding([3.0, 10.0])

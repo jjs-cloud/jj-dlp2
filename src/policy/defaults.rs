@@ -14,7 +14,7 @@ const TWITCH_INTERRUPT_PATTERNS: &str =
     "EXT-X-DISCONTINUITY|amazon|twitch-ad|/ad/|admanifest|/ads/|EXT-X-TWITCH-AD|twitch-stitched-ad";
 
 /// gallery-dl arguments of the Twitter/X preset: the newest 3 posts of the profile's `/tweets`, with live cards kept as items.
-const TWITTER_X_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}/tweets";
+const TWITTER_X_GALLERY_DL_ARGS: &str = "--verbose --cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}/tweets";
 
 /// Starting point for a new site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,42 +70,42 @@ pub fn new_site(preset: Preset) -> NewSite {
         Preset::Twitch => (
             "Twitch",
             "https://twitch.tv/{username}",
-            "--cookies-from-browser firefox --dump-json {urls}",
+            "--verbose --print-traffic --cookies-from-browser firefox --dump-json {urls}",
             r#"--verbose --cookies-from-browser firefox --fixup never --no-part --output "%(title)s [%(id)s].%(ext)s" {url}"#,
             "#9146FF",
         ),
         Preset::Tiktok => (
             "Tiktok",
             "https://tiktok.com/@{username}/live",
-            "--cookies-from-browser firefox --dump-json {urls}",
+            "--verbose --print-traffic --cookies-from-browser firefox --dump-json {urls}",
             r#"--cookies-from-browser firefox --downloader ffmpeg --no-part --retries 0 --output "%(uploader)s %(epoch>%Y-%m-%d %H_%M_%S)s.%(ext)s" {url}"#,
             "#25F4EE",
         ),
         Preset::Chaturbate => (
             "Chaturbate",
             "https://chaturbate.com/{username}",
-            "--dump-json {urls}",
+            "--verbose --print-traffic --dump-json {urls}",
             r#"--fixup never --no-part --downloader-args ffmpeg:"-fps_mode passthrough -copyts -avoid_negative_ts make_zero" --output "%(title)s.%(ext)s" {url}"#,
             "#F89C1C",
         ),
         Preset::Kick => (
             "Kick",
             "https://kick.com/{username}",
-            "--dump-json {urls}",
+            "--verbose --print-traffic --dump-json {urls}",
             r#"--cookies-from-browser firefox --fixup never --no-part --output "%(uploader)s %(epoch>%Y-%m-%d %H_%M_%S)s.%(ext)s" {url}"#,
             "#53FC18",
         ),
         Preset::Youtube => (
             "Youtube",
             "https://www.youtube.com/@{username}/live",
-            "--dump-json {urls}",
+            "--verbose --print-traffic --dump-json {urls}",
             r#"--fixup never --no-part --replace-in-metadata uploader_id "^@" "" --output "%(uploader_id)s %(epoch>%Y-%m-%d %H_%M_%S)s [%(id)s].%(ext)s" {url}"#,
             "#FF0000",
         ),
         Preset::TwitterX => (
             "Twitter/X",
             "https://x.com/{username}",
-            "--cookies-from-browser firefox --dump-json {urls}",
+            "--verbose --print-traffic --cookies-from-browser firefox --dump-json {urls}",
             r#"--cookies-from-browser firefox --fixup never --no-part --output "%(uploader_id)s %(epoch>%Y-%m-%d %H_%M_%S)s [%(id)s].%(ext)s" {url}"#,
             "#1D9BF0",
         ),

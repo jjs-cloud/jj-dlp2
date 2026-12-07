@@ -30,12 +30,10 @@ pub const LINK_EXPIRED: &str = "The download link has expired";
 /// Log notes from resolving executables, waiting for the monitor to log them.
 static NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// The site and account a running check belongs to, read by the rates tracker.
+/// The site a running check belongs to, read by the rates tracker.
 #[derive(Clone)]
 struct RateCtx {
     site_id: SiteId,
-    site: String,
-    subject: String,
 }
 
 tokio::task_local! {
@@ -127,9 +125,7 @@ fn resolve_and_note(raw: &str) -> String {
 
 /// Takes the notes queued by executable resolution.
 pub fn take_notes() -> Vec<String> {
-    let mut notes = NOTES.lock().map(|mut n| std::mem::take(&mut *n)).unwrap_or_default();
-    notes.extend(crate::rates::take_notes());
-    notes
+    NOTES.lock().map(|mut n| std::mem::take(&mut *n)).unwrap_or_default()
 }
 
 /// The most useful line of yt-dlp's error output.
@@ -151,20 +147,13 @@ fn download_log(site: &PostSite) -> CmdLog {
 }
 
 async fn run(exe: &str, args: &[String], limit: Duration, log: &CmdLog) -> Result<std::process::Output, String> {
-    run_as(crate::rates::Op::Other, exe, args, limit, log).await
+    run_as(None, exe, args, limit, log).await
 }
 
-/// Runs a command; a rates-tracked `op` inside a check also gets the site's wait settings and is timed.
-async fn run_as(op: crate::rates::Op, exe: &str, args: &[String], limit: Duration, log: &CmdLog) -> Result<std::process::Output, String> {
-    let ctx = RATE_CTX.try_with(|c| c.clone()).ok().filter(|_| op.recorded());
-    let args: Vec<String> = match &ctx {
-        Some(c) => crate::rates::paced_args(crate::rates::Area::Posts, c.site_id, op.tool(), args.to_vec()),
-        None => args.to_vec(),
-    };
-    let args = args.as_slice();
-    let mut track = ctx.as_ref().and_then(|c| crate::rates::begin(crate::rates::Area::Posts, c.site_id, &c.site, op, &c.subject, 1, args));
-    let verbose: Vec<String> = if track.is_some() { crate::rates::verbose::inject(op.tool(), args.to_vec()) } else { args.to_vec() };
-    let args = verbose.as_slice();
+/// Runs a command; inside a check, a `Some` row kind also counts the requests the run made.
+async fn run_as(row: Option<(crate::rates::Check, crate::rates::Tool)>, exe: &str, args: &[String], limit: Duration, log: &CmdLog) -> Result<std::process::Output, String> {
+    let track = RATE_CTX.try_with(|c| c.site_id).ok().zip(row).map(|(site_id, (check, tool))| crate::rates::begin(crate::rates::Key { area: crate::rates::Area::Posts, site_id, check, tool }, 1));
+    let tool = row.map_or(crate::rates::Tool::YtDlp, |r| r.1);
     let resolved = resolve_and_note(exe);
     let mut cmd = Command::new(&resolved);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
@@ -172,28 +161,19 @@ async fn run_as(op: crate::rates::Op, exe: &str, args: &[String], limit: Duratio
     let started = Instant::now();
     match tokio::time::timeout(limit, cmd.output()).await {
         Ok(Ok(out)) => {
-            let tidy = crate::rates::verbose::tidy(track.is_some(), op.tool(), out);
-            log.output(&resolved, args, tidy.for_log(), started.elapsed());
-            if let Some(r) = track.take() {
-                let mut counts = crate::rates::scan::count(&tidy.clean.stdout);
-                counts.requests = Some(tidy.requests);
-                counts.scripts = tidy.scripts;
-                r.finish(tidy.clean.status.success(), false, counts);
+            let tidy = crate::rates::verbose::tidy(tool, out);
+            log.output(&resolved, args, &tidy.raw, started.elapsed());
+            if let Some(r) = track {
+                r.finish(tidy.requests);
             }
             Ok(tidy.clean)
         }
         Ok(Err(e)) => {
             log.failure(&resolved, args, &format!("failed to start: {e}"));
-            if let Some(r) = track.take() {
-                r.finish(false, false, Default::default());
-            }
             Err(format!("failed to start '{exe}': {e}"))
         }
         Err(_) => {
             log.failure(&resolved, args, &format!("timed out after {}s", limit.as_secs()));
-            if let Some(r) = track.take() {
-                r.finish(false, true, Default::default());
-            }
             Err(format!("{TIMEOUT_PREFIX} after {}s", limit.as_secs()))
         }
     }
@@ -218,18 +198,12 @@ pub async fn resolve_channel_id(exe: String, user_agent: Option<String>, url: St
 pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_video: HashSet<String>, refresh: HashSet<(SiteId, String)>, progress: &UnboundedSender<PostsMsg>) -> CycleReport {
     let mut accounts = Vec::new();
     for site in &sites {
-        let gap = crate::rates::account_gap(site.id);
-        let mut first = true;
         for acct in site.accounts.iter().filter(|a| a.enabled) {
-            if !first && !gap.is_zero() {
-                tokio::time::sleep(gap).await;
-            }
-            first = false;
             let signal = |on| {
                 let _ = progress.send(PostsMsg::AccountChecking { site_id: site.id, name: acct.name.clone(), on });
             };
             signal(true);
-            let ctx = RateCtx { site_id: site.id, site: site.name.clone(), subject: acct.name.clone() };
+            let ctx = RateCtx { site_id: site.id };
             let refreshing = refresh.contains(&(site.id, acct.name.clone()));
             let report = RATE_CTX.scope(ctx, check_account(site, acct, &known, &no_video, refreshing)).await;
             signal(false);
@@ -257,7 +231,7 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
         PostLister::Off => {}
     }
     let log = checker_log(site, acct);
-    let mut out = match run_as(crate::rates::Op::PostsList, site.exe_or_default(), &checker_cmd(site, &acct.url), LIST_TIMEOUT, &log).await {
+    let mut out = match run_as(Some((crate::rates::Check::Normal, crate::rates::Tool::YtDlp)), site.exe_or_default(), &checker_cmd(site, &acct.url), LIST_TIMEOUT, &log).await {
         Ok(o) => o,
         Err(e) => return fail(e),
     };
@@ -265,7 +239,7 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
     let mut entries: Vec<Entry> = stdout.lines().filter_map(parse_entry).collect();
     if entries.is_empty() && String::from_utf8_lossy(&out.stderr).contains(ID_ERROR_MARKER) {
         let Some(id) = acct.channel_id.as_deref() else { return fail(ID_RESOLUTION_FAILED.into()) };
-        out = match run_as(crate::rates::Op::PostsList, site.exe_or_default(), &checker_cmd(site, &format!("tiktokuser:{id}")), LIST_TIMEOUT, &log).await {
+        out = match run_as(Some((crate::rates::Check::Normal, crate::rates::Tool::YtDlp)), site.exe_or_default(), &checker_cmd(site, &format!("tiktokuser:{id}")), LIST_TIMEOUT, &log).await {
             Ok(o) => o,
             Err(e) => return fail(e),
         };
@@ -367,7 +341,7 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
     let fail = |report: AccountReport, e: String| AccountReport { error: Some(e), ..report };
     let log = checker_log(site, acct);
     if let (Some(cmd), Some(stored), false) = (gallery_fast_cmd(site, &acct.url), acct.latest_id.as_deref(), refresh) {
-        let out = match run_as(crate::rates::Op::PostsFast, site.gallery_dl_exe_or_default(), &cmd, LIST_TIMEOUT, &log).await {
+        let out = match run_as(Some((crate::rates::Check::FastListing, crate::rates::Tool::GalleryDl)), site.gallery_dl_exe_or_default(), &cmd, LIST_TIMEOUT, &log).await {
             Ok(o) => o,
             Err(e) => return fail(report, e.replacen(TIMEOUT_PREFIX, "gallery-dl timed out", 1)),
         };
@@ -387,7 +361,7 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
             }
         }
     }
-    let out = match run_as(crate::rates::Op::PostsFull, site.gallery_dl_exe_or_default(), &gallery_cmd(site, &acct.url), LIST_TIMEOUT, &log).await {
+    let out = match run_as(Some((crate::rates::Check::Full, crate::rates::Tool::GalleryDl)), site.gallery_dl_exe_or_default(), &gallery_cmd(site, &acct.url), LIST_TIMEOUT, &log).await {
         Ok(o) => o,
         Err(e) => return fail(report, e.replacen(TIMEOUT_PREFIX, "gallery-dl timed out", 1)),
     };
@@ -449,7 +423,7 @@ async fn check_x_videos(site: &PostSite, acct: &Account, user: &str, ids: Vec<St
     let log = checker_log(site, acct);
     for id in ids {
         let url = format!("https://x.com/{user}/status/{id}");
-        let out = match run_as(crate::rates::Op::PostsInfo, site.exe_or_default(), &checker_cmd(site, &url), INFO_TIMEOUT, &log).await {
+        let out = match run(site.exe_or_default(), &checker_cmd(site, &url), INFO_TIMEOUT, &log).await {
             Ok(o) => o,
             Err(e) => {
                 last_error = Some(e);
@@ -515,7 +489,7 @@ async fn make_post(site: &PostSite, acct: &Account, mut entry: Entry) -> (Post, 
 
 /// Full metadata of one post, or `None` when yt-dlp could not read it.
 async fn fetch_info(site: &PostSite, url: &str, log: &CmdLog) -> Option<Entry> {
-    let out = run_as(crate::rates::Op::PostsInfo, site.exe_or_default(), &checker_cmd(site, url), INFO_TIMEOUT, log).await.ok()?;
+    let out = run(site.exe_or_default(), &checker_cmd(site, url), INFO_TIMEOUT, log).await.ok()?;
     String::from_utf8_lossy(&out.stdout).lines().find_map(parse_entry)
 }
 
@@ -818,7 +792,7 @@ async fn download_gallery(site: &PostSite, post: &Post, folder: &Path, max_mb: O
         })
         .await;
     };
-    let out = match run_as(crate::rates::Op::PostsDownGallery, site.gallery_dl_exe_or_default(), &args, limit, &download_log(site)).await {
+    let out = match run(site.gallery_dl_exe_or_default(), &args, limit, &download_log(site)).await {
         Ok(o) => o,
         Err(e) => {
             cleanup(folder.to_path_buf(), stem).await;
@@ -857,8 +831,7 @@ async fn download_gallery(site: &PostSite, post: &Post, folder: &Path, max_mb: O
 
 /// Downloads one post, then makes sure it has a thumbnail.
 pub async fn download(site: PostSite, post: Post, global_dir: String, max_mb: Option<u64>, max_secs: Option<u64>) -> DownloadOutcome {
-    let ctx = RateCtx { site_id: site.id, site: site.name.clone(), subject: post.account.clone() };
-    RATE_CTX.scope(ctx, download_post(site, post, global_dir, max_mb, max_secs)).await
+    download_post(site, post, global_dir, max_mb, max_secs).await
 }
 
 /// True when gallery-dl downloads this card: its site lists with gallery-dl and the card has no direct link.
@@ -923,7 +896,7 @@ async fn download_post(site: PostSite, post: Post, global_dir: String, max_mb: O
     .await;
     let args = download_cmd(&site, &post.url, &folder.to_string_lossy(), &sidecar, max_mb);
     let limit = max_secs.map_or(DOWNLOAD_TIMEOUT, Duration::from_secs);
-    let out = match run_as(crate::rates::Op::PostsDownYtdlp, site.exe_or_default(), &args, limit, &download_log(&site)).await {
+    let out = match run(site.exe_or_default(), &args, limit, &download_log(&site)).await {
         Ok(o) => o,
         Err(e) if max_secs.is_some() && e.starts_with(TIMEOUT_PREFIX) => {
             let (dir, id) = (folder.clone(), post.id.clone());

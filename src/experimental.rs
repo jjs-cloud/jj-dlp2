@@ -10,6 +10,7 @@ pub fn enable() {
 }
 
 /// True when the app was started with `--experimental`.
+#[allow(dead_code)]
 pub fn enabled() -> bool {
     ON.load(Ordering::Relaxed)
 }
