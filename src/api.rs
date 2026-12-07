@@ -105,7 +105,10 @@ pub const DEFAULT_GALLERY_DL_EXE: &str = if cfg!(windows) {
 } else {
     "gallery-dl"
 };
-pub const DEFAULT_INTERVAL_SECS: u64 = 60;
+/// Default seconds between live checks, Highest to Lowest.
+pub const LIVE_INTERVAL_DEFAULTS: [u64; 5] = [60, 120, 180, 300, 900];
+/// Shortest live check interval a person can set.
+pub const MIN_LIVE_INTERVAL_SECS: u64 = 5;
 pub const DEFAULT_END_AFTER_MINUTES: u64 = 30;
 pub const DEFAULT_FILE_EXISTS_GRACE_SECS: u64 = 60;
 pub const DEFAULT_GROWTH_GRACE_SECS: u64 = 60;
@@ -151,6 +154,83 @@ impl std::fmt::Display for FolderLayout {
     }
 }
 
+/// How often a streamer or account is checked; each level has its own interval on its site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum CheckPriority {
+    Highest,
+    High,
+    #[default]
+    Normal,
+    Low,
+    Lowest,
+}
+
+impl CheckPriority {
+    pub const ALL: [CheckPriority; 5] = [CheckPriority::Highest, CheckPriority::High, CheckPriority::Normal, CheckPriority::Low, CheckPriority::Lowest];
+
+    /// Position from Highest (0) to Lowest (4).
+    pub fn rank(self) -> usize {
+        Self::ALL.iter().position(|p| *p == self).unwrap_or(2)
+    }
+
+    /// The next level up, or itself at Highest.
+    pub fn raised(self) -> CheckPriority {
+        Self::ALL[self.rank().saturating_sub(1)]
+    }
+}
+
+impl std::fmt::Display for CheckPriority {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            CheckPriority::Highest => "Highest",
+            CheckPriority::High => "High",
+            CheckPriority::Normal => "Normal",
+            CheckPriority::Low => "Low",
+            CheckPriority::Lowest => "Lowest",
+        })
+    }
+}
+
+/// Seconds between checks for each priority; `None` uses that level's default.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CheckEvery {
+    pub highest: Option<u64>,
+    pub high: Option<u64>,
+    pub normal: Option<u64>,
+    pub low: Option<u64>,
+    pub lowest: Option<u64>,
+}
+
+impl CheckEvery {
+    /// The value set for `p`, if any.
+    pub fn get(&self, p: CheckPriority) -> Option<u64> {
+        match p {
+            CheckPriority::Highest => self.highest,
+            CheckPriority::High => self.high,
+            CheckPriority::Normal => self.normal,
+            CheckPriority::Low => self.low,
+            CheckPriority::Lowest => self.lowest,
+        }
+    }
+
+    /// Sets the value for `p`.
+    pub fn set(&mut self, p: CheckPriority, v: Option<u64>) {
+        match p {
+            CheckPriority::Highest => self.highest = v,
+            CheckPriority::High => self.high = v,
+            CheckPriority::Normal => self.normal = v,
+            CheckPriority::Low => self.low = v,
+            CheckPriority::Lowest => self.lowest = v,
+        }
+    }
+
+    /// The value for `p`, or its entry in `defaults` when blank.
+    pub fn secs(&self, p: CheckPriority, defaults: &[u64; 5]) -> u64 {
+        self.get(p).unwrap_or(defaults[p.rank()])
+    }
+}
+
 /// What finds a streamer's live broadcast: yt-dlp checks the streamer's URL, gallery-dl lists the profile's newest posts for broadcast links.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum StreamChecker {
@@ -181,8 +261,9 @@ pub struct Site {
     pub site_key: String,
     /// Blank uses `DEFAULT_EXE`.
     pub exe_path: String,
-    /// Blank (`None`) uses the default for this and the other timing fields below.
-    pub interval_secs: Option<u64>,
+    /// Seconds between checks for each priority; blank uses the defaults.
+    #[serde(default)]
+    pub check_every: CheckEvery,
     /// Blank uses `DEFAULT_CHECKER_ARGS`.
     pub checker_args: String,
     /// Blank uses `DEFAULT_RECORDER_ARGS`.
@@ -350,8 +431,14 @@ impl Site {
         or_default(&self.gallery_dl_exe, DEFAULT_GALLERY_DL_EXE)
     }
 
-    pub fn interval_or_default(&self) -> u64 {
-        self.interval_secs.unwrap_or(DEFAULT_INTERVAL_SECS)
+    /// Seconds between checks at priority `p`.
+    pub fn interval_for(&self, p: CheckPriority) -> u64 {
+        self.check_every.secs(p, &LIVE_INTERVAL_DEFAULTS).max(MIN_LIVE_INTERVAL_SECS)
+    }
+
+    /// The key shared by every site (live or posts) on the same website, so only one check runs at a time.
+    pub fn queue_key(&self) -> String {
+        crate::checkqueue::key_for(&self.url_template, &format!("live:{}", self.id))
     }
 
     pub fn end_after_or_default(&self) -> u64 {
@@ -446,9 +533,9 @@ pub struct StreamerOptions {
     /// Overrides the site's quick-check switch; `None` inherits it.
     #[serde(default)]
     pub quick_check: Option<bool>,
-    /// Seconds between this streamer's own checks; `None` inherits the site's interval.
+    /// How often this streamer is checked; the site sets the seconds for each level.
     #[serde(default)]
-    pub interval_secs: Option<u64>,
+    pub priority: CheckPriority,
     /// Stops this streamer from being checked; a recording already running carries on.
     #[serde(default)]
     pub pause_checking: bool,
@@ -803,7 +890,7 @@ mod tests {
             name: "s".into(),
             site_key: String::new(),
             exe_path: String::new(),
-            interval_secs: None,
+            check_every: CheckEvery::default(),
             checker_args: String::new(),
             recorder_args: String::new(),
             url_template: String::new(),
@@ -922,11 +1009,31 @@ mod tests {
     }
 
     #[test]
-    fn streamer_options_without_interval_inherit_the_site() {
+    fn streamer_options_without_priority_are_normal() {
         let mut value = serde_json::to_value(StreamerOptions::default()).unwrap();
-        value.as_object_mut().unwrap().remove("interval_secs");
+        value.as_object_mut().unwrap().remove("priority");
         let opts: StreamerOptions = serde_json::from_value(value).unwrap();
-        assert_eq!(opts.interval_secs, None);
+        assert_eq!(opts.priority, CheckPriority::Normal);
+    }
+
+    #[test]
+    fn old_interval_fields_are_ignored_and_defaults_apply() {
+        let mut value = serde_json::to_value(site_with(false, None)).unwrap();
+        value.as_object_mut().unwrap().remove("check_every");
+        value.as_object_mut().unwrap().insert("interval_secs".into(), serde_json::json!(45));
+        let site: Site = serde_json::from_value(value).unwrap();
+        let secs: Vec<u64> = CheckPriority::ALL.iter().map(|p| site.interval_for(*p)).collect();
+        assert_eq!(secs, vec![60, 120, 180, 300, 900]);
+    }
+
+    #[test]
+    fn check_every_overrides_one_level_and_raising_stops_at_highest() {
+        let mut every = CheckEvery::default();
+        every.set(CheckPriority::Low, Some(250));
+        assert_eq!(every.secs(CheckPriority::Low, &LIVE_INTERVAL_DEFAULTS), 250);
+        assert_eq!(every.secs(CheckPriority::Normal, &LIVE_INTERVAL_DEFAULTS), 180);
+        assert_eq!(CheckPriority::Lowest.raised(), CheckPriority::Low);
+        assert_eq!(CheckPriority::Highest.raised(), CheckPriority::Highest);
     }
 
     #[test]

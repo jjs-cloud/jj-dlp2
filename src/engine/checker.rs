@@ -1,7 +1,7 @@
 //! Per-site checker: runs yt-dlp for all of a site's URLs and detects live streams.
 
 use super::{broadcast, diagnose, exepath, hide_window, logfile, template, Internal};
-use crate::api::{now_secs, CheckOutput, Quality, Site, StreamChecker, StreamerId};
+use crate::api::{now_secs, CheckOutput, CheckPriority, Quality, Site, StreamChecker, StreamerId};
 use serde_json::Value;
 use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
@@ -18,14 +18,14 @@ const GALLERY_TIMEOUT: Duration = Duration::from_secs(120);
 pub struct SiteSnapshot {
     pub site: Site,
     pub urls: Vec<String>,
-    /// Set when the worker checks a group of streamers that share this own interval instead of the site's batch.
-    pub group: Option<u64>,
+    /// The priority whose streamers this worker checks together.
+    pub priority: CheckPriority,
 }
 
-/// Which check a progress report belongs to: a site batch or own-interval group, or a one-streamer quick check.
+/// Which check a progress report belongs to: a priority batch or a one-streamer quick check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Slot {
-    Batch(Option<u64>),
+    Batch(CheckPriority),
     Quick,
 }
 
@@ -59,7 +59,7 @@ pub struct SiteWorker {
 }
 
 pub fn spawn_worker(snap: SiteSnapshot, internal: UnboundedSender<Internal>, start: crate::delay::Start) -> SiteWorker {
-    let first_wait = start.wait(snap.site.interval_or_default().max(5));
+    let first_wait = start.wait(snap.site.interval_for(snap.priority));
     let (tx, rx) = watch::channel(snap);
     let handle = tokio::spawn(worker_loop(rx, internal, first_wait));
     SiteWorker { tx, handle }
@@ -83,16 +83,22 @@ async fn worker_loop(mut rx: watch::Receiver<SiteSnapshot>, internal: UnboundedS
     loop {
         let snap = rx.borrow_and_update().clone();
         if !snap.urls.is_empty() && !snap.site.paused {
-            let started = now_secs();
-            let result = run_check(&snap, Slot::Batch(snap.group), &internal).await;
-            let (site_id, at) = (snap.site.id, now_secs());
-            let msg = Internal::CheckResult { site_id, group: snap.group, started, at, result };
-            if internal.send(msg).is_err() {
-                return;
+            // One check per website runs at a time; the snapshot is read again once the turn comes.
+            let turn = crate::checkqueue::acquire(&snap.site.queue_key(), snap.priority, snap.site.interval_for(snap.priority)).await;
+            let snap = rx.borrow_and_update().clone();
+            if !snap.urls.is_empty() && !snap.site.paused {
+                let started = now_secs();
+                let result = run_check(&snap, Slot::Batch(snap.priority), &internal).await;
+                let (site_id, at) = (snap.site.id, now_secs());
+                let msg = Internal::CheckResult { site_id, priority: snap.priority, started, at, result };
+                if internal.send(msg).is_err() {
+                    return;
+                }
             }
+            drop(turn);
         }
         // The interval starts once the checker process has exited.
-        let wait = Duration::from_secs(snap.site.interval_or_default().max(5));
+        let wait = Duration::from_secs(snap.site.interval_for(snap.priority));
         tokio::select! {
             _ = tokio::time::sleep(wait) => {}
             changed = rx.changed() => if changed.is_err() { return; }

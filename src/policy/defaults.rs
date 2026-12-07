@@ -1,7 +1,7 @@
 //! Presets for new sites; only site-specific fields are pre-filled, the rest fall back at run time.
 
 use super::NewSite;
-use crate::api::{FolderLayout, SiteKey, StreamChecker};
+use crate::api::{CheckEvery, FolderLayout, SiteKey, StreamChecker};
 
 /// Colour given to new blank sites.
 pub const DEFAULT_SITE_COLOR: &str = "#7AA2F7";
@@ -12,9 +12,6 @@ const DEFAULT_ERROR_PATTERNS: &str = "timestamp discontinuity|Packet corrupt";
 /// Ad-break phrases the Twitch preset starts with.
 const TWITCH_INTERRUPT_PATTERNS: &str =
     "EXT-X-DISCONTINUITY|amazon|twitch-ad|/ad/|admanifest|/ads/|EXT-X-TWITCH-AD|twitch-stitched-ad";
-
-/// Seconds between checks of the Twitter/X preset, which lists a profile's posts each time.
-const TWITTER_X_INTERVAL_SECS: u64 = 300;
 
 /// gallery-dl arguments of the Twitter/X preset: the newest 3 posts of the profile's `/tweets`, with live cards kept as items.
 const TWITTER_X_GALLERY_DL_ARGS: &str = "--cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}/tweets";
@@ -117,7 +114,7 @@ pub fn new_site(preset: Preset) -> NewSite {
     NewSite {
         name: name.into(),
         exe_path: String::new(),
-        interval_secs: matches!(preset, Preset::TwitterX).then_some(TWITTER_X_INTERVAL_SECS),
+        check_every: CheckEvery::default(),
         checker_args: checker.into(),
         recorder_args: recorder.into(),
         url_template: url_template.into(),
@@ -177,13 +174,13 @@ pub fn new_site(preset: Preset) -> NewSite {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::{DEFAULT_CHECKER_ARGS, DEFAULT_EXE, DEFAULT_INTERVAL_SECS};
+    use crate::api::{CheckPriority, DEFAULT_CHECKER_ARGS, DEFAULT_EXE, LIVE_INTERVAL_DEFAULTS};
 
     #[test]
     fn blank_site_has_no_values_and_falls_back() {
         let site = new_site(Preset::Blank).into_site(1);
         assert!(site.name.is_empty() && site.url_template.is_empty());
-        assert_eq!(site.interval_or_default(), DEFAULT_INTERVAL_SECS);
+        assert_eq!(site.interval_for(CheckPriority::Normal), LIVE_INTERVAL_DEFAULTS[2]);
         assert_eq!(site.checker_or_default(), DEFAULT_CHECKER_ARGS);
         assert_eq!(site.exe_or_default(), DEFAULT_EXE);
     }
@@ -220,16 +217,16 @@ mod tests {
     }
 
     #[test]
-    fn twitter_x_preset_lists_with_gallery_dl_every_five_minutes() {
+    fn twitter_x_preset_lists_with_gallery_dl() {
         let x = new_site(Preset::TwitterX);
-        assert_eq!((x.stream_checker, x.interval_secs), (StreamChecker::GalleryDl, Some(300)));
+        assert_eq!((x.stream_checker, x.check_every), (StreamChecker::GalleryDl, CheckEvery::default()));
         assert!(x.gallery_dl_args.contains("cards=ytdl") && x.gallery_dl_args.contains("--post-range 1-3") && x.gallery_dl_args.ends_with("{url}/tweets"));
         assert!(x.gallery_dl_exe.is_empty());
         assert!(matches!(preset_for_name("twitter/x"), Preset::TwitterX));
         for preset in [Preset::Twitch, Preset::Tiktok, Preset::Chaturbate, Preset::Kick, Preset::Youtube, Preset::Blank] {
             let site = new_site(preset);
             assert_eq!(site.stream_checker, StreamChecker::YtDlp);
-            assert!(site.gallery_dl_args.is_empty() && site.interval_secs.is_none());
+            assert!(site.gallery_dl_args.is_empty() && site.check_every == CheckEvery::default());
         }
     }
 

@@ -159,7 +159,8 @@ pub struct UpdateInfo {
 pub struct SiteDraft {
     pub name: String,
     pub exe: String,
-    pub interval: String,
+    /// Seconds between checks for each priority, Highest to Lowest; blank uses the default.
+    pub check_every: [String; 5],
     pub end_after: String,
     pub warning_clear: String,
     pub restart_threshold: String,
@@ -221,7 +222,7 @@ impl SiteDraft {
         Self {
             name: s.name.clone(),
             exe: s.exe_path.clone(),
-            interval: opt_text(s.interval_secs),
+            check_every: CheckPriority::ALL.map(|p| opt_text(s.check_every.get(p))),
             end_after: opt_text(s.end_after_minutes),
             warning_clear: opt_text(s.warning_clear_minutes),
             restart_threshold: opt_text(s.restart_threshold),
@@ -285,7 +286,7 @@ impl SiteDraft {
         Self {
             name: name.to_string(),
             exe: n.exe_path,
-            interval: opt_text(n.interval_secs),
+            check_every: CheckPriority::ALL.map(|p| opt_text(n.check_every.get(p))),
             end_after: opt_text(n.end_after_minutes),
             warning_clear: opt_text(n.warning_clear_minutes),
             restart_threshold: opt_text(n.restart_threshold),
@@ -353,8 +354,18 @@ impl SiteDraft {
         (!self.use_theme_color).then(|| format!("#{}", self.color.trim().trim_start_matches('#').to_uppercase()))
     }
 
-    pub fn interval_secs(&self) -> Option<Option<u64>> {
-        parse_opt(&self.interval, 5)
+    /// The five intervals typed in; `None` when any is unreadable or under the minimum.
+    pub fn check_every(&self) -> Option<CheckEvery> {
+        let mut out = CheckEvery::default();
+        for p in CheckPriority::ALL {
+            out.set(p, parse_opt(&self.check_every[p.rank()], MIN_LIVE_INTERVAL_SECS)?);
+        }
+        Some(out)
+    }
+
+    /// True while the interval typed for `p` is unreadable or under the minimum.
+    pub fn check_every_invalid(&self, p: CheckPriority) -> bool {
+        parse_opt::<u64>(&self.check_every[p.rank()], MIN_LIVE_INTERVAL_SECS).is_none()
     }
 
     pub fn end_after_minutes(&self) -> Option<Option<u64>> {
@@ -504,7 +515,7 @@ impl SiteDraft {
         Some(NewSite {
             name: self.name.trim().to_string(),
             exe_path: self.exe.trim().to_string(),
-            interval_secs: self.interval_secs()?,
+            check_every: self.check_every()?,
             checker_args: self.checker.trim().to_string(),
             recorder_args: self.recorder.trim().to_string(),
             url_template: self.url_template.trim().to_string(),
@@ -606,7 +617,7 @@ pub enum DraftField {
     FlashErrors(bool),
     Name(String),
     Exe(String),
-    Interval(String),
+    CheckEvery(CheckPriority, String),
     EndAfter(String),
     WarningClear(String),
     RestartThreshold(String),
@@ -665,7 +676,7 @@ pub enum StreamerField {
     AutoSuffix(Option<bool>),
     UpgradeQuality(Option<bool>),
     QuickCheck(Option<bool>),
-    Interval(String),
+    Priority(CheckPriority),
     PauseChecking(bool),
     Split(Option<bool>),
     SplitMinutes(String),
@@ -721,7 +732,7 @@ pub struct StreamerDraft {
     pub auto_suffix: Option<bool>,
     pub upgrade_quality: Option<bool>,
     pub quick_check: Option<bool>,
-    pub interval: String,
+    pub priority: CheckPriority,
     pub pause_checking: bool,
     pub split: Option<bool>,
     pub split_minutes: String,
@@ -757,7 +768,7 @@ impl StreamerDraft {
             auto_suffix: o.auto_suffix,
             upgrade_quality: o.upgrade_quality,
             quick_check: o.quick_check,
-            interval: opt_text(o.interval_secs),
+            priority: o.priority,
             pause_checking: o.pause_checking,
             split: o.split,
             split_minutes: opt_text(o.split_minutes),
@@ -777,7 +788,7 @@ impl StreamerDraft {
             auto_suffix: self.auto_suffix,
             upgrade_quality: self.upgrade_quality,
             quick_check: self.quick_check,
-            interval_secs: self.interval_secs().flatten(),
+            priority: self.priority,
             pause_checking: self.pause_checking,
             split: self.split,
             split_minutes: self.split_minutes.trim().parse().ok().filter(|m| *m > 0),
@@ -812,16 +823,6 @@ impl StreamerDraft {
         }
     }
 
-    /// The streamer's own check interval: `Some(None)` when blank, `None` when unreadable or under 5 seconds.
-    pub fn interval_secs(&self) -> Option<Option<u64>> {
-        parse_opt(&self.interval, 5)
-    }
-
-    /// True while the check interval is unreadable or under 5 seconds.
-    pub fn interval_invalid(&self) -> bool {
-        self.interval_secs().is_none()
-    }
-
     /// True while the intro delay is on without a length of at least 1 minute.
     pub fn intro_invalid(&self) -> bool {
         self.intro_enabled && !matches!(parse_opt::<u64>(&self.intro_minutes, 1), Some(Some(_)))
@@ -837,7 +838,7 @@ impl StreamerDraft {
     }
 
     pub fn invalid(&self) -> bool {
-        self.intro_invalid() || self.split_invalid() || self.interval_invalid() || self.schedule_issue().is_some()
+        self.intro_invalid() || self.split_invalid() || self.schedule_issue().is_some()
     }
 
     /// True when saving would change `saved`; always-record is owned by the Priority tab and ignored.
@@ -1374,11 +1375,6 @@ impl App {
         self.settings.sites.iter().find(|s| s.id == st.site_id).and_then(Site::inherited_split_minutes)
     }
 
-    /// The check interval a streamer inherits from its site.
-    pub(crate) fn inherited_interval(&self, st: &Streamer) -> u64 {
-        self.settings.sites.iter().find(|s| s.id == st.site_id).map_or(DEFAULT_INTERVAL_SECS, Site::interval_or_default)
-    }
-
     /// Applies one edit to a streamer's draft.
     fn edit_streamer(&mut self, id: StreamerId, field: StreamerField) {
         let Some(st) = self.settings.streamers.iter().find(|s| s.id == id) else { return };
@@ -1409,9 +1405,9 @@ impl App {
                 }
                 d.intro_minutes = v;
             }
-            StreamerField::Interval(v) if digits(&v) => d.interval = v,
+            StreamerField::Priority(v) => d.priority = v,
             StreamerField::PauseChecking(v) => d.pause_checking = v,
-            StreamerField::SplitMinutes(_) | StreamerField::IntroMinutes(_) | StreamerField::Interval(_) => {}
+            StreamerField::SplitMinutes(_) | StreamerField::IntroMinutes(_) => {}
             StreamerField::ScheduleEnabled(v) => d.schedule.enabled = v,
             StreamerField::ScheduleMode(v) => d.schedule.mode = v,
             StreamerField::ScheduleDay(i, v) => {
@@ -1791,7 +1787,7 @@ impl App {
                     match field {
                         DraftField::Name(v) => d.name = v,
                         DraftField::Exe(v) => d.exe = v,
-                        DraftField::Interval(v) => d.interval = v,
+                        DraftField::CheckEvery(p, v) => d.check_every[p.rank()] = v,
                         DraftField::EndAfter(v) => d.end_after = v,
                         DraftField::WarningClear(v) => d.warning_clear = v,
                         DraftField::RestartThreshold(v) => d.restart_threshold = v,
@@ -2395,6 +2391,37 @@ fn engine_stream() -> impl Stream<Item = Msg> {
     })
 }
 
+/// One entry of a check-priority dropdown, shown with the interval it stands for.
+#[derive(Debug, Clone)]
+pub(crate) struct PriorityChoice {
+    pub priority: CheckPriority,
+    label: String,
+}
+
+impl PartialEq for PriorityChoice {
+    fn eq(&self, other: &Self) -> bool {
+        self.priority == other.priority
+    }
+}
+
+impl std::fmt::Display for PriorityChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
+/// An interval as minutes, or as hours from 3600 seconds up, with up to two decimals.
+pub(crate) fn interval_text(secs: u64) -> String {
+    let (value, unit) = if secs >= 3600 { (secs as f64 / 3600.0, "hour") } else { (secs as f64 / 60.0, "minute") };
+    let rounded = (value * 100.0).round() / 100.0;
+    format!("{rounded} {unit}{}", if rounded == 1.0 { "" } else { "s" })
+}
+
+/// The five priorities labelled with their intervals, Highest first.
+pub(crate) fn priority_choices(interval_for: impl Fn(CheckPriority) -> u64) -> Vec<PriorityChoice> {
+    CheckPriority::ALL.iter().map(|p| PriorityChoice { priority: *p, label: format!("{p} (every {})", interval_text(interval_for(*p))) }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2412,15 +2439,35 @@ mod tests {
     }
 
     #[test]
-    fn streamer_interval_blank_inherits_and_under_five_is_invalid() {
+    fn intervals_show_as_minutes_or_hours() {
+        assert_eq!(interval_text(180), "3 minutes");
+        assert_eq!(interval_text(60), "1 minute");
+        assert_eq!(interval_text(90), "1.5 minutes");
+        assert_eq!(interval_text(3600), "1 hour");
+        assert_eq!(interval_text(21600), "6 hours");
+        assert_eq!(interval_text(5400), "1.5 hours");
+        let labels: Vec<String> = priority_choices(|p| [60, 120, 180, 300, 900][p.rank()]).iter().map(|c| c.to_string()).collect();
+        assert_eq!(labels[2], "Normal (every 3 minutes)");
+        assert_eq!(labels[4], "Lowest (every 15 minutes)");
+    }
+
+    #[test]
+    fn streamer_priority_round_trips_through_the_draft() {
         let mut d = StreamerDraft::from_options(&StreamerOptions::default());
-        assert_eq!(d.to_options().interval_secs, None);
+        assert_eq!(d.to_options().priority, CheckPriority::Normal);
+        d.priority = CheckPriority::Highest;
+        assert_eq!(d.to_options().priority, CheckPriority::Highest);
         assert!(!d.invalid());
-        d.interval = "4".into();
-        assert!(d.interval_invalid() && d.invalid());
-        d.interval = "30".into();
-        assert_eq!(d.to_options().interval_secs, Some(30));
-        assert!(!d.invalid());
+    }
+
+    #[test]
+    fn site_check_every_blank_uses_defaults_and_under_five_is_invalid() {
+        let mut d = SiteDraft::from_defaults("Test", Preset::Blank);
+        assert_eq!(d.check_every(), Some(CheckEvery::default()));
+        d.check_every[CheckPriority::High.rank()] = "4".into();
+        assert!(d.check_every_invalid(CheckPriority::High) && d.check_every().is_none());
+        d.check_every[CheckPriority::High.rank()] = "30".into();
+        assert_eq!(d.check_every().map(|c| c.high), Some(Some(30)));
     }
 
     #[test]

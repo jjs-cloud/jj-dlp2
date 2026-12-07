@@ -4,7 +4,8 @@ use super::posts::{AccountKey, AddOption, AddTarget, PostsMsg, Section, SiteDraf
 use super::prefs;
 use super::skin::{self, BtnKind, Skin};
 use super::view::{btn_label, card_box, chip, clip, fmt_ago, muted, t, warn_text};
-use super::{App, Msg};
+use super::{priority_choices, App, Msg, PriorityChoice};
+use crate::api::CheckPriority;
 use crate::policy::posts::{self, PhotoDownloader, Post, PostLister, PostSite, PostState, Preset, VideoDownloader};
 use iced::widget::text::Wrapping;
 use iced::widget::text_editor::{self, Action};
@@ -150,6 +151,13 @@ impl App {
         let mut bottom = Column::new().spacing(10);
         if let Some((sid, name)) = &p.account {
             bottom = bottom.push(
+                button(btn_label(&s, format!("{} Settings", clip(name, 14))).size(12).width(Length::Fill).align_x(Alignment::Center))
+                    .on_press(send(PostsMsg::AccountSettings(Some((*sid, name.clone())))))
+                    .padding([6.0, 10.0])
+                    .width(Length::Fill)
+                    .style(skin::btn(s, BtnKind::Ghost)),
+            );
+            bottom = bottom.push(
                 button(btn_label(&s, format!("Remove {}", clip(name, 14))).size(12).width(Length::Fill).align_x(Alignment::Center))
                     .on_press(send(PostsMsg::RemoveAccount(*sid, name.clone())))
                     .padding([6.0, 10.0])
@@ -163,6 +171,48 @@ impl App {
             .height(Length::Fill)
             .style(skin::card(s, None))
             .into()
+    }
+
+    /// The popup with one account's settings, over a dimmed page.
+    pub(super) fn account_settings_window(&self, s: Skin, key: &AccountKey) -> Element<'_, Msg> {
+        let found = self.posts.cfg.site(key.0).and_then(|site| site.accounts.iter().find(|a| a.name == key.1).map(|a| (site, a)));
+        let body: Element<'_, Msg> = match found {
+            Some((site, a)) => {
+                let (sid, name) = (key.0, key.1.clone());
+                let choices = priority_choices(|p| site.interval_for(p));
+                let selected = choices.iter().find(|c| c.priority == a.priority).cloned();
+                column![
+                    muted(&s, "Check priority"),
+                    pick_list(choices, selected, move |c: PriorityChoice| send(PostsMsg::SetAccountPriority(sid, name.clone(), c.priority)))
+                        .padding(5)
+                        .text_size(13)
+                        .width(Length::Fill),
+                ]
+                .spacing(2)
+                .into()
+            }
+            None => muted(&s, "This account no longer exists.").into(),
+        };
+        let card = container(
+            column![
+                t(&s, format!("{} Settings", clip(&key.1, 24))).size(18).color(s.accent2),
+                body,
+                button(btn_label(&s, "Close").size(13))
+                    .on_press(send(PostsMsg::AccountSettings(None)))
+                    .padding([6.0, 14.0])
+                    .style(skin::btn(s, BtnKind::Primary)),
+            ]
+            .spacing(12),
+        )
+        .padding(18)
+        .width(Length::Fill)
+        .max_width(380.0)
+        .style(skin::card(s, None));
+        let dim = |_: &iced::Theme| container::Style {
+            background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.6))),
+            ..Default::default()
+        };
+        iced::widget::opaque(container(card).padding(40.0).center_x(Length::Fill).center_y(Length::Fill).style(dim))
     }
 
     fn posts_main(&self, s: Skin) -> Element<'_, Msg> {
@@ -453,15 +503,23 @@ impl App {
         let identity = row![
             cell(input("Site name (example: TikTok)", "", &d.name, SiteField::Name, d.name.trim().is_empty()), Length::FillPortion(1)),
             cell(
-                input("Check every (seconds)", &posts::DEFAULT_INTERVAL_SECS.to_string(), &d.interval, SiteField::Interval, bad_number(&d.interval, posts::MIN_INTERVAL_SECS)),
-                Length::FillPortion(1),
-            ),
-            cell(
                 input_when("Path to yt-dlp executable", crate::api::DEFAULT_EXE, &d.exe, SiteField::Exe, false, !ytdlp_unused || d.open_m3u8),
                 Length::FillPortion(1),
             ),
         ]
         .spacing(8);
+
+        let interval_cell = |p: CheckPriority| -> Element<'a, Msg> {
+            let hint = posts::POSTS_INTERVAL_DEFAULTS[p.rank()].to_string();
+            let value = &d.check_every[p.rank()];
+            let field = text_input(&hint, value)
+                .on_input(move |v| send(PostsMsg::Site(id, SiteField::CheckEvery(p, v))))
+                .padding(5)
+                .size(13)
+                .style(skin::input_required(s, bad_number(value, posts::MIN_INTERVAL_SECS)));
+            cell(column![muted(&s, format!("Check every, {p} (seconds)")), field].spacing(2).into(), Length::FillPortion(1))
+        };
+        let intervals = Row::with_children(CheckPriority::ALL.map(interval_cell)).spacing(8);
 
         let out_dir = PostSite { output_dir: d.output_dir.clone(), ..PostSite::default() }.output_folder(&self.settings.default_output_dir);
         let folder = row![
@@ -630,6 +688,7 @@ impl App {
 
         let mut body = column![
             identity,
+            intervals,
             folder,
             cleanup,
             gallery_col,

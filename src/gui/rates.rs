@@ -1,7 +1,7 @@
 //! Experimental Rates tab: state, input gathering and fix handling.
 
 use super::{App, Msg};
-use crate::api::StreamChecker;
+use crate::api::{CheckPriority, StreamChecker};
 use crate::policy::posts::{PostLister, PostsCommand, SiteId};
 use crate::policy::PolicyCommand;
 use crate::rates::advice::{AcctIn, ArgTarget, Fix, Inputs, ListerKind, LiveSiteIn, PostsSiteIn, Row};
@@ -33,13 +33,12 @@ impl PacingDraft {
         text.trim().replace(',', ".").parse::<f64>().ok().filter(|v| *v > 0.0 && *v <= 3600.0)
     }
 
-    /// The pacing these fields describe, keeping the auto-gap flag of `base`.
-    pub fn to_pacing(&self, base: &Pacing) -> Pacing {
+    /// The pacing these fields describe.
+    pub fn to_pacing(&self) -> Pacing {
         Pacing {
             ytdlp_sleep: Self::secs(&self.ytdlp),
             gallery_sleep: Self::secs(&self.gallery),
             account_gap_secs: Self::secs(&self.gap).map(|v| v.round() as u64).filter(|v| *v > 0),
-            auto_gap: base.auto_gap,
         }
     }
 }
@@ -82,7 +81,6 @@ pub enum RatesMsg {
     DraftYtdlp(Area, SiteId, String),
     DraftGallery(Area, SiteId, String),
     DraftGap(Area, SiteId, String),
-    AutoGap(Area, SiteId, bool),
     SavePacing(Area, SiteId),
     ClearPacing(Area, SiteId),
     CalcTool(Tool),
@@ -99,21 +97,13 @@ impl App {
     pub(super) fn rates_inputs(&self) -> Inputs {
         let mut inp = Inputs { now: crate::api::now_secs(), ..Default::default() };
         for site in &self.settings.sites {
-            let mut batch = 0usize;
-            let mut own: BTreeMap<u64, usize> = BTreeMap::new();
+            let mut tiers: BTreeMap<usize, usize> = BTreeMap::new();
             let mut sample = None;
             for st in self.settings.streamers.iter().filter(|s| s.site_id == site.id && s.enabled && !s.options.pause_checking) {
                 sample.get_or_insert_with(|| st.url.clone());
-                match st.options.interval_secs {
-                    Some(secs) => *own.entry(secs).or_default() += 1,
-                    None => batch += 1,
-                }
+                *tiers.entry(st.options.priority.rank()).or_default() += 1;
             }
-            let mut groups = Vec::new();
-            if batch > 0 {
-                groups.push((site.interval_or_default(), batch));
-            }
-            groups.extend(own);
+            let groups: Vec<(u64, usize)> = tiers.into_iter().map(|(rank, n)| (site.interval_for(CheckPriority::ALL[rank]), n)).collect();
             if groups.is_empty() {
                 continue;
             }
@@ -156,7 +146,7 @@ impl App {
                 url_template: site.url_template.clone(),
                 exe: site.exe_or_default().to_string(),
                 gallery_exe: site.gallery_dl_exe_or_default().to_string(),
-                interval_secs: site.interval_or_default(),
+                interval_secs: site.accounts.iter().filter(|a| a.enabled).map(|a| site.interval_for(a.priority)).min().unwrap_or_else(|| site.interval_for(CheckPriority::Normal)),
                 lister,
                 checker_args: site.checker_or_default().to_string(),
                 gallery_args: site.gallery_dl_args_or_default().to_string(),
@@ -200,14 +190,8 @@ impl App {
             RatesMsg::DraftYtdlp(a, id, v) => self.rates_draft(a, id).ytdlp = v,
             RatesMsg::DraftGallery(a, id, v) => self.rates_draft(a, id).gallery = v,
             RatesMsg::DraftGap(a, id, v) => self.rates_draft(a, id).gap = v,
-            RatesMsg::AutoGap(a, id, on) => {
-                let mut p = store::pacing(a, id);
-                p.auto_gap = on;
-                store::set_pacing(a, id, p);
-            }
             RatesMsg::SavePacing(a, id) => {
-                let base = store::pacing(a, id);
-                let p = self.rates_draft(a, id).to_pacing(&base);
+                let p = self.rates_draft(a, id).to_pacing();
                 store::set_pacing(a, id, p);
                 self.rates.drafts.remove(&(a, id));
                 self.rates.status = "Wait settings saved.".into();

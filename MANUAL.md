@@ -7,8 +7,9 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 ### Monitoring
 
 - One checker per site
-    - All of a site's streamers are checked in a single yt-dlp call, except streamers that set their own check interval, which are checked separately from the batch (see [Streamer settings](#streamer-settings))
-- Check interval - How often to run the yt-dlp checker command for that site, counted from when the previous check has finished. A streamer can set its own interval
+    - All of a site's streamers are checked in one yt-dlp call for each check priority, so a site has up to five checks (see [Streamer settings](#streamer-settings))
+- Check interval - How often to run the yt-dlp checker command for that site, counted from when the previous check has finished. Each site has one value for each check priority: **Highest**, **High**, **Normal**, **Low** and **Lowest**. A streamer or account has one priority and starts at **Normal**
+    - One check at a time - Livestream and Posts checks of the same website (matched by the host of the site's URL template, for example `twitch.tv`) run one after another instead of together. A waiting check with a higher priority goes first, and a check that has waited longer than its own interval counts as one priority higher. Quick checks, the check made when **Record** is turned on, **Check all now**, an account's refresh button and the check made when an account is added are not held back
 - Checker command - The yt-dlp arguments or options to pass when checking for livestreams. Whether it uses `--dump-json` or `--simulate` is detected from the arguments (see [Settings tab](#settings-tab))
 - Stream checker - A site can find livestreams with yt-dlp alone, or with gallery-dl listing an X profile's newest posts for livestream links that yt-dlp then checks (see [Twitter/X livestreams](#twitterx-livestreams))
 - Live time - Shows how long each live streamer has been live (see [Live time](#live-time))
@@ -232,7 +233,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Last live - `last live` and how long ago the streamer was last live, shown after the stream URL under the streamer name (example: `last live 3h ago`). Hidden while the streamer is live, and when no time is known yet (see [Last live](#last-live))
         - Status dot - Glows green when live and recording is on, and glows grey when live but paused
         - Record toggle - Turn off to pause recording for that streamer
-        - Settings button - Opens the settings for that streamer, and is highlighted while they are open. Its text is brighter while any streamer setting is not **Inherit**, **Check every** is not blank, or **Intro Delay**, **Schedule** or **Pause checking** is on (see [Streamer settings](#streamer-settings))
+        - Settings button - Opens the settings for that streamer, and is highlighted while they are open. Its text is brighter while any streamer setting is not **Inherit**, **Check priority** is not **Normal**, or **Intro Delay**, **Schedule** or **Pause checking** is on (see [Streamer settings](#streamer-settings))
 																																																																							 
         - Remove button - Deletes the streamer
 - Offline panel - Shown in place of the site panels while **Group by site** is off (see [Sorting](#sorting))
@@ -837,10 +838,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Made whether or not quick check is on for the streamer, and it does not count towards the limit below
     - Not made when the site's checking or the streamer's checking is paused. A site that is created by adding its first streamer checks that streamer in its own first check
     - A message that the check failed is written to the Log tab as `<streamer>: quick check failed: <reason>`
-- Unpaused and re-timed streamers - A streamer whose **Pause checking** is turned off, or whose **Check every** is changed, is checked once with the same one-streamer check, and the site's regular check does not run at once because of it (see [Streamer settings](#streamer-settings))
+- Unpaused streamers - A streamer whose **Pause checking** is turned off is checked once with the same one-streamer check, and the site's regular check does not run at once because of it (see [Streamer settings](#streamer-settings))
     - The streamer joins the site's regular checks from their next scheduled run
     - Made whether or not quick check is on for the streamer, and it does not count towards the limit below
-    - Not made when the site's checking or the streamer's checking is paused, or when the streamer is recording. A **Check every** value that no other streamer of the site uses starts that call with its first check, which checks the streamer instead
+    - Not made when the site's checking or the streamer's checking is paused, or when the streamer is recording. A check priority that no other streamer of the site uses starts that call with its first check, which checks the streamer instead
     - Pausing a streamer, and removing one, does not run any check
     - A message that the check failed is written to the Log tab as `<streamer>: quick check failed: <reason>`
 - Limit - At most 20 quick checks are made for a streamer during one live time (see [Live time](#live-time))
@@ -859,14 +860,14 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - gallery-dl lists the newest posts of the streamer's X profile, and jj-dlp looks in the posts' text for livestream links (`x.com/i/broadcasts/...`)
     - yt-dlp checks each link found, using the site's **yt-dlp checker arguments**. A link that is live makes the streamer live, and the recording is made from that link
 - The streamer must post - A livestream is only found when the streamer's post for it contains the livestream link. X has no other way to list a profile's livestreams, so a livestream started without a post is not found
-- Twitter/X template - Uses the URL template `https://x.com/{username}`, **Check every** 300 seconds, and the gallery-dl arguments `--cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}/tweets`. Firefox must be logged in to X
+- Twitter/X template - Uses the URL template `https://x.com/{username}`, and the gallery-dl arguments `--cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}/tweets`. Firefox must be logged in to X
     - The newest 3 posts are listed, so a livestream post is still found when the streamer posts something else after it
 - While a streamer is live, only yt-dlp is run for it, which keeps the number of requests to X low. When that check finds the livestream has ended, the profile is listed again in the same check, so a new livestream the streamer started is found at once
 - X can keep reporting a livestream as live for a few minutes after its video has stopped. A recording that stalls in that time is restarted as usual, and ends on its own once X removes the livestream (see [Restart stalled recordings](#restart-stalled-recordings))
 - Turning on **Quick check** for the site makes jj-dlp look again shortly after a recording ends, instead of waiting for the next **Check every** (see [Quick check](#quick-check))
 - A livestream that has ended, whether X still offers its replay or reports it as no longer available, is not checked again while it is in the newest posts. This is kept in memory only, so after jj-dlp starts, each link in the newest posts is checked once more
 - A live link that belongs to another account, such as a livestream the streamer shared, is ignored
-- X may limit how often a profile can be listed. With many streamers on one site, use a longer **Check every**
+- X may limit how often a profile can be listed. With many streamers on one site, use a lower check priority or a longer **Check every**
 
 ## Intro delay
 
@@ -1033,12 +1034,12 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Quick check ended streams - Whether this streamer is checked again on its own shortly after its recording ends (see [Quick check](#quick-check))
         - **Inherit** - Uses the site's switch. The entry shows the site's current setting (example: `Inherit (On)`)
         - **On** and **Off** - Apply to this streamer only. The delay always comes from the site
-    - Check every (seconds) - How often this streamer is checked, in seconds, from 5 up. The time is counted from when its previous check has finished
-        - A blank box (the default) uses the site's **Check every (seconds)**, and the hint in the box shows the site's current value. Only digits can be typed, up to 6
-        - A streamer with its own value is left out of the site's single yt-dlp call and is checked at that interval instead. Streamers on the same site with the same value are checked together in one yt-dlp call, and a streamer with a unique value gets a call of its own. It keeps being checked while it is recording
-        - The box has a red border while it holds a value below 5. **Save changes** is unavailable until the box is blank or holds a number of at least 5
+    - Check priority - How often this streamer is checked, chosen from a dropdown shown to the right of **Display Name**. **Normal** by default
+        - Each entry shows the site's interval for that priority, in minutes, or in hours from 60 minutes up, for example `Normal (every 3 minutes)` and `Lowest (every 6 hours)`. The seconds are set per priority in the site's settings
+        - Streamers of the same site with the same priority are checked together in one yt-dlp call, and a streamer keeps being checked while it is recording
+        - Changing the priority does not check the streamer at once. It is checked with the next run of its new priority
     - Pause checking - Stops this streamer from being checked. Off by default, and shown at the bottom left of the panel, on the same row as the **Save changes** button
-        - A paused streamer is left out of the site's single yt-dlp call and of any same-interval call. No quick check is made for it either
+        - A paused streamer is left out of its priority's yt-dlp call. No quick check is made for it either
         - A recording that is already running carries on. A streamer that is not recording and was shown live is shown offline
         - It is separate from **Record**, which stops recording but keeps checking, and from the site's **Pause checking**, which stops the checks of every streamer on the site (see [Settings tab](#settings-tab))
     - Skip this stream button - Shown right of **Pause checking**. Pauses the streamer for the rest of the current stream and enables them again when it is over
@@ -1048,7 +1049,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - The streamer is enabled again once the checker has not seen them live for the number of minutes set in **Consider a stream ended after (minutes)** on the site (see [Live time](#live-time)). This happens at the moment the `Enabling in MM:SS` countdown reaches zero.
         - Turning **Record** on yourself, or a schedule enabling the streamer, ends the skip at once
         - The skip is remembered when the app is closed. A streamer whose stream ended while the app was closed is enabled at the next launch
-    - Save changes button - Saves your edits. Unavailable while there are no edits, or while the intro delay, split length, check interval or schedule is invalid
+    - Save changes button - Saves your edits. Unavailable while there are no edits, or while the intro delay, split length or schedule is invalid
     - Revert button - Discards your edits. Unavailable while there are no edits
     - Defaults button - Fills the panel with the settings a streamer starts with, and does not change the display name. Nothing is saved until you press **Save changes**, and **Revert** brings back the saved values
     - unsaved changes - A chip shown beside the buttons while the draft is different from what is saved. **Always record** is set on the Priority page and is not part of the draft, so turning it on or off does not show the chip (see [Priority](#priority))
@@ -1067,6 +1068,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Accounts - **All accounts** and each account, with the number of unviewed posts, or the number of viewed or starred posts while **Viewed** or **Starred** is selected. The accounts are grouped under the name of their site, with the time to that site's next check beside the name (example: `<site> • 59s`). The time is replaced by `checking…` while that site's check is running, and by `paused` while checking is paused for the site. A site with no accounts is not shown, and a site whose accounts are all turned off shows only its name. An account whose last check failed is marked with `⚠`, and an account that is paused is marked `(off)`
         - Refresh button - The `⟳` button to the left of each account's name. It checks only that account right away, without checking the site's other accounts, and it works while the site's checking is paused. It is unavailable for an account that is turned off. Nothing happens when the account's site is already being checked or the account is already being checked, and no message is shown when the check finishes
         - Checking pulse - The border of an account's entry pulses, unless **Outline the account being checked on Posts** is off (see [Settings tab](#settings-tab)), while that account's checker or lister is running, whether it was started by the refresh button, by adding the account or by the site's regular check. During a site's regular check only the account being checked pulses, and the pulse stops when its check ends. The pulse is paused while another tab is showing
+        - Settings button - Shown above the **Remove** button while an account is selected, as `<username> Settings`. Opens a popup with the account's settings, and **Close** closes it
+            - Check priority - A dropdown with **Highest**, **High**, **Normal**, **Low** and **Lowest**, each with the site's interval for it, for example `Normal (every 15 minutes)`. A new account starts at **Normal**. It is saved as soon as it is picked, and when the new interval is shorter the account's next check is brought forward to fit it
         - Remove button - Shown at the bottom of the sidebar while an account is selected, as `Remove <username>`. Pressing it stops watching that account right away, without asking, and the sidebar goes back to **All accounts**. The posts that were already found are removed from the list too, along with their thumbnails. Downloaded files stay where they were saved
         - **Check all now** - Checks every site right away
         - **Pause all** and **Resume all** - Pause or resume checking on every site at once. The button shows **Resume all** while every site is paused. The setting is saved per site, so it matches the **Pause checking** switch of each site (see [Posts site settings](#posts-site-settings))
@@ -1090,7 +1093,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - The site's other accounts are not checked, and the time to the site's next check does not change
             - Accounts added one after another are checked one at a time
             - Not made while the site's checking is paused. The account is then checked with the site's next check
-            - A site that had no accounts to check waits a full **Check every** time before its next check
+            - A site that had no accounts to check has its next regular check a full interval of its priority later
         - Accounts can no longer be added on the Settings tab
         - Pulse - While no account has been added yet, the **Username** box pulses so it is easier to find. It stops pulsing once the box is clicked or an account has been added
     - Empty page
@@ -1127,8 +1130,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Background checking - The Posts checks and downloads are run by jj-dlp itself, not by the window, so they carry on whichever tab or page is showing
     - With `--no-gui` they run too, and their messages are printed to the terminal (see [Command-line modes](#command-line-modes))
     - A window that is opened later shows everything that was found in the meantime
-    - Each site is checked on its own interval, independently of the other sites, so a check that takes a long time on one site does not delay the others. **Check all now** checks every site right away
-        - The interval is counted from when the site's check has finished
+    - Each account is checked on the interval of its check priority, and only one check runs at a time for each website, so a check that takes a long time on one site does not delay the others. **Check all now** checks every site right away, one account after another, without waiting for its turn
+        - The interval is counted from when the account's check has finished
         - A site's accounts are checked one after another, with one yt-dlp command for each account, and the sidebar shows which account is being checked (see [Posts](#posts))
 - Post lister - For a site whose **Post lister** is not **yt-dlp**, an account's posts are found by the lister instead of by the checker command, and each file is downloaded by what the **Photo Downloader** and **Video Downloader** dropdowns choose, one at a time per site (see [Post lister](#post-lister))
 - TikTok Photos scraper - For a site with the **Use TikTok Photos scraper** switch turned on, a TikTok post that is a photo post is downloaded from its page instead of by yt-dlp (see [TikTok photos scraper](#tiktok-photos-scraper))
@@ -1175,7 +1178,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Posts settings are no longer shown in a General section. Every one of them is set per site
     - Site card
         - Site name (example) - The display name for the site. Required. The field has a red border while it is blank
-        - Check every (seconds) - How often the site's accounts are checked, from 15 up, counted from when the site's check has finished. A blank field uses the fallback shown as hint text. Save changes is unavailable until it is blank or a valid number. The Twitter/X template starts at 900
+        - Check every (seconds) - Five fields, one for each check priority from **Highest** to **Lowest**: how often the accounts with that priority are checked, from 15 up, counted from when the account's check has finished. A blank field uses the default shown as hint text: 60, 300, 900, 3600 and 21600. Save changes is unavailable until every field is blank or a valid number
         - Path to yt-dlp executable - The full path to yt-dlp. Leave blank to use the fallback shown as hint text
         - Profile URL template - The profile address for the site, with `{username}` where the account's name goes. Required, and it has no hint text. The field has a red border while it is blank, and Save changes and Add site are unavailable until it has a value
         - Download folder (blank = global/posts) - Where the site's posts are saved. **Browse** chooses a folder and **Open** opens it
@@ -1262,7 +1265,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - **Basic HTML scraper (X only)** - Reads an X profile page as a visitor who is not logged in sees it, using the user agent from the site's arguments when one is set. An account that is not an X profile is checked with yt-dlp
     - **gallery-dl** - Runs gallery-dl on the profile with your Firefox cookies, so it can see accounts and posts that need a login. It works for X, Instagram and Snapchat profiles. An account on another site shows an account error
     - jj-dlp never switches from one lister to another by itself, so a gallery-dl problem is shown as an account error and the basic scraper is not tried
-    - The Twitter/X, Instagram and Snapchat templates use **gallery-dl**. A Twitter/X site that existed before this setting was added is switched to **gallery-dl** once, and its **Check every** is set to 900 seconds. (see [Settings resets](#settings-resets))
+    - The Twitter/X, Instagram and Snapchat templates use **gallery-dl**. A Twitter/X site that existed before this setting was added is switched to **gallery-dl** once. (see [Settings resets](#settings-resets))
     - The dropdown used to be called **Twitter/X Helper**. Its saved value is read from older settings files and saved again under the new name `post_lister`. The switches **Download posts with gallery-dl**, **Download photos directly** and **Download videos directly** were replaced by the **Photo Downloader** and **Video Downloader** dropdowns. Their old values are not read, and a settings reset sets the dropdowns of the Twitter/X, Instagram and Snapchat sites to the template values (see [Settings resets](#settings-resets))
 - Finding posts - The newest posts are looked at, newest first, and only the posts of the account are kept
     - Posts of other accounts, such as reposts, are left out
@@ -1632,7 +1635,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - A field that can be left blank shows its default as grey hint text (see [Site defaults](#site-defaults))
         - Site name (example) - The display name for the site. Required, with no default. The field has a red border while it is blank, and Save changes is unavailable until it has a name
         - URL template (example) - The stream address for the site, with `{username}` where the streamer's name goes. Set this before adding streamers to the site. Required, with no default. The field has a red border while it is blank, and Save changes is unavailable until it has a value
-        - Check every (seconds) - How often to run the yt-dlp checker command for that site, in seconds, from 5 up (default 60, and 300 for the Twitter/X template). The time is counted from when the previous check has finished, so a slow check does not shorten it. Save changes is unavailable until it is blank or a whole number of at least 5. A streamer can set its own value in its settings (see [Streamer settings](#streamer-settings))
+        - Check every (seconds) - Five fields below the site name and path, one for each check priority from **Highest** to **Lowest**: how often to run the yt-dlp checker command for the streamers with that priority, in seconds, from 5 up (defaults 60, 120, 180, 300 and 900). The time is counted from when the previous check has finished, so a slow check does not shorten it. Save changes is unavailable until every field is blank or a whole number of at least 5. A streamer picks its priority in its settings (see [Streamer settings](#streamer-settings))
 																														  
         - Consider a stream ended after (minutes) - How many minutes the checker must go without seeing the streamer live before the live time is cleared, from 1 up (default 30). Save changes is unavailable until it is blank or a whole number of at least 1 (see [Live time](#live-time))
 																																																																																									
@@ -1769,8 +1772,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Check now button - Shown in the card header. Looks for a new release right away, even when automatic checks are off
         - The running version is shown under the toggles
     - Startup card - Delays the first checks after jj-dlp starts, so that the checks of many sites do not all run at once. Changes are saved right away and apply the next time jj-dlp starts, in `settings.json`
-        - Delay checking livestreams on startup - Each livestream checker waits half of its **Check every**, then checks at a random time in the other half (default off). Streamers with their own interval are timed by that interval
-        - Delay checking posts on startup - Each Posts site waits half of its **Check every**, then checks at a random time in the other half (default off)
+        - Delay checking livestreams on startup - Each livestream checker waits half of the **Check every** of its priority, then checks at a random time in the other half (default off)
+        - Delay checking posts on startup - Each Posts account waits half of the **Check every** of its priority, then checks at a random time in the other half (default off)
         - For example, with a **Check every** of 300 seconds, the first check is not made for 150 seconds and then runs after a random 1 to 150 seconds. Later checks use the normal interval
         - With a toggle off, each first check still runs at a random time within 30 seconds of launch, so the checks do not all start at once
     - Window card - Sets whether jj-dlp remembers the window size and resets it to the default (see [Settings](#settings)). Changes apply immediately
@@ -1967,7 +1970,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - A setting that already has the value it would be reset to is not changed
 - Log tab - One message is written for each setting that was changed, right after the `--- session started (vX) ---` message (see [Log tab](#log-tab))
     - The message starts with where the setting is: `settings`, `site '<name>'`, `posts site '<name>'`, `streamer '<name>'`, `update.json` or `gui.json`
-    - It then shows the field name as it is written in the settings files, the old value and the new value (example: `site '<name>' interval_secs reset: Some(45) -> None`)
+    - It then shows the field name as it is written in the settings files, the old value and the new value (example: `site '<name>' exe_path reset: "old-path" -> ""`)
     - A site that is not a built-in site is skipped for a template-based field, with no message
     - The old values are not kept anywhere else, so the message is the only record of them
 - Built-in sites - A site made from a site template, or named like one, is marked with a hidden key so a reset can find it even after it is renamed
@@ -2144,10 +2147,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - The limits are learned from the last 120 successful runs of the check. They use the median and the typical spread, so one odd run does not move them
     - Until 8 successful runs exist the check is only judged against the limits that come from its options and the fixed 2 MB size limit
 - Options - Each option of the command with what it does, and what it does here, for example how many pages it needs
-- Waits applied by the app - Seconds between requests for yt-dlp and for gallery-dl, and for Posts sites the seconds between accounts or **Spread the accounts evenly over the interval**
+- Waits applied by the app - Seconds between requests for yt-dlp and for gallery-dl, and for Posts sites the seconds between accounts
     - **Save waits** and **Clear waits** buttons - Save or remove them. They apply from the next check
     - A wait is only added when the command has no wait of its own. For Instagram, a gallery-dl wait below 6 seconds is ignored, because the built-in wait is longer
-    - Between accounts, the app waits before each account except the first. The spread option waits the interval divided by the number of accounts, less the time a check takes, up to 5 minutes
+    - Between accounts, the app waits before each account except the first, in a **Check all now** round. Accounts checked on their own schedule are not delayed by it
     - Only applied while jj-dlp is started with `--experimental`
 - Baseline - See below
 - Recommendations - Each with a **Note**, **Warning** or **Problem** label, an explanation and, where there is a safe change, a button that makes it (see Recommendations below)
@@ -2304,7 +2307,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Files in the config folder
     - `settings.json` - Holds the global output folder, the recording limit, the global notification settings, the global video and image player commands and the web UI settings (see [Web UI](#web-ui))
     - `sites.json` - Holds the sites, including each site's **Stream ended after (minutes)** setting, restart warning settings, command output setting, interrupt and error warning switches, flash switches, interrupt and error patterns, site color, recording subfolder layout, recording file check times, split settings, upgrade quality setting, restart stalled recordings setting, quick check settings, video and image player commands and notification settings. A field left blank is saved blank, and its default is applied when it is needed. Each site also has a `site_key` (see [Settings resets](#settings-resets))
-    - `streamers.json` - Holds the streamers, including each streamer's log, subfolder, notification, split, auto-suffix, upgrade quality, quick check, intro delay, schedule and always record options, and the time each schedule last switched the streamer on and off. The order of the streamers in the file is the priority order (see [Priority](#priority))
+    - `streamers.json` - Holds the streamers, including each streamer's log, subfolder, notification, split, auto-suffix, upgrade quality, quick check, check priority, intro delay, schedule and always record options, and the time each schedule last switched the streamer on and off. The order of the streamers in the file is the priority order (see [Priority](#priority))
     - `state.json` - Holds the number used for the next site or streamer you add
     - `gui.json` - Holds the theme, the Compact view settings, the Full view column width, the UI scale settings, the **Live first** setting, the **Group by site** setting, the sort option and the sort direction, the remembered window size, the Log tab buffer length, the Log tab color word lists, the **Wrap** setting of the Processes tab output, the **Wrap** setting of the Output sub-tab of the Log tab, the Graphics card settings, the Files tab settings, the **Newest first** and card size settings of the Posts page, and the drives added to the Disk space card, their order and the Disk space display settings
     - `file_owners.json` - Holds the streamer and the site that each recorded file came from, used to group the files on the Files tab (see [Files tab](#files-tab))

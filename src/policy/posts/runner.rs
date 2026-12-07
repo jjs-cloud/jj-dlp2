@@ -73,7 +73,7 @@ pub struct AccountReport {
 
 impl AccountReport {
     /// A report of a check that found nothing yet.
-    fn blank(site: &PostSite, acct: &Account) -> Self {
+    pub(super) fn blank(site: &PostSite, acct: &Account) -> Self {
         AccountReport {
             site_id: site.id,
             name: acct.name.clone(),
@@ -218,8 +218,7 @@ pub async fn resolve_channel_id(exe: String, user_agent: Option<String>, url: St
 pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_video: HashSet<String>, refresh: HashSet<(SiteId, String)>, progress: &UnboundedSender<PostsMsg>) -> CycleReport {
     let mut accounts = Vec::new();
     for site in &sites {
-        let enabled = site.accounts.iter().filter(|a| a.enabled).count();
-        let gap = crate::rates::account_gap(site.id, site.interval_or_default(), enabled);
+        let gap = crate::rates::account_gap(site.id);
         let mut first = true;
         for acct in site.accounts.iter().filter(|a| a.enabled) {
             if !first && !gap.is_zero() {

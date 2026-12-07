@@ -2,6 +2,7 @@
 
 mod api;
 mod changelog;
+mod checkqueue;
 mod crash;
 mod delay;
 mod engine;

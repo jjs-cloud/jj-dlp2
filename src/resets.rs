@@ -19,17 +19,17 @@ pub const CONFIG_REV: u32 = 10;
 /// A key names the field exactly as it is in the settings files; `.site(..)` limits it to one built-in site.
 pub const RESETS: &[Reset] = &[
     // ---- Examples (uncomment one, set its rev to the new CONFIG_REV, and bump CONFIG_REV) ----
-    // Every Livestreams site goes back to the default check interval, whatever it is set to now.
-    // Reset::always(3, Key::Live(LiveField::IntervalSecs)),
+    // Every Livestreams site goes back to the default yt-dlp path, whatever it is set to now.
+    // Reset::always(3, Key::Live(LiveField::ExePath)),
     //
-    // Only the Twitch Livestreams site goes back to the default check interval.
-    // Reset::always(3, Key::Live(LiveField::IntervalSecs)).site(SiteKey::Twitch),
+    // Only the Twitch Livestreams site goes back to the default yt-dlp path.
+    // Reset::always(3, Key::Live(LiveField::ExePath)).site(SiteKey::Twitch),
     //
     // Livestreams sites that still have this exact old text get the site template's checker arguments.
     // Reset::if_equals(3, Key::Live(LiveField::CheckerArgs), Val::Text("--old-args {urls}")),
     //
-    // Every Posts site that checks every 60 seconds goes back to its template's interval (the default if it has none).
-    // Reset::if_equals(3, Key::Posts(PostsField::IntervalSecs), Val::Num(60)),
+    // Every Posts site that uses this exact yt-dlp path goes back to the default path.
+    // Reset::if_equals(3, Key::Posts(PostsField::ExePath), Val::Text("old-yt-dlp")),
     //
     // Posts sites with no download size limit get their template's limit.
     // Reset::if_equals(3, Key::Posts(PostsField::AutoDownloadLimitMb), Val::Unset),
@@ -56,8 +56,6 @@ pub const RESETS: &[Reset] = &[
     Reset::if_equals(2, Key::Posts(PostsField::UseTiktokPhotos), Val::Flag(false)).site(SiteKey::Tiktok),
     // Switches the Twitter/X posts site to the gallery-dl helper.
     Reset::always(3, Key::Posts(PostsField::PostLister)).site(SiteKey::TwitterX),
-    // Sets the Twitter/X posts site to check every 900 seconds.
-    Reset::always(3, Key::Posts(PostsField::IntervalSecs)).site(SiteKey::TwitterX),
     // Sets the Twitter/X posts site's checker and downloader arguments to the template values.
     Reset::always(4, Key::Posts(PostsField::CheckerArgs)).site(SiteKey::TwitterX),
     Reset::always(4, Key::Posts(PostsField::DownloadArgs)).site(SiteKey::TwitterX),
@@ -138,7 +136,6 @@ pub enum SettingsField {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LiveField {
     ExePath,
-    IntervalSecs,
     CheckerArgs,
     RecorderArgs,
     GalleryDlArgs,
@@ -189,8 +186,6 @@ pub enum PostsField {
     Backfill,
     OpenM3u8,
     AutoDeleteDays,
-    /// Uses the template's value for a built-in site and the default otherwise.
-    IntervalSecs,
     ExePath,
     OutputDir,
     MarkOnOpen,
@@ -392,7 +387,6 @@ fn reset_site(site: &mut Site, field: LiveField, when: &When) -> Option<String> 
     let p = preset_for(site);
     match field {
         LiveField::ExePath => describe("exe_path", reset_field(&mut site.exe_path, String::new(), when)),
-        LiveField::IntervalSecs => describe("interval_secs", reset_field(&mut site.interval_secs, None, when)),
         LiveField::CheckerArgs => reset_preset(&mut site.checker_args, p.map(|p| p.checker_args), "checker_args", when),
         LiveField::RecorderArgs => {
             reset_preset(&mut site.recorder_args, p.map(|p| p.recorder_args), "recorder_args", when)
@@ -484,10 +478,6 @@ fn reset_post_site(site: &mut PostSite, field: PostsField, when: &When) -> Optio
         PostsField::OpenM3u8 => reset_preset(&mut site.open_m3u8, p.map(|p| p.open_m3u8), "open_m3u8", when),
         PostsField::AutoDeleteDays => {
             reset_preset(&mut site.auto_delete_days, p.map(|p| p.auto_delete_days), "auto_delete_days", when)
-        }
-        PostsField::IntervalSecs => {
-            let to = p.map_or(d.interval_secs, |p| p.interval_secs);
-            describe("interval_secs", reset_field(&mut site.interval_secs, to, when))
         }
         PostsField::ExePath => describe("exe_path", reset_field(&mut site.exe_path, d.exe_path, when)),
         PostsField::OutputDir => describe("output_dir", reset_field(&mut site.output_dir, d.output_dir, when)),
@@ -783,32 +773,32 @@ mod tests {
     #[test]
     fn site_fields_reset_to_fallback_for_every_site() {
         let mut a = site("A");
-        a.interval_secs = Some(10);
+        a.exe_path = "a-exe".into();
         let mut b = site("B");
-        b.interval_secs = Some(20);
+        b.exe_path = "b-exe".into();
         let mut s = settings_with(vec![a, b]);
-        let r = Reset::if_equals(2, Key::Live(LiveField::IntervalSecs), Val::Num(10));
+        let r = Reset::if_equals(2, Key::Live(LiveField::ExePath), Val::Text("a-exe"));
         reset_settings(&mut s, &[&r]);
-        assert_eq!(s.sites[0].interval_secs, None);
-        assert_eq!(s.sites[1].interval_secs, Some(20));
+        assert_eq!(s.sites[0].exe_path, "");
+        assert_eq!(s.sites[1].exe_path, "b-exe");
     }
 
     #[test]
     fn live_site_filter_only_touches_the_keyed_site_even_when_renamed() {
         let mut twitch = site("Twitch");
-        twitch.interval_secs = Some(10);
+        twitch.exe_path = "x".into();
         let mut renamed = site("My Twitch");
         renamed.site_key = SiteKey::Twitch.slug().into();
-        renamed.interval_secs = Some(10);
+        renamed.exe_path = "x".into();
         let mut kick = site("Kick");
-        kick.interval_secs = Some(10);
+        kick.exe_path = "x".into();
         let mut custom = site("Twitch clone");
-        custom.interval_secs = Some(10);
+        custom.exe_path = "x".into();
         let mut s = settings_with(vec![twitch, renamed, kick, custom]);
-        let r = Reset::always(2, Key::Live(LiveField::IntervalSecs)).site(SiteKey::Twitch);
+        let r = Reset::always(2, Key::Live(LiveField::ExePath)).site(SiteKey::Twitch);
         let log = reset_settings(&mut s, &[&r]);
-        let intervals: Vec<_> = s.sites.iter().map(|x| x.interval_secs).collect();
-        assert_eq!(intervals, vec![None, None, Some(10), Some(10)]);
+        let paths: Vec<_> = s.sites.iter().map(|x| x.exe_path.as_str()).collect();
+        assert_eq!(paths, vec!["", "", "x", "x"]);
         assert_eq!(log.len(), 2);
     }
 
@@ -847,20 +837,20 @@ mod tests {
     }
 
     #[test]
-    fn post_lister_and_interval_resets_only_touch_the_twitter_x_site() {
+    fn post_lister_and_exe_resets_only_touch_the_twitter_x_site() {
         let mut x = post_site("Twitter/X");
-        x.interval_secs = Some(60);
+        x.exe_path = "e".into();
         let mut tiktok = post_site("TikTok");
-        tiktok.interval_secs = Some(60);
+        tiktok.exe_path = "e".into();
         let mut mine = post_site("Mine");
-        mine.interval_secs = Some(60);
+        mine.exe_path = "e".into();
         let mut cfg = PostsConfig { sites: vec![x, tiktok, mine] };
         let r1 = Reset::always(3, Key::Posts(PostsField::PostLister)).site(SiteKey::TwitterX);
-        let r2 = Reset::always(3, Key::Posts(PostsField::IntervalSecs)).site(SiteKey::TwitterX);
+        let r2 = Reset::always(3, Key::Posts(PostsField::ExePath)).site(SiteKey::TwitterX);
         let log = reset_posts(&mut cfg, &[&r1, &r2]);
-        assert_eq!((cfg.sites[0].post_lister, cfg.sites[0].interval_secs), (posts::PostLister::GalleryDl, Some(900)));
-        assert_eq!((cfg.sites[1].post_lister, cfg.sites[1].interval_secs), (posts::PostLister::Off, Some(60)));
-        assert_eq!((cfg.sites[2].post_lister, cfg.sites[2].interval_secs), (posts::PostLister::Off, Some(60)));
+        assert_eq!((cfg.sites[0].post_lister, cfg.sites[0].exe_path.as_str()), (posts::PostLister::GalleryDl, ""));
+        assert_eq!((cfg.sites[1].post_lister, cfg.sites[1].exe_path.as_str()), (posts::PostLister::Off, "e"));
+        assert_eq!((cfg.sites[2].post_lister, cfg.sites[2].exe_path.as_str()), (posts::PostLister::Off, "e"));
         assert_eq!(log.len(), 2);
     }
 
@@ -981,11 +971,10 @@ mod tests {
 
     #[test]
     fn x_resets_are_skipped_when_already_applied() {
-        let mut x = PostSite::from_preset(PostsPreset::TwitterX);
-        x.interval_secs = Some(900);
+        let x = PostSite::from_preset(PostsPreset::TwitterX);
         let mut cfg = PostsConfig { sites: vec![x] };
         let r1 = Reset::always(3, Key::Posts(PostsField::PostLister)).site(SiteKey::TwitterX);
-        let r2 = Reset::always(3, Key::Posts(PostsField::IntervalSecs)).site(SiteKey::TwitterX);
+        let r2 = Reset::always(3, Key::Posts(PostsField::ExePath)).site(SiteKey::TwitterX);
         assert!(reset_posts(&mut cfg, &[&r1, &r2]).is_empty());
     }
 
@@ -993,28 +982,13 @@ mod tests {
     fn posts_default_fields_reset_for_every_site() {
         let mut a = post_site("A");
         a.notify = false;
-        a.interval_secs = Some(60);
+        a.exe_path = "e".into();
         let mut cfg = PostsConfig { sites: vec![a] };
         let r1 = Reset::always(2, Key::Posts(PostsField::Notify));
-        let r2 = Reset::if_equals(2, Key::Posts(PostsField::IntervalSecs), Val::Num(60));
+        let r2 = Reset::if_equals(2, Key::Posts(PostsField::ExePath), Val::Text("e"));
         reset_posts(&mut cfg, &[&r1, &r2]);
         assert!(cfg.sites[0].notify);
-        assert_eq!(cfg.sites[0].interval_secs, None);
-    }
-
-    #[test]
-    fn posts_interval_reset_uses_the_template_value_for_built_in_sites() {
-        let mut x = post_site("Twitter/X");
-        x.interval_secs = Some(60);
-        let mut tiktok = post_site("TikTok");
-        tiktok.interval_secs = Some(60);
-        let mut mine = post_site("Mine");
-        mine.interval_secs = Some(60);
-        let mut cfg = PostsConfig { sites: vec![x, tiktok, mine] };
-        let r = Reset::if_equals(3, Key::Posts(PostsField::IntervalSecs), Val::Num(60));
-        reset_posts(&mut cfg, &[&r]);
-        let intervals: Vec<_> = cfg.sites.iter().map(|s| s.interval_secs).collect();
-        assert_eq!(intervals, vec![Some(900), None, None]);
+        assert_eq!(cfg.sites[0].exe_path, "");
     }
 
     #[test]

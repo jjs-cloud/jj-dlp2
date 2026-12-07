@@ -122,10 +122,8 @@ pub struct Pacing {
     pub ytdlp_sleep: Option<f64>,
     /// Seconds for gallery-dl's `--sleep-request`.
     pub gallery_sleep: Option<f64>,
-    /// Seconds to wait between accounts of a posts check.
+    /// Seconds to wait between accounts of a check-all-now round.
     pub account_gap_secs: Option<u64>,
-    /// Spread the accounts evenly over the check interval instead of a fixed gap.
-    pub auto_gap: bool,
 }
 
 impl Pacing {
@@ -619,21 +617,13 @@ pub fn paced_args(area: Area, site_id: u64, tool: Tool, mut args: Vec<String>) -
     args
 }
 
-/// The wait between two accounts of a posts check.
-pub fn account_gap(site_id: u64, interval_secs: u64, accounts: usize) -> Duration {
+/// The wait between two accounts of a check-all-now round.
+pub fn account_gap(site_id: u64) -> Duration {
     if !on() {
         return Duration::ZERO;
     }
     let st = state();
     let Some(p) = st.pacing.get(&pkey(Area::Posts, site_id)) else { return Duration::ZERO };
-    if p.auto_gap {
-        let per = interval_secs as f64 / accounts.max(1) as f64;
-        let avg = [Op::PostsList, Op::PostsFast, Op::PostsFull]
-            .iter()
-            .filter_map(|op| st.series.get(&RowKey { area: Area::Posts, site_id, op: *op }.id()).and_then(Series::avg_secs))
-            .fold(0.0, f64::max);
-        return Duration::from_secs_f64((per - avg).clamp(0.0, 300.0));
-    }
     Duration::from_secs(p.account_gap_secs.unwrap_or(0).min(3600))
 }
 

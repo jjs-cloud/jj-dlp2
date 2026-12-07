@@ -4,7 +4,7 @@ use super::gallerydl;
 use super::runner::{self, CycleReport, DownloadOutcome, PhotoFile};
 use super::store;
 use super::{key_for_name, photo_id, photo_title, AccountError, LogTarget, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostsMsg, PostsStatus, Preset, SiteId};
-use crate::api::{now_secs, GlobalNotify, Players, DEFAULT_NOTIFY_TIMEOUT_SECS};
+use crate::api::{now_secs, CheckPriority, GlobalNotify, Players, DEFAULT_NOTIFY_TIMEOUT_SECS};
 use crate::filemgr::ops::{self, DeleteMode};
 use crate::filemgr::player;
 use crate::policy::{notify, uilog, PolicyEvent};
@@ -38,9 +38,12 @@ pub struct PostsMonitor {
     global_dir: String,
     global_notify: GlobalNotify,
     global_players: Players,
-    /// Sites whose check is running.
+    /// Sites whose check-all-now round is running.
     checking: HashSet<SiteId>,
-    next_check: HashMap<SiteId, Instant>,
+    /// When each account is next due; a missing account is due at once.
+    next_check: HashMap<AccountKey, Instant>,
+    /// Accounts whose scheduled check is waiting for its website's turn or running.
+    in_flight: HashSet<AccountKey>,
     /// Accounts waiting for a single-account check, per site.
     account_queue: HashMap<SiteId, VecDeque<String>>,
     /// The account whose single-account check is running, per site.
@@ -71,7 +74,8 @@ impl PostsMonitor {
         let cfg = store::load_config();
         let soon = Instant::now() + FIRST_CHECK_DELAY;
         PostsMonitor {
-            next_check: cfg.sites.iter().map(|s| (s.id, soon)).collect(),
+            next_check: cfg.sites.iter().flat_map(|s| s.accounts.iter().map(move |a| ((s.id, a.name.clone()), soon))).collect(),
+            in_flight: HashSet::new(),
             account_queue: HashMap::new(),
             account_running: HashMap::new(),
             checking_accounts: HashSet::new(),
@@ -97,12 +101,14 @@ impl PostsMonitor {
         }
     }
 
-    /// Times each site's first check after launch: a random 1 to 30 seconds, or the startup delay when `delayed`.
+    /// Times each account's first check after launch: a random 1 to 30 seconds, or the startup delay when `delayed`.
     pub fn time_first_checks(&mut self, delayed: bool) {
         let (now, start) = (Instant::now(), crate::delay::Start::at_launch(delayed));
         for s in &self.cfg.sites {
-            let wait = start.wait(s.interval_or_default()).unwrap_or(FIRST_CHECK_DELAY);
-            self.next_check.insert(s.id, now + wait);
+            for a in &s.accounts {
+                let wait = start.wait(s.interval_for(a.priority)).unwrap_or(FIRST_CHECK_DELAY);
+                self.next_check.insert((s.id, a.name.clone()), now + wait);
+            }
         }
     }
 
@@ -214,16 +220,35 @@ impl PostsMonitor {
             .sites
             .iter()
             .filter(|s| Self::active(s))
-            .map(|s| (s.id, now_secs() + self.next_check.get(&s.id).map_or(0, |t| t.saturating_duration_since(now).as_secs())))
+            .map(|s| (s.id, now_secs() + self.soonest_check(s, now)))
             .collect();
         let mut errors: Vec<AccountError> =
             self.errors.iter().map(|((site_id, name), message)| AccountError { site_id: *site_id, name: name.clone(), message: message.clone() }).collect();
         errors.sort_by(|a, b| (a.site_id, &a.name).cmp(&(b.site_id, &b.name)));
-        let mut checking: Vec<SiteId> = self.checking.iter().copied().collect();
+        let mut checking: Vec<SiteId> = self.checking.iter().copied().chain(self.checking_accounts.iter().map(|(sid, _)| *sid)).collect();
         checking.sort();
+        checking.dedup();
         let mut checking_accounts: Vec<AccountKey> = self.checking_accounts.iter().cloned().collect();
         checking_accounts.sort();
         self.emit(PostsEvent::Status(PostsStatus { checking, checking_accounts, next_checks, errors }));
+    }
+
+    /// Seconds until the first enabled account of the site is due; 0 when one is due now.
+    fn soonest_check(&self, site: &PostSite, now: Instant) -> u64 {
+        let mut soonest: Option<Instant> = None;
+        for a in site.accounts.iter().filter(|a| a.enabled) {
+            let Some(t) = self.next_check.get(&(site.id, a.name.clone())) else { return 0 };
+            soonest = Some(soonest.map_or(*t, |s| s.min(*t)));
+        }
+        soonest.map_or(0, |t| t.saturating_duration_since(now).as_secs())
+    }
+
+    /// Schedules the account's next check one interval of its priority from `now`.
+    fn reschedule(&mut self, key: &AccountKey, now: Instant) {
+        let Some(site) = self.cfg.site(key.0) else { return };
+        let Some(acct) = site.accounts.iter().find(|a| a.name == key.1) else { return };
+        let secs = site.interval_for(acct.priority);
+        self.next_check.insert(key.clone(), now + Duration::from_secs(secs));
     }
 
     fn post(&self, id: &str) -> Option<&Post> {
@@ -244,15 +269,16 @@ impl PostsMonitor {
             self.next_sweep = now + SWEEP_EVERY;
             self.sweep();
         }
-        let due: Vec<PostSite> = self
+        let due: Vec<AccountKey> = self
             .cfg
             .sites
             .iter()
-            .filter(|s| Self::active(s) && !self.checking.contains(&s.id) && self.next_check.get(&s.id).is_none_or(|t| now >= *t))
-            .cloned()
+            .filter(|s| Self::active(s) && !self.checking.contains(&s.id))
+            .flat_map(|s| s.accounts.iter().filter(|a| a.enabled).map(move |a| (s.id, a.name.clone())))
+            .filter(|key| !self.in_flight.contains(key) && !self.checking_accounts.contains(key) && self.next_check.get(key).is_none_or(|t| now >= *t))
             .collect();
-        for site in due {
-            self.start_check(site);
+        for (site_id, name) in due {
+            self.start_scheduled_check(site_id, &name);
         }
         self.start_account_checks();
         self.refreshing.retain(|_, since| now < *since + REFRESH_HOLD);
@@ -352,6 +378,7 @@ impl PostsMonitor {
         self.emit_changed(&[id.to_string()]);
     }
 
+    /// Checks every enabled account of the site once, in turn, outside the website's queue.
     fn start_check(&mut self, site: PostSite) {
         self.checking.insert(site.id);
         let known: HashSet<String> = self.posts.iter().map(|p| p.id.clone()).collect();
@@ -364,7 +391,26 @@ impl PostsMonitor {
         self.emit_status();
     }
 
-    /// Queues a check of one account; it runs on its own and leaves the site's schedule alone.
+    /// Starts the account's scheduled check, which waits for its website's turn before it runs.
+    fn start_scheduled_check(&mut self, site_id: SiteId, name: &str) {
+        let Some(mut site) = self.cfg.site(site_id).cloned() else { return };
+        let Some(priority) = site.accounts.iter().find(|a| a.enabled && a.name == name).map(|a| a.priority) else { return };
+        site.accounts.retain(|a| a.enabled && a.name == name);
+        let (interval, queue_key) = (site.interval_for(priority), site.queue_key());
+        self.in_flight.insert((site_id, name.to_string()));
+        let known: HashSet<String> = self.posts.iter().map(|p| p.id.clone()).collect();
+        let (no_video, tx) = (self.no_video.clone(), self.tx.clone());
+        let refresh: HashSet<AccountKey> = self.refreshing.keys().cloned().collect();
+        tokio::spawn(async move {
+            let turn = crate::checkqueue::acquire(&queue_key, priority, interval).await;
+            let mut report = runner::check_cycle(vec![site], known, no_video, refresh, &tx).await;
+            report.site_ids.clear();
+            let _ = tx.send(PostsMsg::Checked(report));
+            drop(turn);
+        });
+    }
+
+    /// Queues a check of one account; it runs on its own and leaves the account's schedule alone.
     fn queue_account_check(&mut self, site_id: SiteId, name: &str) {
         let queue = self.account_queue.entry(site_id).or_default();
         if !queue.iter().any(|n| n == name) {
@@ -383,11 +429,9 @@ impl PostsMonitor {
         self.queue_account_check(site_id, name);
     }
 
-    /// Queues the check of a newly added account; a site that had nothing to check waits a full interval for its next full check.
-    fn check_new_account(&mut self, site_id: SiteId, name: &str, idle: bool) {
-        if let Some(secs) = self.cfg.site(site_id).filter(|_| idle).map(|s| s.interval_or_default()) {
-            self.next_check.insert(site_id, Instant::now() + Duration::from_secs(secs));
-        }
+    /// Queues the check of a newly added account and schedules its next one a full interval later.
+    fn check_new_account(&mut self, site_id: SiteId, name: &str) {
+        self.reschedule(&(site_id, name.to_string()), Instant::now());
         self.queue_account_check(site_id, name);
     }
 
@@ -493,15 +537,17 @@ impl PostsMonitor {
         let now = Instant::now();
         let mut changed: Vec<String> = Vec::new();
         self.checking_accounts.retain(|(sid, n)| !report.accounts.iter().any(|a| a.site_id == *sid && a.name == *n));
-        if report.site_ids.is_empty() {
-            for a in &report.accounts {
-                self.account_running.remove(&a.site_id);
-            }
-        }
+        let round = !report.site_ids.is_empty();
         for sid in &report.site_ids {
             self.checking.remove(sid);
-            if let Some(site) = self.cfg.site(*sid) {
-                self.next_check.insert(*sid, now + Duration::from_secs(site.interval_or_default()));
+        }
+        for a in &report.accounts {
+            let key = (a.site_id, a.name.clone());
+            if self.in_flight.remove(&key) || round {
+                self.reschedule(&key, now);
+            }
+            if !round && self.account_running.get(&a.site_id) == Some(&a.name) {
+                self.account_running.remove(&a.site_id);
             }
         }
         for ar in report.accounts {
@@ -711,12 +757,13 @@ impl PostsMonitor {
     pub fn handle(&mut self, cmd: PostsCommand) {
         match cmd {
             PostsCommand::CheckNow => {
-                let now = Instant::now();
-                for site in &self.cfg.sites {
-                    self.next_check.insert(site.id, now);
+                let sites: Vec<PostSite> = self.cfg.sites.iter().filter(|s| Self::active(s) && !self.checking.contains(&s.id)).cloned().collect();
+                for site in sites {
+                    self.start_check(site);
                 }
                 self.emit_status();
             }
+            PostsCommand::SetAccountPriority { site_id, name, priority } => self.set_account_priority(site_id, &name, priority),
             PostsCommand::SetPaused(paused) => {
                 for site in &mut self.cfg.sites {
                     site.paused = paused;
@@ -817,7 +864,6 @@ impl PostsMonitor {
         let name = site.name.clone();
         match self.cfg.add_site(site) {
             Some(id) => {
-                self.next_check.insert(id, Instant::now());
                 self.save_cfg();
                 self.emit_config();
                 self.emit(PostsEvent::SiteAdded { id, name });
@@ -865,7 +911,8 @@ impl PostsMonitor {
             return;
         }
         self.cfg.sites.retain(|s| s.id != site_id);
-        self.next_check.remove(&site_id);
+        self.next_check.retain(|(sid, _), _| *sid != site_id);
+        self.in_flight.retain(|(sid, _)| *sid != site_id);
         self.account_queue.remove(&site_id);
         self.account_running.remove(&site_id);
         self.checking_accounts.retain(|(sid, _)| *sid != site_id);
@@ -919,11 +966,10 @@ impl PostsMonitor {
             return;
         };
         let name = account.name.clone();
-        let idle = self.cfg.site(site_id).is_some_and(|s| !s.paused && !s.has_enabled_accounts());
         if let Some(site) = self.cfg.site_mut(site_id) {
             site.accounts.push(account);
         }
-        self.check_new_account(site_id, &name, idle);
+        self.check_new_account(site_id, &name);
         self.save_cfg();
         self.emit_config();
         self.emit_status();
@@ -940,14 +986,13 @@ impl PostsMonitor {
                 return;
             }
         };
-        let idle = self.cfg.site(site_id).is_some_and(|s| !s.paused && !s.has_enabled_accounts());
         let Some(site) = self.cfg.site_mut(site_id) else { return };
         if let Some(acct) = site.accounts.iter_mut().find(|a| a.name.eq_ignore_ascii_case(user)) {
             acct.channel_id = Some(id);
             acct.enabled = true;
             let name = acct.name.clone();
             self.errors.remove(&(site_id, name.clone()));
-            self.check_new_account(site_id, &name, idle);
+            self.check_new_account(site_id, &name);
             self.save_cfg();
             self.emit_config();
             self.emit_status();
@@ -962,7 +1007,7 @@ impl PostsMonitor {
         account.channel_id = Some(id);
         let name = account.name.clone();
         site.accounts.push(account);
-        self.check_new_account(site_id, &name, idle);
+        self.check_new_account(site_id, &name);
         self.save_cfg();
         self.emit_config();
         self.emit_status();
@@ -989,12 +1034,30 @@ impl PostsMonitor {
         self.add_account(id, input);
     }
 
+    /// Sets an account's priority; its next check is pulled in when the new interval is shorter.
+    fn set_account_priority(&mut self, site_id: SiteId, name: &str, priority: CheckPriority) {
+        let Some(acct) = self.cfg.site_mut(site_id).and_then(|s| s.accounts.iter_mut().find(|a| a.name == name)) else { return };
+        if acct.priority == priority {
+            return;
+        }
+        acct.priority = priority;
+        let latest = self.cfg.site(site_id).map(|s| Instant::now() + Duration::from_secs(s.interval_for(priority)));
+        if let (Some(latest), Some(t)) = (latest, self.next_check.get_mut(&(site_id, name.to_string()))) {
+            *t = (*t).min(latest);
+        }
+        self.save_cfg();
+        self.emit_config();
+        self.emit_status();
+    }
+
     fn remove_account(&mut self, site_id: SiteId, name: &str) {
         if let Some(site) = self.cfg.site_mut(site_id) {
             site.accounts.retain(|a| a.name != name);
         }
         self.errors.remove(&(site_id, name.to_string()));
         self.checking_accounts.remove(&(site_id, name.to_string()));
+        self.next_check.remove(&(site_id, name.to_string()));
+        self.in_flight.remove(&(site_id, name.to_string()));
         self.manual.remove(&(site_id, name.to_string()));
         if let Some(queue) = self.account_queue.get_mut(&site_id) {
             queue.retain(|n| n != name);
@@ -1487,6 +1550,53 @@ mod tests {
         let site_id = m.cfg.sites[0].id;
         m.handle(PostsCommand::AddAccount { site_id, input: "alice".into() });
         (m, rx, site_id)
+    }
+
+    #[test]
+    fn changing_an_accounts_priority_pulls_in_its_next_check() {
+        let _sb = Sandbox::new("posts-priority-change");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx, site_id) = monitor_with_account();
+        let key = (site_id, "alice".to_string());
+        m.next_check.insert(key.clone(), Instant::now() + Duration::from_secs(100_000));
+        m.handle(PostsCommand::SetAccountPriority { site_id, name: "alice".into(), priority: CheckPriority::Highest });
+        assert_eq!(m.cfg.site(site_id).unwrap().accounts[0].priority, CheckPriority::Highest);
+        assert!(m.next_check[&key] <= Instant::now() + Duration::from_secs(60));
+    }
+
+    #[test]
+    fn an_accounts_next_check_follows_the_interval_of_its_priority() {
+        let _sb = Sandbox::new("posts-reschedule");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx, site_id) = monitor_with_account();
+        let key = (site_id, "alice".to_string());
+        let now = Instant::now();
+        m.reschedule(&key, now);
+        assert_eq!(m.next_check[&key], now + Duration::from_secs(900));
+        m.cfg.site_mut(site_id).unwrap().accounts[0].priority = CheckPriority::Lowest;
+        m.reschedule(&key, now);
+        assert_eq!(m.next_check[&key], now + Duration::from_secs(21600));
+    }
+
+    #[test]
+    fn a_scheduled_report_clears_in_flight_and_reschedules_without_touching_a_manual_check() {
+        let _sb = Sandbox::new("posts-scheduled-report");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx, site_id) = monitor_with_account();
+        let key = (site_id, "alice".to_string());
+        let site = m.cfg.site(site_id).unwrap().clone();
+        let acct = site.accounts[0].clone();
+        m.in_flight.insert(key.clone());
+        m.account_running.insert(site_id, "bob".into());
+        m.next_check.insert(key.clone(), Instant::now());
+        let report = CycleReport { site_ids: Vec::new(), accounts: vec![runner::AccountReport::blank(&site, &acct)] };
+        m.on_checked(report);
+        assert!(!m.in_flight.contains(&key));
+        assert!(m.next_check[&key] > Instant::now() + Duration::from_secs(800));
+        assert_eq!(m.account_running.get(&site_id).map(String::as_str), Some("bob"));
     }
 
     #[test]

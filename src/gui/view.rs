@@ -5,7 +5,7 @@ use super::logs::LogsMsg;
 use super::skin::{self, BtnKind, Skin, ThemeKind};
 use super::{
     App, DraftField, Msg, NEW_SITE_ID, OutputLog, PickerTarget, SITE_SWATCHES, ScheduleIssue, SettingsTab, SiteDraft, SiteOption, SiteSel, SiteSelOption, StreamerDraft,
-    LogTab, StreamerField, Tab, UpdateStage, prefs,
+    LogTab, PriorityChoice, StreamerField, Tab, UpdateStage, priority_choices, prefs,
 };
 use crate::api::*;
 use chrono::{Local, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
@@ -41,7 +41,7 @@ fn streamer_has_overrides(o: &StreamerOptions) -> bool {
         || o.upgrade_quality.is_some()
         || o.quick_check.is_some()
         || o.split.is_some()
-        || o.interval_secs.is_some()
+        || o.priority != CheckPriority::Normal
         || o.intro_delay_enabled
         || o.schedule.enabled
         || o.pause_checking
@@ -335,6 +335,8 @@ impl App {
             .into();
         if self.changelog_open {
             stack([base, self.changelog_window(s)]).into()
+        } else if let Some(key) = &self.posts.account_settings {
+            stack([base, self.account_settings_window(s, key)]).into()
         } else {
             base
         }
@@ -1483,13 +1485,14 @@ impl App {
             .into()
     }
 
-    /// Header text for a site's batch check: paused, checking, or the time until the next one.
+    /// Header text for a site's checks: paused, checking, or the time until the next one.
     fn next_check_text(&self, site: &Site, last_at: u64) -> String {
         if site.paused {
             return "paused".to_string();
         }
         let checking = self.settings.streamers.iter().any(|x| x.site_id == site.id && self.checking.contains(&x.id));
-        let left = (last_at + site.interval_or_default().max(5)).saturating_sub(self.now);
+        let shortest = self.settings.streamers.iter().filter(|x| x.site_id == site.id && !x.options.pause_checking).map(|x| site.interval_for(x.options.priority)).min();
+        let left = (last_at + shortest.unwrap_or_else(|| site.interval_for(CheckPriority::Normal))).saturating_sub(self.now);
         if checking || left == 0 {
             return "checking…".to_string();
         }
@@ -1747,6 +1750,8 @@ impl App {
         let site_upgrade = site.is_some_and(|x| x.upgrade_quality);
         let site_quick = site.is_some_and(|x| x.quick_check);
 
+        let priority_choices_list = priority_choices(|p| site.map_or(LIVE_INTERVAL_DEFAULTS[p.rank()], |x| x.interval_for(p)));
+        let priority_selected = priority_choices_list.iter().find(|c| c.priority == d.priority).cloned();
         let name_row = row![
             cell(
                 labeled(
@@ -1760,7 +1765,20 @@ impl App {
                 ),
                 Length::FillPortion(1)
             ),
-            cell(Space::new().into(), Length::FillPortion(2)),
+            cell(
+                labeled(
+                    "Check priority",
+                    pick_list(priority_choices_list, priority_selected, move |c: PriorityChoice| {
+                        Msg::StreamerEdit(id, StreamerField::Priority(c.priority))
+                    })
+                    .padding(5)
+                    .text_size(13)
+                    .width(Length::Fill)
+                    .into()
+                ),
+                Length::FillPortion(1)
+            ),
+            cell(Space::new().into(), Length::FillPortion(1)),
         ]
         .spacing(8);
 
@@ -1857,24 +1875,6 @@ impl App {
         ]
         .spacing(8);
 
-        let interval_hint = self.inherited_interval(st).to_string();
-        let interval_row = row![
-            cell(
-                labeled(
-                    "Check every (seconds)",
-                    text_input(&interval_hint, &d.interval)
-                        .on_input(move |v| Msg::StreamerEdit(id, StreamerField::Interval(v)))
-                        .padding(5)
-                        .size(13)
-                        .style(skin::input_required(s, d.interval_invalid()))
-                        .into()
-                ),
-                Length::FillPortion(1)
-            ),
-            cell(Space::new().into(), Length::FillPortion(2)),
-        ]
-        .spacing(8);
-
         let intro_delay = column![
             row![
                 toggle("Intro Delay", d.intro_enabled, StreamerField::IntroEnabled),
@@ -1953,7 +1953,6 @@ impl App {
             suffix_row,
             upgrade_row,
             quick_row,
-            interval_row,
             actions,
         ]
         .spacing(6)
@@ -2448,7 +2447,7 @@ impl App {
                 .label("Delay checking posts on startup")
                 .on_toggle(Msg::SetDelayPosts)
                 .text_size(12),
-            muted(&s, "Waits half of each site's Check every, then checks at a random time in the other half. Applies the next time jj-dlp starts."),
+            muted(&s, "Waits half of the check interval, then checks at a random time in the other half. Applies the next time jj-dlp starts."),
         ]
         .spacing(8);
 
@@ -2537,18 +2536,22 @@ impl App {
                 Length::FillPortion(1)
             ),
             cell(
-                labeled(
-                    "Check every (seconds)",
-                    field(&DEFAULT_INTERVAL_SECS.to_string(), &d.interval, DraftField::Interval)
-                ),
-                Length::FillPortion(1)
-            ),
-            cell(
                 labeled("Path to yt-dlp executable", field(DEFAULT_EXE, &d.exe, DraftField::Exe)),
                 Length::FillPortion(1)
             ),
         ]
         .spacing(8);
+
+        let interval_cell = |p: CheckPriority| -> Element<'a, Msg> {
+            let hint = LIVE_INTERVAL_DEFAULTS[p.rank()].to_string();
+            let input = text_input(&hint, &d.check_every[p.rank()])
+                .on_input(move |v| Msg::Draft(id, DraftField::CheckEvery(p, v)))
+                .padding(5)
+                .size(13)
+                .style(skin::input_required(s, d.check_every_invalid(p)));
+            container(column![muted(&s, format!("Check every, {p} (seconds)")), input].spacing(2)).width(Length::FillPortion(1)).into()
+        };
+        let intervals = Row::with_children(CheckPriority::ALL.map(interval_cell)).spacing(8);
 
         let base = layout::base_dir(&d.output, &self.settings.default_output_dir);
         let effective = layout::preview(base, d.folder_layout, &d.name, None).to_string();
@@ -2833,7 +2836,7 @@ impl App {
                 );
         }
 
-        let mut form = Column::new().spacing(6).push(identity).push(output_row).push(player_row);
+        let mut form = Column::new().spacing(6).push(identity).push(intervals).push(output_row).push(player_row);
         if d.folder_layout != FolderLayout::Flat && layout::has_absolute_template(&d.recorder) {
             form = form.push(warn_text(&s, ABSOLUTE_TEMPLATE_WARNING));
         }

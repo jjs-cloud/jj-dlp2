@@ -494,7 +494,7 @@ fn posts_rows(site: &PostsSiteIn, snap: &Snapshot, now: u64) -> Vec<Row> {
             c.1 = freq;
         }
     }
-    let gap = store::account_gap(site.id, site.interval_secs, n).as_secs_f64();
+    let gap = store::account_gap(site.id).as_secs_f64();
     let per_account: f64 = cores.iter().map(|(c, f)| c.per_item * f).sum();
     let cycle = per_account * n as f64 + gap * (n.saturating_sub(1)) as f64;
     let period = site.interval_secs as f64 + cycle;
@@ -666,7 +666,7 @@ fn pacing_findings(row: &Row, spec: &Spec, accounts: &[AcctIn]) -> Vec<Finding> 
                 None => out.push(Finding {
                     sev: Sev::Warn,
                     title: format!("{} streamers are checked back to back", row.items),
-                    detail: "Any wait long enough to matter would push this check past its time limit. Give some streamers their own interval to split them into separate checks.".into(),
+                    detail: "Any wait long enough to matter would push this check past its time limit. Give some streamers a different check priority to split them into separate checks.".into(),
                     fix: None,
                 }),
             }
@@ -681,15 +681,10 @@ fn pacing_findings(row: &Row, spec: &Spec, accounts: &[AcctIn]) -> Vec<Finding> 
         }
         _ => {}
     }
-    if area == Area::Posts && accounts.len() >= 3 && row.pacing.account_gap_secs.is_none() && !row.pacing.auto_gap {
+    if area == Area::Posts && accounts.len() >= 3 && row.pacing.account_gap_secs.is_none() {
         let burst = accounts.len() as f64 * row.cost.mid();
         if burst >= 12.0 && !builtin {
-            let spread = row.interval_secs as f64 >= accounts.len() as f64 * 20.0;
-            let (label, p) = if spread {
-                ("Spread the accounts over the interval".to_string(), merge_pacing(&row.pacing, |p| p.auto_gap = true))
-            } else {
-                ("Wait 5 s between accounts".to_string(), merge_pacing(&row.pacing, |p| p.account_gap_secs = Some(5)))
-            };
+            let (label, p) = ("Wait 5 s between accounts".to_string(), merge_pacing(&row.pacing, |p| p.account_gap_secs = Some(5)));
             out.push(Finding {
                 sev: Sev::Info,
                 title: format!("{} accounts are checked back to back", accounts.len()),

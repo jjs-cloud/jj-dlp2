@@ -12,12 +12,13 @@ pub use model::*;
 pub use monitor::PostsMonitor;
 pub use store::{load_problem, read_config_quiet, write_config_now};
 
+use crate::api::CheckPriority;
 use runner::{CycleReport, DownloadOutcome};
 
 /// What a front end can ask the Posts monitor to do.
 #[derive(Debug, Clone)]
 pub enum PostsCommand {
-    /// Checks every site on the next tick.
+    /// Checks every active site now, outside the check queue.
     CheckNow,
     /// Pauses or resumes every site.
     SetPaused(bool),
@@ -53,6 +54,8 @@ pub enum PostsCommand {
     RemoveAccount { site_id: SiteId, name: String },
     /// Checks one account now, even when its site is paused.
     CheckAccount { site_id: SiteId, name: String },
+    /// Sets how often an account is checked.
+    SetAccountPriority { site_id: SiteId, name: String, priority: CheckPriority },
     /// Opens a site's download folder, creating it when missing.
     OpenOutputDir(SiteId),
     /// Turns the stdout or stderr log of an account's checker or a site's downloader on or off.

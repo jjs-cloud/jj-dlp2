@@ -1,7 +1,7 @@
 //! Policy layer: owns the config files, applies edits, tells the engine to reload and decides when it records.
 
 use crate::api::{
-    now_secs, Command, Control, EngineClient, Event, FolderLayout, GlobalNotify, Players, ProcessInfo, Quality, RecorderId, RecorderState,
+    now_secs, CheckEvery, Command, Control, EngineClient, Event, FolderLayout, GlobalNotify, Players, ProcessInfo, Quality, RecorderId, RecorderState,
     Settings, Site, SiteId, StartupDelay, StreamChecker, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, LOG_HISTORY_MAX,
 };
 use crate::engine::{logfile, EngineParts};
@@ -59,7 +59,7 @@ const POSTS_TICK_EVERY: Duration = Duration::from_millis(500);
 pub struct NewSite {
     pub name: String,
     pub exe_path: String,
-    pub interval_secs: Option<u64>,
+    pub check_every: CheckEvery,
     pub checker_args: String,
     pub recorder_args: String,
     pub url_template: String,
@@ -123,7 +123,7 @@ impl NewSite {
             name: self.name,
             site_key: String::new(),
             exe_path: self.exe_path,
-            interval_secs: self.interval_secs,
+            check_every: self.check_every,
             checker_args: self.checker_args,
             recorder_args: self.recorder_args,
             url_template: self.url_template,
@@ -2108,7 +2108,7 @@ mod tests {
             name: "s".into(),
             site_key: String::new(),
             exe_path: "yt-dlp".into(),
-            interval_secs: Some(60),
+            check_every: CheckEvery { normal: Some(60), ..Default::default() },
             checker_args: String::new(),
             recorder_args: String::new(),
             url_template: String::new(),
@@ -2225,7 +2225,7 @@ mod e2e {
             p.client.send(PolicyCommand::AddSite(NewSite {
                 name: "Fake".into(),
                 exe_path: sb.script.to_string_lossy().into(),
-                interval_secs: Some(5),
+                check_every: CheckEvery { normal: Some(5), ..Default::default() },
                 checker_args: "--dump-json {urls}".into(),
                 recorder_args: "RECORD {url}".into(),
                 url_template: "https://x.test/{username}".into(),

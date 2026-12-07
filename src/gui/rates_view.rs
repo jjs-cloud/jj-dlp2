@@ -8,7 +8,7 @@ use crate::rates::advice::{self, Row, Status};
 use crate::rates::args::Tool;
 use crate::rates::cost::{self, Purpose, Sev};
 use crate::rates::store::{self, Area};
-use iced::widget::{Column, Space, button, column, container, pick_list, row, scrollable, text_input, toggler};
+use iced::widget::{Column, Space, button, column, container, pick_list, row, scrollable, text_input};
 use iced::{Alignment, Color, Element, Length};
 
 const W_SITE: f32 = 150.0;
@@ -265,7 +265,7 @@ impl App {
     fn rates_pacing(&self, s: Skin, r: &Row) -> Element<'_, Msg> {
         let (area, id) = (r.key.area, r.key.site_id);
         let d = self.rates.drafts.get(&(area, id)).cloned().unwrap_or_else(|| PacingDraft::from_pacing(&r.pacing));
-        let dirty = d.to_pacing(&r.pacing) != r.pacing;
+        let dirty = d.to_pacing() != r.pacing;
         let field = |label: &'static str, hint: &'static str, value: String, make: fn(Area, u64, String) -> RatesMsg| {
             row![
                 muted(&s, label).width(230),
@@ -283,7 +283,6 @@ impl App {
         .spacing(6);
         if area == Area::Posts {
             c = c.push(field("Seconds between accounts", "none", d.gap.clone(), RatesMsg::DraftGap));
-            c = c.push(toggler(r.pacing.auto_gap).label("Spread the accounts evenly over the interval").on_toggle(move |v| send(RatesMsg::AutoGap(area, id, v))).text_size(12));
         }
         c = c.push(row![small_button(s, "Save waits", BtnKind::Primary, dirty.then(|| send(RatesMsg::SavePacing(area, id)))), small_button(s, "Clear waits", BtnKind::Ghost, (!r.pacing.is_default()).then(|| send(RatesMsg::ClearPacing(area, id))))].spacing(8));
         c.into()

@@ -28,8 +28,8 @@ const HEALTHY_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// Messages from engine background tasks back to the engine loop.
 pub(crate) enum Internal {
-    /// The result of a batched check: the site's batch (`group` is `None`) or the streamers sharing one own interval.
-    CheckResult { site_id: SiteId, group: Option<u64>, started: u64, at: u64, result: Result<CheckReport, String> },
+    /// The result of a batched check of the site's streamers at one priority.
+    CheckResult { site_id: SiteId, priority: CheckPriority, started: u64, at: u64, result: Result<CheckReport, String> },
     /// The result of a `Command::QuickCheck` for one streamer.
     StreamerCheckResult { site_id: SiteId, streamer_id: StreamerId, started: u64, at: u64, result: Result<CheckReport, String> },
     /// The streamer URL a running check is on now; `None` when it is between steps.
@@ -43,18 +43,16 @@ pub(crate) enum Internal {
     Preflight { notices: Vec<Notice>, manual: bool },
 }
 
-/// True when a worker must run at once: its site settings or interval group changed, not just its URLs.
+/// True when a worker must run at once: its site settings or priority changed, not just its URLs.
 fn needs_wake(cur: &SiteSnapshot, new: &SiteSnapshot) -> bool {
-    cur.site != new.site || cur.group != new.group
+    cur.site != new.site || cur.priority != new.priority
 }
 
-/// Streamers in both lists that were unpaused or given another check interval, and are not paused now.
+/// Streamers in both lists that were unpaused and are not paused now.
 fn streamers_to_recheck<'a>(old: &[Streamer], new: &'a [Streamer]) -> Vec<&'a Streamer> {
     new.iter()
         .filter(|n| !n.options.pause_checking)
-        .filter(|n| {
-            old.iter().find(|o| o.id == n.id).is_some_and(|o| o.options.pause_checking || o.options.interval_secs != n.options.interval_secs)
-        })
+        .filter(|n| old.iter().find(|o| o.id == n.id).is_some_and(|o| o.options.pause_checking))
         .collect()
 }
 
@@ -134,9 +132,8 @@ struct Engine {
     events: UnboundedSender<Event>,
     internal_tx: UnboundedSender<Internal>,
     internal_rx: Option<UnboundedReceiver<Internal>>,
-    workers: HashMap<SiteId, SiteWorker>,
-    /// Workers for streamers that set their own check interval; they are left out of their site's batch.
-    group_workers: HashMap<(SiteId, u64), SiteWorker>,
+    /// One worker per site and priority, checking that priority's streamers together.
+    workers: HashMap<(SiteId, CheckPriority), SiteWorker>,
     recorders: HashMap<RecorderId, RecorderHandle>,
     states: HashMap<StreamerId, StreamState>,
     tracked: SharedTracked,
@@ -166,7 +163,6 @@ impl Engine {
             internal_tx,
             internal_rx: Some(internal_rx),
             workers: HashMap::new(),
-            group_workers: HashMap::new(),
             recorders: HashMap::new(),
             states: HashMap::new(),
             tracked: Arc::new(Mutex::new(HashMap::new())),
@@ -210,9 +206,6 @@ impl Engine {
             }
         }
         for (_, w) in self.workers.drain() {
-            w.handle.abort();
-        }
-        for (_, w) in self.group_workers.drain() {
             w.handle.abort();
         }
         if self.recorders.is_empty() {
@@ -334,10 +327,7 @@ impl Engine {
 
     /// True when the worker that checks this streamer already exists.
     fn has_worker(&self, s: &Streamer) -> bool {
-        match s.options.interval_secs {
-            Some(secs) => self.group_workers.contains_key(&(s.site_id, secs)),
-            None => self.workers.contains_key(&s.site_id),
-        }
+        self.workers.contains_key(&(s.site_id, s.options.priority))
     }
 
     /// Points a streamer's running recorders at the log files its options currently ask for.
@@ -352,9 +342,9 @@ impl Engine {
 
     fn handle_internal(&mut self, msg: Internal) {
         match msg {
-            Internal::CheckResult { site_id, group, started, at, result } => {
-                self.clear_checking(site_id, Slot::Batch(group));
-                self.on_check_result(site_id, group, started, at, result);
+            Internal::CheckResult { site_id, priority, started, at, result } => {
+                self.clear_checking(site_id, Slot::Batch(priority));
+                self.on_check_result(site_id, priority, started, at, result);
             }
             Internal::CheckProgress { site_id, slot, url } => self.on_check_progress(site_id, slot, url),
             Internal::StreamerCheckResult { site_id, streamer_id, started, at, result } => {
@@ -404,42 +394,31 @@ impl Engine {
         }
     }
 
-    /// Creates, updates and removes the per-site and per-streamer workers to match the settings.
+    /// Creates, updates and removes the per-site, per-priority workers to match the settings.
     fn sync_workers(&mut self) {
-        let gone: Vec<SiteId> = self
-            .workers
-            .keys()
-            .copied()
-            .filter(|id| !self.settings.sites.iter().any(|s| s.id == *id))
+        let wanted: HashSet<(SiteId, CheckPriority)> = self
+            .settings
+            .sites
+            .iter()
+            .flat_map(|site| CheckPriority::ALL.into_iter().map(move |p| (site.id, p)))
+            .filter(|(site_id, p)| self.settings.streamers.iter().any(|s| s.site_id == *site_id && s.options.priority == *p))
             .collect();
-        for id in gone {
-            if let Some(w) = self.workers.remove(&id) {
-                w.handle.abort();
-            }
-            let before = self.checking.len();
-            self.checking.retain(|(site_id, _), _| *site_id != id);
-            if self.checking.len() != before {
-                self.emit_checking();
-            }
+        let before = self.checking.len();
+        self.checking.retain(|(site_id, _), _| self.settings.sites.iter().any(|s| s.id == *site_id));
+        if self.checking.len() != before {
+            self.emit_checking();
         }
-        for site in self.settings.sites.clone() {
-            let snap = self.snapshot_for(&site);
-            Self::sync_worker(&mut self.workers, site.id, snap, &self.internal_tx, self.first_start);
-        }
-        let groups: Vec<((SiteId, u64), SiteSnapshot)> = self.group_keys().into_iter().filter_map(|(site_id, secs)| {
-            let site = self.settings.sites.iter().find(|x| x.id == site_id)?;
-            Some(((site_id, secs), self.snapshot_for_group(site, secs)))
-        }).collect();
-        let stale: Vec<(SiteId, u64)> =
-            self.group_workers.keys().copied().filter(|k| !groups.iter().any(|(gk, _)| gk == k)).collect();
+        let stale: Vec<(SiteId, CheckPriority)> = self.workers.keys().copied().filter(|k| !wanted.contains(k)).collect();
         for key in stale {
-            if let Some(w) = self.group_workers.remove(&key) {
+            if let Some(w) = self.workers.remove(&key) {
                 w.handle.abort();
             }
-            self.clear_checking(key.0, Slot::Batch(Some(key.1)));
+            self.clear_checking(key.0, Slot::Batch(key.1));
         }
-        for (key, snap) in groups {
-            Self::sync_worker(&mut self.group_workers, key, snap, &self.internal_tx, self.first_start);
+        for (site_id, priority) in wanted {
+            let Some(site) = self.settings.sites.iter().find(|x| x.id == site_id) else { continue };
+            let snap = self.snapshot_for(site, priority);
+            Self::sync_worker(&mut self.workers, (site_id, priority), snap, &self.internal_tx, self.first_start);
         }
     }
 
@@ -469,12 +448,7 @@ impl Engine {
         self.emit(Event::Checking(ids));
     }
 
-    /// The distinct (site, own interval) pairs set by streamers.
-    fn group_keys(&self) -> HashSet<(SiteId, u64)> {
-        self.settings.streamers.iter().filter_map(|s| Some((s.site_id, s.options.interval_secs?))).collect()
-    }
-
-    /// Pushes the snapshot to the worker stored under `key`, waking it only for site or group changes, and spawns it when missing.
+    /// Pushes the snapshot to the worker stored under `key`, waking it only for site or priority changes, and spawns it when missing.
     fn sync_worker<K: std::hash::Hash + Eq>(
         workers: &mut HashMap<K, SiteWorker>,
         key: K,
@@ -500,56 +474,34 @@ impl Engine {
         }
     }
 
-    /// The site's batch: every streamer that does not set its own check interval.
-    fn snapshot_for(&self, site: &Site) -> SiteSnapshot {
-        let urls = self
-            .settings
-            .streamers
-            .iter()
-            .filter(|s| s.site_id == site.id && s.options.interval_secs.is_none() && !s.options.pause_checking)
-            .map(|s| s.url.clone())
-            .collect();
+    /// A snapshot of the site's unpaused streamers at `priority`, checked together in one call.
+    fn snapshot_for(&self, site: &Site, priority: CheckPriority) -> SiteSnapshot {
+        let urls = self.group_streamers(site.id, priority).into_iter().map(|s| s.url).collect();
         let mut site = site.clone();
         if let Some(args) = self.checker_overrides.get(&site.id) {
             site.checker_args = args.clone();
         }
-        SiteSnapshot { site, urls, group: None }
+        SiteSnapshot { site, urls, priority }
     }
 
-    /// A snapshot of the site's streamers that share the own interval `secs`, checked together in one call.
-    fn snapshot_for_group(&self, site: &Site, secs: u64) -> SiteSnapshot {
-        let mut snap = self.snapshot_for(site);
-        snap.site.interval_secs = Some(secs);
-        snap.urls = self.group_streamers(site.id, Some(secs)).into_iter().map(|s| s.url).collect();
-        snap.group = Some(secs);
-        snap
-    }
-
-    /// The unpaused streamers checked in one call: the site's batch (`None`) or the own-interval group `secs`.
-    fn group_streamers(&self, site_id: SiteId, group: Option<u64>) -> Vec<Streamer> {
+    /// The unpaused streamers of the site at `priority`.
+    fn group_streamers(&self, site_id: SiteId, priority: CheckPriority) -> Vec<Streamer> {
         let streamers = self.settings.streamers.iter();
-        streamers.filter(|s| s.site_id == site_id && s.options.interval_secs == group && !s.options.pause_checking).cloned().collect()
+        streamers.filter(|s| s.site_id == site_id && s.options.priority == priority && !s.options.pause_checking).cloned().collect()
     }
 
-    /// Applies a batched check; only the site's batch (`group` is `None`) reports the site's checker problem.
-    fn on_check_result(&mut self, site_id: SiteId, group: Option<u64>, started: u64, at: u64, result: Result<CheckReport, String>) {
-        let streamers = self.group_streamers(site_id, group);
+    /// Applies a batched check of the site's streamers at one priority and reports the site's checker problem.
+    fn on_check_result(&mut self, site_id: SiteId, priority: CheckPriority, started: u64, at: u64, result: Result<CheckReport, String>) {
+        let streamers = self.group_streamers(site_id, priority);
         let report = match result {
             Ok(r) => r,
             Err(message) => {
-                if group.is_none() {
-                    self.report_check(site_id, at, Some((message.clone(), message)));
-                } else {
-                    let names: Vec<&str> = streamers.iter().map(|s| s.name.as_str()).collect();
-                    self.log(format!("{}: check failed: {message}", names.join(", ")));
-                }
+                self.report_check(site_id, at, Some((message.clone(), message)));
                 return;
             }
         };
-        if group.is_none() {
-            let problem = report.problem.as_ref().map(|p| (p.log_text(), p.summary()));
-            self.report_check(site_id, at, problem);
-        }
+        let problem = report.problem.as_ref().map(|p| (p.log_text(), p.summary()));
+        self.report_check(site_id, at, problem);
         let failed = failed_checks(&report, &streamers);
         let single = streamers.len() == 1;
         let stale: HashSet<StreamerId> = streamers
@@ -621,7 +573,7 @@ impl Engine {
             if site.paused || streamer.options.pause_checking || self.recording(id) {
                 continue;
             }
-            let mut snap = self.snapshot_for(site);
+            let mut snap = self.snapshot_for(site, streamer.options.priority);
             snap.urls = vec![streamer.url];
             self.quick_running.insert(site_id);
             checker::spawn_quick_check(snap, id, self.internal_tx.clone());
@@ -903,7 +855,7 @@ mod e2e {
                 name: "Fake".into(),
                 site_key: String::new(),
                 exe_path: script.to_string_lossy().into(),
-                interval_secs: Some(5),
+                check_every: crate::api::CheckEvery { normal: Some(5), ..Default::default() },
                 checker_args: "--dump-json {urls}".into(),
                 recorder_args: "RECORD {url}".into(),
                 url_template: String::new(),
@@ -1073,36 +1025,37 @@ mod e2e {
     }
 
     #[test]
-    fn only_site_or_group_changes_wake_a_worker() {
+    fn only_site_or_priority_changes_wake_a_worker() {
         use crate::policy::{new_site, Preset};
         let site = new_site(Preset::Tiktok).into_site(1);
-        let snap = |urls: &[&str]| SiteSnapshot { site: site.clone(), urls: urls.iter().map(|u| u.to_string()).collect(), group: None };
+        let snap = |urls: &[&str]| SiteSnapshot { site: site.clone(), urls: urls.iter().map(|u| u.to_string()).collect(), priority: CheckPriority::Normal };
         assert!(!needs_wake(&snap(&["a", "b"]), &snap(&["a", "b", "c"])));
         assert!(!needs_wake(&snap(&["a", "b"]), &snap(&["a"])));
         assert!(!needs_wake(&snap(&["a"]), &snap(&["a"])));
         let mut paused = snap(&["a"]);
         paused.site.paused = true;
         assert!(needs_wake(&snap(&["a"]), &paused));
-        let mut grouped = snap(&["a"]);
-        grouped.group = Some(30);
-        assert!(needs_wake(&snap(&["a"]), &grouped));
+        let mut raised = snap(&["a"]);
+        raised.priority = CheckPriority::High;
+        assert!(needs_wake(&snap(&["a"]), &raised));
     }
 
     #[test]
-    fn unpaused_or_retimed_streamers_are_rechecked() {
-        let streamer = |id: u64, pause: bool, secs: Option<u64>| Streamer {
+    fn only_unpaused_streamers_are_rechecked() {
+        let streamer = |id: u64, pause: bool, priority: CheckPriority| Streamer {
             id,
             site_id: 1,
             name: format!("s{id}"),
             url: format!("https://x.test/s{id}"),
             enabled: true,
-            options: StreamerOptions { pause_checking: pause, interval_secs: secs, ..Default::default() },
+            options: StreamerOptions { pause_checking: pause, priority, ..Default::default() },
             schedule_runs: Default::default(),
         };
         let ids = |old: &[Streamer], new: &[Streamer]| streamers_to_recheck(old, new).iter().map(|s| s.id).collect::<Vec<_>>();
-        let old = [streamer(1, true, None), streamer(2, false, None), streamer(3, false, Some(30)), streamer(4, false, None), streamer(5, true, None)];
-        let new = [streamer(1, false, None), streamer(2, true, None), streamer(3, false, None), streamer(4, false, None), streamer(5, true, Some(60)), streamer(6, false, None)];
-        assert_eq!(ids(&old, &new), [1, 3]);
+        let n = CheckPriority::Normal;
+        let old = [streamer(1, true, n), streamer(2, false, n), streamer(3, false, n), streamer(4, false, n), streamer(5, true, n)];
+        let new = [streamer(1, false, n), streamer(2, true, n), streamer(3, false, CheckPriority::High), streamer(4, false, n), streamer(5, true, CheckPriority::Low), streamer(6, false, n)];
+        assert_eq!(ids(&old, &new), [1]);
         assert!(ids(&old, &old).is_empty());
     }
 
@@ -1131,7 +1084,7 @@ mod e2e {
                 name: "Fake".into(),
                 site_key: String::new(),
                 exe_path: sb.script.to_string_lossy().into(),
-                interval_secs: Some(5),
+                check_every: crate::api::CheckEvery { normal: Some(5), ..Default::default() },
                 checker_args: "--dump-json {urls}".into(),
                 recorder_args: "RECORD {url}".into(),
                 url_template: String::new(),

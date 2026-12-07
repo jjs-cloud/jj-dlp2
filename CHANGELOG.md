@@ -1,8 +1,12 @@
 ## v2.0.5
-- Added "Instagram" to the Posts tab. Note: Only media from the account's "Posts" page is downloaded. However, most instagram accounts include their reels on the "Posts" page as well, and those reels are also dowloaded. 
-- Added "Snapchat" to the Posts tab. The oldest 10 stories are downloaded first, and if any are left over they are queued until the next check.
-- Added "Twitter/X" to the Livestreams tab. Twitter/X livestreams are detected by searching for a "live card" within the first 3 non-pinned tweets on the user's page.
-- Added a Web UI. You can now add/remove streamers from any device on the same wifi via the browser. More features will be added to the Web UI in future versions.
+Major changes:
+- Livestreams are now checked every 3 minutes by default. You can adjust this per-streamer in the streamer settings.
+- Posts are now checked every 15 minutes by default. You can adjust this per-account in the account settings. 
+- Added "Instagram" to the Posts tab
+- Added "Snapchat" to the Posts tab
+- Added "Twitter/X" to the Livestreams tab
+- Added a Web UI to control jj-dlp from another device on your local network.
+Minor changes:
 - In the Livestreams and Posts tab, streamers and accounts are now outlined while they are being checked.
 - In the Posts tab, added the ability to check a single account by pressing the ⟳ button next to the username. 
 - In the Posts tab, the username on each post is now a clickable link to the profile page.

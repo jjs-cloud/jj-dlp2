@@ -1,7 +1,7 @@
 //! Posts monitor front end: the library view, filters and site drafts; the monitor itself runs in the policy layer.
 
 use super::{prefs, App, Msg};
-use crate::api::now_secs;
+use crate::api::{now_secs, CheckEvery, CheckPriority};
 use crate::policy::posts::{PhotoDownloader, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, VideoDownloader, MIN_INTERVAL_SECS};
 use crate::policy::posts::{DEFAULT_DOWNLOAD_JITTER_SECS, DEFAULT_DOWNLOAD_WAIT_SECS};
 use crate::policy::PolicyCommand;
@@ -86,7 +86,8 @@ fn lacks_url(args: &str) -> bool {
 /// Unsaved edits to one site's settings card.
 pub struct SiteDraft {
     pub name: String,
-    pub interval: String,
+    /// Seconds between checks for each priority, Highest to Lowest; blank uses the default.
+    pub check_every: [String; 5],
     pub exe: String,
     pub url_template: String,
     pub output_dir: String,
@@ -124,7 +125,7 @@ impl SiteDraft {
     pub fn from_site(site: &PostSite) -> Self {
         SiteDraft {
             name: site.name.clone(),
-            interval: site.interval_secs.map(|n| n.to_string()).unwrap_or_default(),
+            check_every: CheckPriority::ALL.map(|p| site.check_every.get(p).map(|n| n.to_string()).unwrap_or_default()),
             exe: site.exe_path.clone(),
             url_template: site.url_template.clone(),
             output_dir: site.output_dir.clone(),
@@ -177,9 +178,13 @@ impl SiteDraft {
         if self.name.trim().is_empty() || self.url_template.trim().is_empty() || self.bad_download_wait() || self.bad_gallery_args() || self.bad_gallery_fast_args() || self.bad_gallery_download_args() {
             return None;
         }
+        let mut check_every = CheckEvery::default();
+        for p in CheckPriority::ALL {
+            check_every.set(p, number(&self.check_every[p.rank()], MIN_INTERVAL_SECS)?);
+        }
         Some(PostSite {
             name: self.name.trim().to_string(),
-            interval_secs: number(&self.interval, MIN_INTERVAL_SECS)?,
+            check_every,
             exe_path: self.exe.clone(),
             url_template: self.url_template.clone(),
             output_dir: self.output_dir.clone(),
@@ -276,6 +281,8 @@ pub struct PostsState {
     pub settings_site: Option<AddTarget>,
     /// The custom site whose "Remove site" is awaiting confirmation.
     pub confirm_remove: Option<SiteId>,
+    /// The account whose settings popup is open.
+    pub account_settings: Option<AccountKey>,
     pub errors: HashMap<AccountKey, String>,
     pub checking: HashSet<SiteId>,
     pub checking_accounts: HashSet<AccountKey>,
@@ -302,6 +309,7 @@ impl PostsState {
             add_name: String::new(),
             settings_site: None,
             confirm_remove: None,
+            account_settings: None,
             errors: HashMap::new(),
             checking: HashSet::new(),
             checking_accounts: HashSet::new(),
@@ -488,7 +496,7 @@ impl PostsState {
 #[derive(Debug, Clone)]
 pub enum SiteField {
     Name(String),
-    Interval(String),
+    CheckEvery(CheckPriority, String),
     Exe(String),
     UrlTemplate(String),
     OutDir(String),
@@ -555,6 +563,9 @@ pub enum PostsMsg {
     Site(SiteId, SiteField),
     RemoveAccount(SiteId, String),
     CheckAccount(SiteId, String),
+    /// Opens (`Some`) or closes (`None`) an account's settings popup.
+    AccountSettings(Option<AccountKey>),
+    SetAccountPriority(SiteId, String, CheckPriority),
     PickAddSite(AddTarget),
     AddName(String),
     AddAccount,
@@ -687,6 +698,7 @@ impl App {
                 if self.posts.account.as_ref().is_some_and(|(sid, _)| *sid == id) {
                     self.posts.account = None;
                 }
+                self.posts.account_settings = None;
                 self.posts_send(PostsCommand::RemoveSite(id));
             }
             PostsMsg::Site(id, field) => self.posts_site_field(id, field),
@@ -694,9 +706,12 @@ impl App {
                 if self.posts.account.as_ref() == Some(&(id, name.clone())) {
                     self.posts.account = None;
                 }
+                self.posts.account_settings = None;
                 self.posts_send(PostsCommand::RemoveAccount { site_id: id, name });
             }
             PostsMsg::CheckAccount(id, name) => self.posts_send(PostsCommand::CheckAccount { site_id: id, name }),
+            PostsMsg::AccountSettings(key) => self.posts.account_settings = key,
+            PostsMsg::SetAccountPriority(id, name, priority) => self.posts_send(PostsCommand::SetAccountPriority { site_id: id, name, priority }),
             PostsMsg::PickAddSite(target) => self.posts.add_site = Some(target),
             PostsMsg::AddName(v) => self.posts.add_name = v,
             PostsMsg::AddAccount => self.posts_add_account(),
@@ -734,7 +749,7 @@ impl App {
         let Some(d) = self.posts.drafts.get_mut(&id) else { return };
         match field {
             SiteField::Name(v) => d.name = v,
-            SiteField::Interval(v) => d.interval = v,
+            SiteField::CheckEvery(p, v) => d.check_every[p.rank()] = v,
             SiteField::Exe(v) => d.exe = v,
             SiteField::UrlTemplate(v) => d.url_template = v,
             SiteField::OutDir(v) => d.output_dir = v,

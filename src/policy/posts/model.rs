@@ -1,6 +1,6 @@
 //! Data model of the Posts monitor: sites, accounts and posts, and the yt-dlp command lines built from them.
 
-use crate::api::{SiteKey, DEFAULT_EXE};
+use crate::api::{CheckEvery, CheckPriority, SiteKey, DEFAULT_EXE};
 use crate::engine::template::tokenize;
 use crate::policy::notify;
 use serde::{Deserialize, Serialize};
@@ -8,7 +8,8 @@ use serde_json::Value;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-pub const DEFAULT_INTERVAL_SECS: u64 = 300;
+/// Default seconds between checks of an account, Highest to Lowest.
+pub const POSTS_INTERVAL_DEFAULTS: [u64; 5] = [60, 300, 900, 3600, 21600];
 /// Days before unstarred posts are deleted, in every template but Twitch Vods.
 pub const DEFAULT_AUTO_DELETE_DAYS: u64 = 30;
 /// Megabytes above which automatic downloads are skipped.
@@ -51,13 +52,10 @@ const YOUTUBE_VIDEOS_CHECKER_ARGS: &str = "--no-warnings --ignore-errors --flat-
 const YOUTUBE_VIDEOS_AUTO_DOWNLOAD_LIMIT_MB: u64 = 1000;
 const YOUTUBE_VIDEOS_AUTO_DOWNLOAD_SECS: u64 = 120;
 const YOUTUBE_SHORTS_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
-const TWITTER_X_INTERVAL_SECS: u64 = 900;
 const TWITTER_X_CHECKER_ARGS: &str = "--cookies-from-browser firefox --no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 5 {url}";
 const TWITTER_X_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(display_id)s.%(ext)s" {url}"#;
 const TWITTER_X_URL_TEMPLATE: &str = "https://x.com/{username}";
-const INSTAGRAM_INTERVAL_SECS: u64 = 900;
 const INSTAGRAM_URL_TEMPLATE: &str = "https://www.instagram.com/{username}/";
-const SNAPCHAT_INTERVAL_SECS: u64 = 900;
 const SNAPCHAT_URL_TEMPLATE: &str = "https://www.snapchat.com/@{username}";
 const TIKTOK_URL_TEMPLATE: &str = "https://www.tiktok.com/@{username}";
 const TIKTOK_CHECKER_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0" --flat-playlist --dump-json --playlist-end 5 {url}"#;
@@ -221,6 +219,9 @@ pub struct Account {
     /// Id of the newest post the last full gallery-dl listing found, compared by the fast check.
     #[serde(default)]
     pub latest_id: Option<String>,
+    /// How often this account is checked; the site sets the seconds for each level.
+    #[serde(default)]
+    pub priority: CheckPriority,
 }
 
 /// Shown when TikTok will not resolve a username and no channel ID is stored.
@@ -268,8 +269,8 @@ pub struct PostSite {
     pub site_key: String,
     /// Blank uses `DEFAULT_EXE`.
     pub exe_path: String,
-    /// Blank uses `DEFAULT_INTERVAL_SECS`.
-    pub interval_secs: Option<u64>,
+    /// Seconds between checks for each priority; blank uses `POSTS_INTERVAL_DEFAULTS`.
+    pub check_every: CheckEvery,
     /// Blank uses `DEFAULT_CHECKER_ARGS`.
     pub checker_args: String,
     /// What lists the profiles instead of the checker command.
@@ -337,7 +338,7 @@ impl Default for PostSite {
             name: String::new(),
             site_key: String::new(),
             exe_path: String::new(),
-            interval_secs: None,
+            check_every: CheckEvery::default(),
             checker_args: String::new(),
             post_lister: PostLister::Off,
             photo_downloader: PhotoDownloader::Direct,
@@ -418,7 +419,6 @@ impl PostSite {
             },
             Preset::TwitterX => PostSite {
                 name: Preset::TwitterX.label().into(),
-                interval_secs: Some(TWITTER_X_INTERVAL_SECS),
                 checker_args: TWITTER_X_CHECKER_ARGS.into(),
                 download_args: TWITTER_X_DOWNLOAD_ARGS.into(),
                 url_template: TWITTER_X_URL_TEMPLATE.into(),
@@ -432,7 +432,6 @@ impl PostSite {
             },
             Preset::Instagram => PostSite {
                 name: Preset::Instagram.label().into(),
-                interval_secs: Some(INSTAGRAM_INTERVAL_SECS),
                 url_template: INSTAGRAM_URL_TEMPLATE.into(),
                 post_lister: PostLister::GalleryDl,
                 gallery_dl_args: INSTAGRAM_GALLERY_DL_ARGS.into(),
@@ -447,7 +446,6 @@ impl PostSite {
             },
             Preset::Snapchat => PostSite {
                 name: Preset::Snapchat.label().into(),
-                interval_secs: Some(SNAPCHAT_INTERVAL_SECS),
                 url_template: SNAPCHAT_URL_TEMPLATE.into(),
                 post_lister: PostLister::GalleryDl,
                 gallery_dl_args: SNAPCHAT_GALLERY_DL_ARGS.into(),
@@ -519,9 +517,14 @@ impl PostSite {
         if t.is_empty() { DEFAULT_M3U8_ARGS } else { t }
     }
 
-    /// Seconds between checks, never below the minimum.
-    pub fn interval_or_default(&self) -> u64 {
-        self.interval_secs.unwrap_or(DEFAULT_INTERVAL_SECS).max(MIN_INTERVAL_SECS)
+    /// Seconds between checks at priority `p`, never below the minimum.
+    pub fn interval_for(&self, p: CheckPriority) -> u64 {
+        self.check_every.secs(p, &POSTS_INTERVAL_DEFAULTS).max(MIN_INTERVAL_SECS)
+    }
+
+    /// The key shared by every site (live or posts) on the same website, so only one check runs at a time.
+    pub fn queue_key(&self) -> String {
+        crate::checkqueue::key_for(&self.url_template, &format!("posts:{}", self.id))
     }
 
     /// The `--user-agent` value in the checker arguments, for thumbnail requests.
@@ -548,7 +551,7 @@ impl PostSite {
     pub fn account_from_input(&self, input: &str) -> Option<Account> {
         let (name, url) = self.parse_input(input)?;
         let dup = self.accounts.iter().any(|a| a.name.eq_ignore_ascii_case(&name) || a.url == url);
-        (!dup).then_some(Account { name, url, enabled: true, baselined: false, log_stdout: false, log_stderr: false, channel_id: None, latest_id: None })
+        (!dup).then_some(Account { name, url, enabled: true, baselined: false, log_stdout: false, log_stderr: false, channel_id: None, latest_id: None, priority: CheckPriority::Normal })
     }
 
     /// The notice for input `account_from_input` rejected: already added, or not a valid username or URL.
@@ -965,7 +968,7 @@ mod tests {
         assert_eq!(PostSite::from_preset(Preset::YoutubeVideos).auto_delete_days, Some(30));
         assert_eq!(PostSite::from_preset(Preset::TwitterX).auto_delete_days, Some(30));
         assert_eq!(PostSite::from_preset(Preset::Blank).auto_delete_days, Some(30));
-        assert_eq!(tiktok().interval_or_default(), 300);
+        assert_eq!(tiktok().interval_for(CheckPriority::Normal), 900);
     }
 
     #[test]
@@ -1043,11 +1046,11 @@ mod tests {
     }
 
     #[test]
-    fn twitter_x_preset_uses_gallery_dl_and_checks_every_900_seconds() {
+    fn twitter_x_preset_uses_gallery_dl_and_the_default_intervals() {
         let site = PostSite::from_preset(Preset::TwitterX);
         assert_eq!(site.post_lister, PostLister::GalleryDl);
         assert_eq!((site.photo_downloader, site.video_downloader), (PhotoDownloader::Direct, VideoDownloader::YtDlp));
-        assert_eq!(site.interval_or_default(), 900);
+        assert_eq!(site.check_every, CheckEvery::default());
         assert_eq!(site.gallery_dl_args, TWITTER_X_GALLERY_DL_ARGS);
         assert!(site.gallery_dl_args.ends_with("{url}/tweets"));
         assert!(site.checker_args.contains("--cookies-from-browser firefox"));
@@ -1115,10 +1118,10 @@ mod tests {
     }
 
     #[test]
-    fn instagram_preset_lists_with_gallery_dl_and_downloads_directly_every_900_seconds() {
+    fn instagram_preset_lists_with_gallery_dl_and_downloads_directly() {
         let site = PostSite::from_preset(Preset::Instagram);
         assert_eq!((site.name.as_str(), site.site_key.as_str()), ("Instagram", "instagram"));
-        assert_eq!(site.interval_or_default(), 900);
+        assert_eq!(site.check_every, CheckEvery::default());
         assert!(!site.gallery_dl_downloads() && site.paces_downloads());
         assert_eq!((site.photo_downloader, site.video_downloader), (PhotoDownloader::Direct, VideoDownloader::Direct));
         assert_eq!((site.download_wait_secs, site.download_jitter_secs), (45, 30));
@@ -1131,7 +1134,7 @@ mod tests {
     #[test]
     fn snapchat_preset_lists_the_profile_and_downloads_snaps_directly() {
         let site = PostSite::from_preset(Preset::Snapchat);
-        assert_eq!((site.name.as_str(), site.site_key.as_str(), site.interval_or_default()), ("Snapchat", "snapchat", 900));
+        assert_eq!((site.name.as_str(), site.site_key.as_str(), site.interval_for(CheckPriority::Normal)), ("Snapchat", "snapchat", 900));
         assert_eq!((site.post_lister, site.photo_downloader, site.video_downloader), (PostLister::GalleryDl, PhotoDownloader::Direct, VideoDownloader::Direct));
         assert!(!site.gallery_dl_downloads() && !site.gallery_dl_fast);
         assert_eq!(site.account_from_input("@Charli").unwrap().url, "https://www.snapchat.com/@charli");
@@ -1163,6 +1166,21 @@ mod tests {
         assert!(post.image_urls.is_empty() && post.video_url.is_none() && post.num == 0);
         let saved = serde_json::to_string(&post).unwrap();
         assert!(!saved.contains("video_url") && !saved.contains("\"num\""));
+    }
+
+    #[test]
+    fn old_interval_is_ignored_and_accounts_start_at_normal() {
+        let site: PostSite = serde_json::from_str(r#"{"id":3,"name":"A","interval_secs":45,"accounts":[{"name":"x","url":"u","enabled":true,"baselined":true}]}"#).unwrap();
+        let secs: Vec<u64> = CheckPriority::ALL.iter().map(|p| site.interval_for(*p)).collect();
+        assert_eq!(secs, vec![60, 300, 900, 3600, 21600]);
+        assert_eq!(site.accounts[0].priority, CheckPriority::Normal);
+    }
+
+    #[test]
+    fn interval_for_never_goes_below_the_minimum() {
+        let mut site = PostSite::default();
+        site.check_every.set(CheckPriority::Highest, Some(1));
+        assert_eq!(site.interval_for(CheckPriority::Highest), MIN_INTERVAL_SECS);
     }
 
     #[test]
