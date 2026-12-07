@@ -212,7 +212,8 @@ impl App {
             background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.6))),
             ..Default::default()
         };
-        iced::widget::opaque(container(card).padding(40.0).center_x(Length::Fill).center_y(Length::Fill).style(dim))
+        let backdrop = container(iced::widget::opaque(card)).padding(40.0).center_x(Length::Fill).center_y(Length::Fill).style(dim);
+        iced::widget::opaque(iced::widget::mouse_area(backdrop).on_press(send(PostsMsg::AccountSettings(None))))
     }
 
     fn posts_main(&self, s: Skin) -> Element<'_, Msg> {

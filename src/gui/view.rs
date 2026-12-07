@@ -1721,7 +1721,8 @@ impl App {
             background: Some(iced::Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.6))),
             ..Default::default()
         };
-        opaque(container(card).padding(40.0).center_x(Length::Fill).center_y(Length::Fill).style(dim))
+        let backdrop = container(opaque(card)).padding(40.0).center_x(Length::Fill).center_y(Length::Fill).style(dim);
+        opaque(mouse_area(backdrop).on_press(Msg::StreamerSettings(None)))
     }
 
     fn streamer_settings_panel<'a>(&'a self, s: Skin, st: &'a Streamer) -> Element<'a, Msg> {
