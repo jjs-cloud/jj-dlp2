@@ -53,7 +53,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Add several streamers quickly - Pressing Enter in the add streamer row adds the streamer and keeps the cursor in the **Streamer username** box, ready for the next username
 																																					   
 - Streamer row
-    - Settings button - opens the settings for that streamer, and is highlighted while they are open
+    - Settings button - opens a popup with the settings for that streamer
 														
 - Pausing a streamer keeps checking if they are live, but never records
 - Skip this stream - Pauses a live streamer for the rest of the current stream and enables them again once it is over (see [Streamer settings](#streamer-settings))
@@ -183,7 +183,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - `N live` - The number of streamers that are live
     - `N recording` - The number of recorders that are running
 - Title row - Shown at the top of the tab, with the **Clear warnings** button, when it is shown, and the **Compact View** button, the sort list and the sort direction button on the right (see [Compact view](#compact-view) and [Sorting](#sorting))
-- Switching to the Livestreams tab closes every open streamer settings panel, and scrolls the list back to the top (see [Streamer settings](#streamer-settings))
+- Switching to the Livestreams tab scrolls the list back to the top (see [Streamer settings](#streamer-settings))
 - Checker problems - Shown as warning lines at the top of the list, above the **Live** panel and the site panels, in the normal view (see [Problems](#problems))
     - One line is shown for each site whose last check hit an unexpected yt-dlp error, as `<site>: <message>`, or `<site>: last check failed` when the check failed without a message
     - The lines are the same as the ones shown above the list in Compact view (see [Compact view](#compact-view))
@@ -233,7 +233,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Last live - `last live` and how long ago the streamer was last live, shown after the stream URL under the streamer name (example: `last live 3h ago`). Hidden while the streamer is live, and when no time is known yet (see [Last live](#last-live))
         - Status dot - Glows green when live and recording is on, and glows grey when live but paused
         - Record toggle - Turn off to pause recording for that streamer
-        - Settings button - Opens the settings for that streamer, and is highlighted while they are open. Its text is brighter while any streamer setting is not **Inherit**, **Check priority** is not **Normal**, or **Intro Delay**, **Schedule** or **Pause checking** is on (see [Streamer settings](#streamer-settings))
+        - Settings button - Opens a popup with the settings for that streamer. Its text is brighter while any streamer setting is not **Inherit**, **Check priority** is not **Normal**, or **Intro Delay**, **Schedule** or **Pause checking** is on (see [Streamer settings](#streamer-settings))
 																																																																							 
         - Remove button - Deletes the streamer
 - Offline panel - Shown in place of the site panels while **Group by site** is off (see [Sorting](#sorting))
@@ -983,12 +983,12 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 ## Streamer settings
 
-- Settings panel - Shown under the streamer's row when you click **Settings**. It is closed when you switch to the Livestreams tab. The fields are arranged in compact rows, the same size as the fields in the Site card (see [Settings tab](#settings-tab))
+- Settings popup - Opened over a dimmed page when you click **Settings** in the streamer's row, titled `<name> Settings`. **Close** closes it, and it is also closed when you switch tabs or the streamer is removed. An unsaved draft is kept while it is closed. The fields are arranged in compact rows, the same size as the fields in the Site card (see [Settings tab](#settings-tab))
     - Edits are held as a draft until you click **Save changes**. Nothing is applied while you edit
 																												 
 																				   
 																																													   
-    - Display Name - The name shown for the streamer, in the first row of the panel
+    - Display Name - The name shown for the streamer, in the first row of the popup
         - Leave blank to use the username
         - A change is saved with **Save changes**, and the new name is shown everywhere the streamer's name is shown
     - Subfolders - The subfolders this streamer's recordings are saved in (see [Recording subfolders](#recording-subfolders))
@@ -1038,7 +1038,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Each entry shows the site's interval for that priority, in minutes, or in hours from 60 minutes up, for example `Normal (every 3 minutes)` and `Lowest (every 6 hours)`. The seconds are set per priority in the site's settings
         - Streamers of the same site with the same priority are checked together in one yt-dlp call, and a streamer keeps being checked while it is recording
         - Changing the priority does not check the streamer at once. It is checked with the next run of its new priority
-    - Pause checking - Stops this streamer from being checked. Off by default, and shown at the bottom left of the panel, on the same row as the **Save changes** button
+    - Pause checking - Stops this streamer from being checked. Off by default, and shown at the bottom left of the popup, on the same row as the **Save changes** button
         - A paused streamer is left out of its priority's yt-dlp call. No quick check is made for it either
         - A recording that is already running carries on. A streamer that is not recording and was shown live is shown offline
         - It is separate from **Record**, which stops recording but keeps checking, and from the site's **Pause checking**, which stops the checks of every streamer on the site (see [Settings tab](#settings-tab))
@@ -1051,7 +1051,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - The skip is remembered when the app is closed. A streamer whose stream ended while the app was closed is enabled at the next launch
     - Save changes button - Saves your edits. Unavailable while there are no edits, or while the intro delay, split length or schedule is invalid
     - Revert button - Discards your edits. Unavailable while there are no edits
-    - Defaults button - Fills the panel with the settings a streamer starts with, and does not change the display name. Nothing is saved until you press **Save changes**, and **Revert** brings back the saved values
+    - Defaults button - Fills the popup with the settings a streamer starts with, and does not change the display name. Nothing is saved until you press **Save changes**, and **Revert** brings back the saved values
     - unsaved changes - A chip shown beside the buttons while the draft is different from what is saved. **Always record** is set on the Priority page and is not part of the draft, so turning it on or off does not show the chip (see [Priority](#priority))
 																																								  
 - A subfolder change applies to the next recording. A recording that is already running keeps its folder

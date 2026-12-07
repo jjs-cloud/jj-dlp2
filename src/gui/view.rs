@@ -335,6 +335,8 @@ impl App {
             .into();
         if self.changelog_open {
             stack([base, self.changelog_window(s)]).into()
+        } else if let Some(id) = self.streamer_settings {
+            stack([base, self.streamer_settings_window(s, id)]).into()
         } else if let Some(key) = &self.posts.account_settings {
             stack([base, self.account_settings_window(s, key)]).into()
         } else {
@@ -1658,12 +1660,11 @@ impl App {
                 .on_toggle(move |v| Msg::ToggleStreamer(id, v))
                 .text_size(12),
             button(btn_label(&s, "Settings").size(12))
-                .on_press(Msg::ToggleStreamerSettings(id))
+                .on_press(Msg::StreamerSettings(Some(id)))
                 .padding([5.0, 10.0])
                 .style({
-                    let open = self.open_streamer_settings.contains(&id);
-                    let base = skin::btn(s, if open { BtnKind::Primary } else { BtnKind::Ghost });
-                    let lit = !open && streamer_has_overrides(&st.options);
+                    let base = skin::btn(s, BtnKind::Ghost);
+                    let lit = streamer_has_overrides(&st.options);
                     move |theme: &iced::Theme, status: button::Status| {
                         let mut style = base(theme, status);
                         if lit && status == button::Status::Active {
@@ -1683,14 +1684,44 @@ impl App {
         if let Some(msg) = self.issues.get(&id) {
             body = body.push(self.warning_line(s, msg));
         }
-        if self.open_streamer_settings.contains(&id) {
-            body = body.push(self.streamer_settings_panel(s, st));
-        }
         container(body)
             .padding([8.0, 12.0])
             .width(Length::Fill)
             .style(skin::outlined(s, (self.outline_streamers && self.checking.contains(&st.id)).then_some(ph), skin::inset_tinted(s, self.row_tint(s, st))))
             .into()
+    }
+
+    /// The popup with one streamer's settings, over a dimmed page.
+    fn streamer_settings_window(&self, s: Skin, id: StreamerId) -> Element<'_, Msg> {
+        let body: Element<'_, Msg> = match self.settings.streamers.iter().find(|x| x.id == id) {
+            Some(st) => scrollable(container(self.streamer_settings_panel(s, st)).padding([0.0, 12.0]))
+                .height(Length::Fill)
+                .into(),
+            None => muted(&s, "This streamer no longer exists.").into(),
+        };
+        let title = self.settings.streamers.iter().find(|x| x.id == id).map_or("Streamer", |x| x.name.as_str());
+        let card = container(
+            column![
+                iced::widget::text(format!("{} Settings", clip(title, 30))).font(s.font).size(18).color(s.accent2),
+                body,
+                button(btn_label(&s, "Close").size(13))
+                    .on_press(Msg::StreamerSettings(None))
+                    .padding([6.0, 14.0])
+                    .style(skin::btn(s, BtnKind::Primary)),
+            ]
+            .spacing(12),
+        )
+        .padding(18)
+        .width(Length::Fill)
+        .max_width(760.0)
+        .height(Length::Fill)
+        .max_height(640.0)
+        .style(skin::card(s, None));
+        let dim = |_: &iced::Theme| container::Style {
+            background: Some(iced::Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.6))),
+            ..Default::default()
+        };
+        opaque(container(card).padding(40.0).center_x(Length::Fill).center_y(Length::Fill).style(dim))
     }
 
     fn streamer_settings_panel<'a>(&'a self, s: Skin, st: &'a Streamer) -> Element<'a, Msg> {

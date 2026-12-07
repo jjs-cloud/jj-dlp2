@@ -883,7 +883,8 @@ pub enum Msg {
     RemoveStreamer(StreamerId),
     ToggleStreamer(StreamerId, bool),
     SkipStream(StreamerId),
-    ToggleStreamerSettings(StreamerId),
+    /// Opens (`Some`) or closes (`None`) a streamer's settings popup.
+    StreamerSettings(Option<StreamerId>),
     StreamerEdit(StreamerId, StreamerField),
     OpenSchedulePicker(StreamerId, PickerTarget),
     CloseSchedulePicker,
@@ -1102,7 +1103,7 @@ pub struct App {
     drafts: HashMap<SiteId, SiteDraft>,
     new_streamer: String,
     add_site: Option<SiteTarget>,
-    open_streamer_settings: HashSet<StreamerId>,
+    streamer_settings: Option<StreamerId>,
     hovered_url: Option<StreamerId>,
     schedule_picker: Option<(StreamerId, PickerTarget)>,
     streamer_drafts: HashMap<StreamerId, StreamerDraft>,
@@ -1222,7 +1223,7 @@ impl App {
             new_streamer: String::new(),
             add_site: None,
             pending_jump: None,
-            open_streamer_settings: HashSet::new(),
+            streamer_settings: None,
             hovered_url: None,
             schedule_picker: None,
             streamer_drafts: HashMap::new(),
@@ -1599,9 +1600,8 @@ impl App {
                     self.posts.reset_filters();
                 }
                 self.tab = t;
+                self.streamer_settings = None;
                 if t == Tab::Livestreams {
-                    // Collapse any open streamer settings on entering Livestreams.
-                    self.open_streamer_settings.clear();
                     self.schedule_picker = None;
                     return iced::widget::operation::scroll_to(
                         livestreams_scroll_id(),
@@ -1701,11 +1701,9 @@ impl App {
             Msg::RemoveStreamer(id) => self.client.send(PolicyCommand::RemoveStreamer(id)),
             Msg::ToggleStreamer(id, enabled) => self.client.send(PolicyCommand::SetStreamerEnabled { id, enabled }),
             Msg::SkipStream(id) => self.client.send(PolicyCommand::SkipStream(id)),
-            Msg::ToggleStreamerSettings(id) => {
+            Msg::StreamerSettings(id) => {
                 self.schedule_picker = None;
-                if !self.open_streamer_settings.remove(&id) {
-                    self.open_streamer_settings.insert(id);
-                }
+                self.streamer_settings = id;
             }
             Msg::StreamerEdit(id, field) => self.edit_streamer(id, field),
             Msg::OpenSchedulePicker(id, target) => self.schedule_picker = Some((id, target)),
@@ -2309,7 +2307,9 @@ impl App {
         }
         self.statuses.retain(|id, _| s.streamers.iter().any(|x| x.id == *id));
         self.checking.retain(|id| s.streamers.iter().any(|x| x.id == *id));
-        self.open_streamer_settings.retain(|id| s.streamers.iter().any(|x| x.id == *id));
+        if self.streamer_settings.is_some_and(|id| !s.streamers.iter().any(|x| x.id == id)) {
+            self.streamer_settings = None;
+        }
         self.checks.retain(|id, _| s.sites.iter().any(|x| x.id == *id));
         self.issues.retain(|id, _| s.streamers.iter().any(|x| x.id == *id));
         self.priority_on_settings(&s);
