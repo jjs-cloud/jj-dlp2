@@ -60,6 +60,28 @@ fn photo_badge<'a>() -> Element<'a, Msg> {
     iced::widget::image::<iced::widget::image::Handle>(handle.clone()).width(28.0).height(20.0).into()
 }
 
+/// The small site icon for a built-in site key; handles are made once so the images are not reloaded on every redraw.
+fn site_icon<'a>(site_key: &str) -> Option<Element<'a, Msg>> {
+    use iced::widget::image::Handle;
+    use std::sync::OnceLock;
+    static HANDLES: OnceLock<[(&'static str, Handle); 7]> = OnceLock::new();
+    let handles = HANDLES.get_or_init(|| {
+        let h = |b: &'static [u8]| Handle::from_bytes(b);
+        let youtube = h(include_bytes!("../../assets/site_youtube.png"));
+        [
+            ("tiktok", h(include_bytes!("../../assets/site_tiktok.png"))),
+            ("youtube_shorts", youtube.clone()),
+            ("youtube_videos", youtube),
+            ("twitch_vods", h(include_bytes!("../../assets/site_twitch.png"))),
+            ("twitter_x", h(include_bytes!("../../assets/site_x.png"))),
+            ("instagram", h(include_bytes!("../../assets/site_instagram.png"))),
+            ("snapchat", h(include_bytes!("../../assets/site_snapchat.png"))),
+        ]
+    });
+    let (_, handle) = handles.iter().find(|(k, _)| *k == site_key)?;
+    Some(iced::widget::image::<Handle>(handle.clone()).width(14.0).height(14.0).into())
+}
+
 /// One entry of the sidebar lists; its border pulses with `pulse` (0..1) when that is set.
 fn nav_item<'a>(s: Skin, label: String, count: usize, selected: bool, pulse: Option<f32>, msg: PostsMsg) -> Element<'a, Msg> {
     let count_color = if count > 0 && !selected { s.accent2 } else { s.muted };
@@ -391,14 +413,19 @@ impl App {
             .style(|_, _| button::Style::default());
 
         let ago = fmt_ago(self.now.saturating_sub(post.sort_time()));
-        let meta = row![
-            button(iced::widget::text(clip(&post.account, 14)).font(s.font).size(12).color(s.accent2))
-                .on_press(send(PostsMsg::OpenProfile(post.id.clone())))
-                .padding(0)
-                .style(skin::link_btn(s)),
-            muted(&s, ago).size(11),
-        ]
-        .spacing(6);
+        let site_icon = self.posts.cfg.sites.iter().find(|x| x.id == post.site_id).and_then(|x| site_icon(&x.site_key));
+        let mut meta = Row::new().spacing(6).align_y(Alignment::Center);
+        if let Some(icon) = site_icon {
+            meta = meta.push(icon);
+        }
+        let meta = meta
+            .push(
+                button(iced::widget::text(clip(&post.account, 14)).font(s.font).size(12).color(s.accent2))
+                    .on_press(send(PostsMsg::OpenProfile(post.id.clone())))
+                    .padding(0)
+                    .style(skin::link_btn(s)),
+            )
+            .push(muted(&s, ago).size(11));
         let caption = if post.title.is_empty() { "(no caption)".to_string() } else { clip(&post.title, 70) };
         let title = container(t(&s, caption).size(12)).height(32).clip(true);
 
