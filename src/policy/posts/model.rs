@@ -32,7 +32,7 @@ const INSTAGRAM_DOWNLOAD_WAIT: (u64, u64) = (45, 30);
 /// Wait and jitter of the X and Snapchat templates.
 const FAST_SITE_DOWNLOAD_WAIT: (u64, u64) = (15, 10);
 /// Twitter/X listing arguments: the profile's `/tweets`.
-const TWITTER_X_GALLERY_DL_ARGS: &str = "--verbose --cookies-from-browser firefox --dump-json --post-range 1-5 {url}/tweets";
+const TWITTER_X_GALLERY_DL_ARGS: &str = "--verbose --cookies-from-browser firefox --dump-json --post-range 1-3 {url}/tweets";
 /// Instagram listing arguments: posts without pinned posts.
 const INSTAGRAM_GALLERY_DL_ARGS: &str = "--verbose --cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-12 {url}";
 /// Fast check arguments of the Instagram template: the newest post.
@@ -425,7 +425,7 @@ impl PostSite {
                 post_lister: PostLister::GalleryDl,
                 gallery_dl_args: TWITTER_X_GALLERY_DL_ARGS.into(),
                 photo_downloader: PhotoDownloader::Direct,
-                video_downloader: VideoDownloader::YtDlp,
+                video_downloader: VideoDownloader::Direct,
                 download_wait_secs: FAST_SITE_DOWNLOAD_WAIT.0,
                 download_jitter_secs: FAST_SITE_DOWNLOAD_WAIT.1,
                 ..Default::default()
@@ -1049,7 +1049,8 @@ mod tests {
     fn twitter_x_preset_uses_gallery_dl_and_the_default_intervals() {
         let site = PostSite::from_preset(Preset::TwitterX);
         assert_eq!(site.post_lister, PostLister::GalleryDl);
-        assert_eq!((site.photo_downloader, site.video_downloader), (PhotoDownloader::Direct, VideoDownloader::YtDlp));
+        assert_eq!((site.photo_downloader, site.video_downloader), (PhotoDownloader::Direct, VideoDownloader::Direct));
+        assert!(site.gallery_dl_args.contains("--post-range 1-3"));
         assert_eq!(site.check_every, CheckEvery::default());
         assert_eq!(site.gallery_dl_args, TWITTER_X_GALLERY_DL_ARGS);
         assert!(site.gallery_dl_args.ends_with("{url}/tweets"));

@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 12;
+pub const CONFIG_REV: u32 = 13;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -99,6 +99,9 @@ pub const RESETS: &[Reset] = &[
     // Turns Warn and Flash for Stalled off on the Twitter/X Livestreams site (the template values).
     Reset::always(12, Key::Live(LiveField::WarnStalled)).site(SiteKey::TwitterX),
     Reset::always(12, Key::Live(LiveField::FlashStalled)).site(SiteKey::TwitterX),
+    // Lists the newest 3 Twitter/X posts instead of 5, and sets its video downloader to Direct (the template values).
+    Reset::always(13, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::TwitterX),
+    Reset::always(13, Key::Posts(PostsField::VideoDownloader)).site(SiteKey::TwitterX),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -898,7 +901,7 @@ mod tests {
         let r = Reset::always(5, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::TwitterX);
         let log = reset_posts(&mut cfg, &[&r]);
         assert_eq!(cfg.sites[0].gallery_dl_args, tpl.gallery_dl_args);
-        assert!(tpl.gallery_dl_args.contains("--dump-json") && tpl.gallery_dl_args.contains("--post-range 1-5"));
+        assert!(tpl.gallery_dl_args.contains("--dump-json") && tpl.gallery_dl_args.contains("--post-range 1-3"));
         assert!(tpl.gallery_dl_args.ends_with("{url}/tweets"));
         assert_eq!(cfg.sites[1].gallery_dl_args, "custom");
         assert_eq!(log.len(), 1);
