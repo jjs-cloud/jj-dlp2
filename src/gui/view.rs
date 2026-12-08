@@ -2245,7 +2245,7 @@ impl App {
                 .on_submit(Msg::GlobalPlayersSave)
                 .padding(8)
                 .style(skin::input(s)),
-            t(&s, "Image player").size(13),
+            t(&s, "Image viewer").size(13),
             muted(&s, super::IMAGE_PLAYER_NOTE),
             row![
                 text_input(&super::player_hint(""), &self.global_image_player)

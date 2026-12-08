@@ -1034,8 +1034,12 @@ impl PostsMonitor {
     }
 
     fn remove_account(&mut self, site_id: SiteId, name: &str) {
+        let existed = self.cfg.site(site_id).is_some_and(|s| s.accounts.iter().any(|a| a.name == name));
         if let Some(site) = self.cfg.site_mut(site_id) {
             site.accounts.retain(|a| a.name != name);
+        }
+        if existed {
+            self.log(format!("Removed account @{name}"));
         }
         self.errors.remove(&(site_id, name.to_string()));
         self.checking_accounts.remove(&(site_id, name.to_string()));

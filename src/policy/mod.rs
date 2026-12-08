@@ -1880,6 +1880,10 @@ impl Policy {
                 }
             }
             PolicyCommand::RemoveStreamer(id) => {
+                if self.settings.streamers.iter().any(|s| s.id == id) {
+                    let name = self.streamer_name(id);
+                    self.log(format!("Removed streamer {name}"));
+                }
                 self.settings.streamers.retain(|s| s.id != id);
                 self.commit();
                 self.prune_live();

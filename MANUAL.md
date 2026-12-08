@@ -234,7 +234,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Record toggle - Turn off to pause recording for that streamer
         - Settings button - Opens a popup with the settings for that streamer. Its text is brighter while any streamer setting is not **Inherit**, **Check priority** is not **Normal**, **Intro Delay**, **Schedule** or **Pause checking** is on, or **yt-dlp recorder arguments** is filled in (see [Streamer settings](#streamer-settings))
 																																																																							 
-        - Remove button - Deletes the streamer
+        - Remove button - Deletes the streamer, and one message `Removed streamer <name>` is written to the Log tab (see [Log tab](#log-tab))
 - Offline panel - Shown in place of the site panels while **Group by site** is off (see [Sorting](#sorting))
     - It holds every streamer that is not live, from every site, in the chosen sort order, in the same rows as the site panels
     - It is titled **Offline** while **Live first** is on, and **Streamers** while **Live first** is off, when every streamer is listed in it, live or not
@@ -1075,7 +1075,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Checking pulse - The border of an account's entry pulses, unless **Outline the account being checked on Posts** is off (see [Settings tab](#settings-tab)), while that account's checker or lister is running, whether it was started by the refresh button, by adding the account or by the site's regular check. During a site's regular check only the account being checked pulses, and the pulse stops when its check ends. The pulse is paused while another tab is showing
         - Settings button - Shown above the **Remove** button while an account is selected, as `<username> Settings`. Opens a popup with the account's settings, and the **X** button in the top right corner of the popup, or a click outside the popup, closes it
             - Check priority - A dropdown with **Highest**, **High**, **Normal**, **Low** and **Lowest**, each with the site's interval for it, for example `Normal (every 15 minutes)`. A new account starts at **Normal**. It is saved as soon as it is picked, and when the new interval is shorter the account's next check is brought forward to fit it
-        - Remove button - Shown at the bottom of the sidebar while an account is selected, as `Remove <username>`. Pressing it stops watching that account right away, without asking, and the sidebar goes back to **All accounts**. The posts that were already found are removed from the list too, along with their thumbnails. Downloaded files stay where they were saved
+        - Remove button - Shown at the bottom of the sidebar while an account is selected, as `Remove <username>`. Pressing it stops watching that account right away, without asking, writes one message `Removed account @<username>` to the Log tab, and the sidebar goes back to **All accounts**. The posts that were already found are removed from the list too, along with their thumbnails. Downloaded files stay where they were saved
         - **Check all now** - Checks every site right away
         - **Pause all** and **Resume all** - Pause or resume checking on every site at once. The button shows **Resume all** while every site is paused. The setting is saved per site, so it matches the **Pause checking** switch of each site (see [Posts site settings](#posts-site-settings))
 																																																		 
@@ -1213,8 +1213,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Time limit for auto-downloads (seconds, blank = none) - Cancels an automatic download that takes longer than this many seconds. Shown to the right of **Size limit for auto-downloads**. Save changes is unavailable until it is blank or a whole number of at least 1
         - The two limits are shown in one row with **m3u8 arguments**, and the three fields are the same width
         - m3u8 arguments - The yt-dlp arguments or options to pass when getting the stream link of a post. Leave blank to use the fallback shown as hint text. `{url}` is replaced by the post's URL, and the first line that is printed as a web address is used as the stream link
-        - Video player - The command that opens this site's downloaded videos and plays its stream links, as a full path or a name on your `PATH`, followed by any arguments. Leave blank to use the global **Video player**, and the hint shows it (or `System Default Player` while that is blank). Shown in a row of its own, with **Image player** beside it. The label of the box is `Video player (example: C:\Program Files\mpv\mpv.exe --screen=1 {file})` (see [Player commands](#player-commands))
-        - Image player - The command that opens this site's downloaded photos. Leave blank to use the global **Image player**, and the hint shows it (or `System Default Player` while that is blank). The label of the box is `Image player (example: C:\Program Files\IrfanView\i_view64.exe {file})`
+        - Video player - The command that opens this site's downloaded videos and plays its stream links, as a full path or a name on your `PATH`, followed by any arguments. Leave blank to use the global **Video player**, and the hint shows it (or `System Default Player` while that is blank). Shown in a row of its own, with **Image viewer** beside it. The label of the box is `Video player (example: C:\Program Files\mpv\mpv.exe --screen=1 {file})` (see [Player commands](#player-commands))
+        - Image viewer - The command that opens this site's downloaded photos. Leave blank to use the global **Image viewer**, and the hint shows it (or `System Default Player` while that is blank). The label of the box is `Image viewer (example: C:\Program Files\IrfanView\i_view64.exe {file})`
         - yt-dlp listing arguments - The yt-dlp arguments or options to pass when checking an account for new posts. Leave blank to use the fallback shown as hint text
             - With the **gallery-dl** post lister on an X site, the arguments are used on the address of each X post with a video that gallery-dl finds (see [Post lister](#post-lister))
             - Greyed out while **gallery-dl** is the post lister and **Video Downloader** is not **yt-dlp**
@@ -1352,7 +1352,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - A post that is not downloaded yet looks like any other post, because its page is only read when it is downloaded
 - Files - The pictures are saved in the site's download folder next to the other posts, named `account_date_postid_N.ext`, where `N` is the picture's place in the post
     - The pictures are saved as TikTok sent them, as JPEG, PNG or WebP files, without being changed
-    - **Open** opens the picture in the site's **Image player**, else the global one, else your default image viewer (see [Player commands](#player-commands))
+    - **Open** opens the picture in the site's **Image viewer**, else the global one, else your default image viewer (see [Player commands](#player-commands))
 - Limits - The limits for auto-downloads count the pictures of a post together (see [Auto-download limits](#auto-download-limits))
     - A post over the size limit or the time limit stays `Not saved`, and **Save** downloads it without the limits
     - A download that is not limited, such as **Save**, stops at 500 MB for all the pictures of a post
@@ -1393,7 +1393,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Player commands - Open videos and images with the player or viewer you choose, with its arguments, instead of your system's default app
     - Example - `C:\Program Files\mpv\mpv.exe --screen=1 {file}` opens a video in mpv on the second screen
     - Set globally on the General page of the Settings tab, and per site on the Site card of a livestream site and of a Posts site (see [Settings tab](#settings-tab) and [Posts site settings](#posts-site-settings))
-- Two commands - **Video player** opens videos and **Image player** opens images, so a video player is never asked to open a picture
+- Two commands - **Video player** opens videos and **Image viewer** opens images, so a video player is never asked to open a picture
     - A file is an image when it ends in `.jpg`, `.jpeg`, `.png`, `.gif`, `.webp`, `.bmp`, `.avif`, `.heic`, `.heif`, `.tif` or `.tiff`. A photo post is always an image
     - On the Files tab, a file that is neither a known video nor a known image, such as a log, is opened in your default app
 - Which command is used - The site's command when it is not blank, else the global command, else your system's default app
@@ -1581,8 +1581,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - **Warn** - Shows the chip for that kind: `STALLED N×`, `RESTARTED N×`, `INTERRUPT N×` or `ERROR N×`. Greyed out and shown off while **Enable Warnings** is off, or while all warnings are disabled globally
             - **Flash** - Pulses the **Livestreams** tab button and colors a streamer's row of the site while the chip of that kind is showing (see [Livestreams tab](#livestreams-tab)). The **Live** row has none. Greyed out and shown off while the **Warn** switch of its row is off, while **Enable Warnings** is off, or while all warnings are disabled globally. The choice is kept, and applies again when they are turned on
                 - While it is off for a kind, the tab button and the rows do not change color for that kind, and the chip and the **Clear warnings** button work as normal
-            - Every new site, whether from a template or blank, starts with **Warn** and **Flash** on in the **Stalled** row. Existing sites keep their saved choices
-            - A new site made from the **Twitter/X** template starts with **Flash** off in the **Errors** row. Every other new site has it on
+            - Every new site except one made from the **Twitter/X** template starts with **Warn** and **Flash** on in the **Stalled** row. Existing sites keep their saved choices
+            - A new site made from the **Twitter/X** template starts with **Flash** off in the **Errors** row, and **Warn** and **Flash** off in the **Stalled** row. Every other new site has them on
             - The **Interrupts** and **Errors** switches are also greyed out and shown off while **Enable command output parsing** is off, or while all notifications and all warnings are both disabled globally
             - **Notify**, **Warn** and **Flash** are separate, so a kind can send notifications without showing its chip, and the other way round
         - Clear warnings after (minutes, 0 = never) - How many minutes after a warning's latest trigger its chip is cleared, from 0 up. It applies to the restart, interrupt, error and stalled warnings, and the count is kept when a chip is cleared. 0 never clears them, and is different from leaving the field blank. Save changes is unavailable until it is blank or a whole number of at least 0 (see [Restart warnings](#restart-warnings), [Output warnings](#output-warnings) and [Recording file checks](#recording-file-checks))
@@ -1694,7 +1694,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - Effective path - Shows the full path a recording will be saved to, with `<streamer>` in place of the streamer's name (example: `Effective path: C:\Users\owner\Videos\jj-dlp\Twitch\<streamer>\<filename>.mp4`)
             - A warning is shown under the path when the recorder command has an absolute `--output` path, which stops subfolders from applying
         - Video player - The command that opens this site's recordings. Leave blank to use the global **Video player**, and the hint shows it (or `System Default Player` while that is blank). The label of the box is `Video player (example: C:\Program Files\mpv\mpv.exe --screen=1 {file})` (see [Player commands](#player-commands))
-        - Image player - The command that opens this site's images. Leave blank to use the global **Image player**, and the hint shows it (or `System Default Player` while that is blank). Shown beside **Video player**. The label of the box is `Image player (example: C:\Program Files\IrfanView\i_view64.exe {file})`
+        - Image viewer - The command that opens this site's images. Leave blank to use the global **Image viewer**, and the hint shows it (or `System Default Player` while that is blank). Shown beside **Video player**. The label of the box is `Image viewer (example: C:\Program Files\IrfanView\i_view64.exe {file})`
         - Split recordings - Splits recordings of the site's streamers into parts (see [Split recordings](#split-recordings)). A streamer's own setting can override it
         - Split the recording after (minutes) - How many minutes each part runs, from 1 up. The field has a red border and Save changes is unavailable while **Split recordings** is on and the field is blank. Save changes is also unavailable while it holds anything other than a whole number of at least 1. Typing a value turns **Split recordings** on, and turning **Split recordings** off clears the field
 																																																		  
@@ -1731,7 +1731,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - The folder cannot be blank. Saving a blank field puts the standard output folder back
     - Players card - Sets the global player commands (see [Player commands](#player-commands)). Shown under the Disk space card
         - Video player - The command that opens videos, as a full path or a name on your `PATH`, followed by any arguments. Blank by default, and the hint shows `System Default Player`. A note under the title says: `Allows you to specify the filepath and arguments of your video player. Example: C:\Program Files\mpv\mpv.exe --screen=1 {file}`
-        - Image player - The command that opens images. Blank by default, and the hint shows `System Default Player`. It has its own note, with an image viewer as the example
+        - Image viewer - The command that opens images. Blank by default, and the hint shows `System Default Player`. It has its own note, with an image viewer as the example
         - **Save** - Saves both commands. Pressing Enter in either box does the same. Unavailable while there are no edits. Spaces before and after a command are ignored
     - Disk space card - Lists the drives that are tracked and lets you add more (see [Disk space](#disk-space)). Shown under the Folders card. Changes apply immediately
         - A short description is shown under the card title
@@ -1849,7 +1849,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - A value typed in the field is used instead of the default
     - **gallery-dl checker arguments** have no default. They start blank, and they are required while **Stream checker** is **gallery-dl** (see [Settings tab](#settings-tab))
     - **Site name** and **URL template** have no defaults and start blank. **Output folder** uses the global output folder when blank (see [Settings tab](#settings-tab))
-    - **Video player** and **Image player** start blank and use the global players when blank (see [Player commands](#player-commands))
+    - **Video player** and **Image viewer** start blank and use the global players when blank (see [Player commands](#player-commands))
     - **Interrupt patterns** and **Error patterns** are the exception. A blank field is only possible while both switches of its row are off, and it is not replaced by a default (see [Output warnings](#output-warnings))
 - Site templates only fill in the site-specific fields, so a site made from a template uses the defaults for everything else (see [Settings tab](#settings-tab))
 
@@ -1967,7 +1967,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Site names, streamers and the list of sites and Posts sites are never changed by a reset
 - How a setting is reset
     - A field that can be left blank is set back to blank, so it uses the default again (see [Site defaults](#site-defaults)). Any other setting is set back to its default value
-    - Checker arguments, recorder arguments, gallery-dl arguments, URL template, site color and the **Flash** switch of the **Errors** row are set to the settings of the site template the site was made from (see [Settings tab](#settings-tab) and the Built-in sites item below). A site that is not a built-in site is left as it is
+    - Checker arguments, recorder arguments, gallery-dl arguments, URL template, site color, the **Flash** switch of the **Errors** row and the **Warn** and **Flash** switches of the **Stalled** row are set to the settings of the site template the site was made from (see [Settings tab](#settings-tab) and the Built-in sites item below). A site that is not a built-in site is left as it is
     - For a Posts site, the checker arguments, download arguments, gallery-dl listing arguments, URL template, **Post lister**, **Use TikTok Photos scraper**, automatic download, size and time limits, backfill, **Open m3u8 instead of site**, **Fast check latest post** and automatic delete settings are set to the settings of the site template the Posts site was made from (see [Posts site settings](#posts-site-settings) and the Built-in sites item below). A Posts site that is not a built-in site is left as it is. **Check every** is set to the template's value for a built-in site, and to the default for any other site. Every other Posts site field is set back to its default
     - A reset either replaces whatever value is saved, or only replaces a value that is still the specific old value the release names. In the second case, a value you changed to something else is left alone
     - A setting that already has the value it would be reset to is not changed

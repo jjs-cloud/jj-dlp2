@@ -147,13 +147,13 @@ pub fn new_site(preset: Preset) -> NewSite {
         notify_on_launch: true,
         notify_live: true,
         warnings_enabled: true,
-        flash_stalled: true,
+        flash_stalled: !matches!(preset, Preset::TwitterX),
         flash_restarts: true,
         flash_interrupts: true,
         flash_errors: !matches!(preset, Preset::TwitterX),
         notify_interrupts: false,
         notify_errors: false,
-        warn_stalled: true,
+        warn_stalled: !matches!(preset, Preset::TwitterX),
         warn_restarts: false,
         split_enabled: false,
         split_minutes: None,
@@ -251,6 +251,12 @@ mod tests {
             assert!(new_site(preset).upgrade_quality);
         }
         assert!(!new_site(Preset::Tiktok).upgrade_quality);
+    }
+
+    #[test]
+    fn stalled_warn_and_flash_default_off_for_twitter_x() {
+        let site = new_site(Preset::TwitterX);
+        assert!(!site.warn_stalled && !site.flash_stalled);
     }
 
     #[test]

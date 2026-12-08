@@ -577,7 +577,7 @@ impl SiteDraft {
 const VIDEO_PLAYER_LABEL: &str = "Video player (example: C:\\Program Files\\mpv\\mpv.exe --screen=1 {file})";
 
 /// Label of an image player box in the Livestreams and Posts site settings.
-const IMAGE_PLAYER_LABEL: &str = "Image player (example: C:\\Program Files\\IrfanView\\i_view64.exe {file})";
+const IMAGE_PLAYER_LABEL: &str = "Image viewer (example: C:\\Program Files\\IrfanView\\i_view64.exe {file})";
 
 /// Note under a video player box.
 const VIDEO_PLAYER_NOTE: &str =

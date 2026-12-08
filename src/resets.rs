@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 11;
+pub const CONFIG_REV: u32 = 12;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -96,6 +96,9 @@ pub const RESETS: &[Reset] = &[
     Reset::always(11, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Instagram),
     Reset::always(11, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Snapchat),
     Reset::always(11, Key::Posts(PostsField::GalleryDlFastArgs)).site(SiteKey::Instagram),
+    // Turns Warn and Flash for Stalled off on the Twitter/X Livestreams site (the template values).
+    Reset::always(12, Key::Live(LiveField::WarnStalled)).site(SiteKey::TwitterX),
+    Reset::always(12, Key::Live(LiveField::FlashStalled)).site(SiteKey::TwitterX),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -161,6 +164,8 @@ pub enum LiveField {
     RestartThreshold,
     Color,
     FlashErrors,
+    WarnStalled,
+    FlashStalled,
 }
 
 /// Streamer option fields.
@@ -403,6 +408,8 @@ fn reset_site(site: &mut Site, field: LiveField, when: &When) -> Option<String> 
         LiveField::UrlTemplate => reset_preset(&mut site.url_template, p.map(|p| p.url_template), "url_template", when),
         LiveField::Color => reset_preset(&mut site.color, p.map(|p| p.color), "color", when),
         LiveField::FlashErrors => reset_preset(&mut site.flash_errors, p.map(|p| p.flash_errors), "flash_errors", when),
+        LiveField::WarnStalled => reset_preset(&mut site.warn_stalled, p.map(|p| p.warn_stalled), "warn_stalled", when),
+        LiveField::FlashStalled => reset_preset(&mut site.flash_stalled, p.map(|p| p.flash_stalled), "flash_stalled", when),
         LiveField::OutputDir => describe("output_dir", reset_field(&mut site.output_dir, String::new(), when)),
         LiveField::FolderLayout => {
             describe("folder_layout", reset_field(&mut site.folder_layout, FolderLayout::default(), when))
