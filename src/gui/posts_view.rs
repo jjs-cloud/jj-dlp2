@@ -16,7 +16,7 @@ const SIDEBAR_W: f32 = 210.0;
 const GAP: f32 = 10.0;
 const CARD_PAD: f32 = 8.0;
 /// Two 13px lines at the default 1.3 line height plus 8px padding top and bottom.
-const ARGS_BOX_H: f32 = 2.0 * 13.0 * 1.3 + 16.0;
+const ARGS_BOX_H: f32 = 13.0 * 1.3 + 16.0;
 /// Window width taken by the page padding, the sidebar gap and the scrollbar.
 const CHROME_W: f32 = 36.0 + 12.0 + 26.0;
 
@@ -580,14 +580,23 @@ impl App {
             pick_list(PostLister::ALL, Some(d.post_lister), move |l: PostLister| send(PostsMsg::Site(id, SiteField::PostLister(l)))).padding(5).text_size(13).width(Length::Fill),
         ]
         .spacing(2);
+        let blank_picker = || -> Element<'a, Msg> { text_input("", "").padding(5).size(13).style(skin::input_required(s, false)).into() };
         let photo_picker = column![
             muted(&s, "Photo Downloader:"),
-            pick_list(PhotoDownloader::ALL, Some(d.photo_downloader), move |v: PhotoDownloader| send(PostsMsg::Site(id, SiteField::PhotoDownloader(v)))).padding(5).text_size(13).width(Length::Fill),
+            if gallery {
+                pick_list(PhotoDownloader::ALL, Some(d.photo_downloader), move |v: PhotoDownloader| send(PostsMsg::Site(id, SiteField::PhotoDownloader(v)))).padding(5).text_size(13).width(Length::Fill).into()
+            } else {
+                blank_picker()
+            },
         ]
         .spacing(2);
         let video_picker = column![
             muted(&s, "Video Downloader:"),
-            pick_list(VideoDownloader::ALL, Some(d.video_downloader), move |v: VideoDownloader| send(PostsMsg::Site(id, SiteField::VideoDownloader(v)))).padding(5).text_size(13).width(Length::Fill),
+            if gallery {
+                pick_list(VideoDownloader::ALL, Some(d.video_downloader), move |v: VideoDownloader| send(PostsMsg::Site(id, SiteField::VideoDownloader(v)))).padding(5).text_size(13).width(Length::Fill).into()
+            } else {
+                blank_picker()
+            },
         ]
         .spacing(2);
         let downloaders = row![
@@ -603,7 +612,7 @@ impl App {
             ),
         ]
         .spacing(8);
-        let mut gallery_col = column![
+        let gallery_col = column![
             row![
                 cell(lister_picker.into(), Length::FillPortion(1)),
                 cell(
@@ -636,11 +645,9 @@ impl App {
                 d.bad_gallery_download_args(),
                 d.gallery_downloads(),
             ),
+            downloaders,
         ]
         .spacing(10);
-        if gallery {
-            gallery_col = gallery_col.push(downloaders);
-        }
 
         let toggles = Row::new()
             .spacing(16)
@@ -703,6 +710,7 @@ impl App {
                 actions = actions.push(chip(s, "unsaved changes", s.warn));
             }
             actions = actions
+                .push(muted(&s, format!("{} account(s)", saved.map_or(0, |site| site.accounts.len()))))
                 .push(action("Save changes", (dirty && valid).then_some(PostsMsg::SaveSite(id)), BtnKind::Primary))
                 .push(action("Revert", dirty.then_some(PostsMsg::RevertSite(id)), BtnKind::Ghost))
                 .push(action("Defaults", Some(PostsMsg::DefaultsSite(id)), BtnKind::Ghost));
