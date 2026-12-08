@@ -527,9 +527,9 @@ impl App {
         let ytdlp_unused = gallery && d.video_downloader != VideoDownloader::YtDlp;
 
         let identity = row![
-            cell(input("Site name (example: TikTok)", "", &d.name, SiteField::Name, d.name.trim().is_empty()), Length::FillPortion(1)),
+            cell(input("Site name", "", &d.name, SiteField::Name, d.name.trim().is_empty()), Length::FillPortion(1)),
             cell(
-                input_when("Path to yt-dlp executable", crate::api::DEFAULT_EXE, &d.exe, SiteField::Exe, false, !ytdlp_unused || d.open_m3u8),
+                input("Delete files of unstarred posts after (days, blank = never)", "Never", &d.auto_delete, SiteField::AutoDelete, bad_number(&d.auto_delete, 1)),
                 Length::FillPortion(1),
             ),
         ]
@@ -563,15 +563,6 @@ impl App {
                 .spacing(6),
             ]
             .spacing(2),
-        ]
-        .spacing(8);
-
-        let cleanup = row![
-            cell(
-                input("Delete files of unstarred posts after (days, blank = never)", "Never", &d.auto_delete, SiteField::AutoDelete, bad_number(&d.auto_delete, 1)),
-                Length::FillPortion(1),
-            ),
-            Space::new().width(Length::FillPortion(1)),
         ]
         .spacing(8);
 
@@ -616,8 +607,12 @@ impl App {
             row![
                 cell(lister_picker.into(), Length::FillPortion(1)),
                 cell(
+                    input_when("Path to yt-dlp executable", crate::api::DEFAULT_EXE, &d.exe, SiteField::Exe, false, !ytdlp_unused || d.open_m3u8),
+                    Length::FillPortion(1),
+                ),
+                cell(
                     input_when("Path to gallery-dl executable", posts::DEFAULT_GALLERY_DL_EXE, &d.gallery_exe, SiteField::GalleryExe, false, gallery),
-                    Length::FillPortion(2),
+                    Length::FillPortion(1),
                 ),
             ]
             .spacing(8),
@@ -693,12 +688,19 @@ impl App {
         .spacing(8);
 
         let args = |label: &'static str, hint: &'static str, content: &'a text_editor::Content, f: fn(Action) -> SiteField, enabled: bool| -> Element<'a, Msg> {
+            let text = content.text();
+            let text = text.trim_end_matches('\n');
+            let copied = if text.is_empty() { hint.to_string() } else { text.to_string() };
+            let copy = |text: String| -> Element<'a, Msg> {
+                button(btn_label(&s, "Copy").size(13)).on_press(Msg::CopyText(text)).padding([5.0, 12.0]).style(skin::btn(s, BtnKind::Ghost)).into()
+            };
             if !enabled {
                 let blank = container(Space::new()).width(Length::Fill).height(ARGS_BOX_H).style(skin::card(s, None));
-                return column![muted(&s, label), blank].spacing(2).into();
+                return column![muted(&s, label), row![blank, copy(copied)].spacing(8).align_y(Alignment::Center)].spacing(2).into();
             }
             let ed = editor(content).placeholder(hint).font(s.font).size(13).padding(8).height(ARGS_BOX_H).style(skin::editor(s));
-            column![muted(&s, label), ed.on_action(move |a| send(PostsMsg::Site(id, f(a))))].spacing(2).into()
+            let ed = ed.on_action(move |a| send(PostsMsg::Site(id, f(a))));
+            column![muted(&s, label), row![ed, copy(copied)].spacing(8).align_y(Alignment::Center)].spacing(2).into()
         };
 
         let action = |label: &'static str, msg: Option<PostsMsg>, kind: BtnKind| -> Element<'a, Msg> {
@@ -724,7 +726,6 @@ impl App {
             identity,
             intervals,
             folder,
-            cleanup,
             gallery_col,
             toggles,
             stream,

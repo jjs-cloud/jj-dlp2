@@ -888,6 +888,9 @@ pub enum Msg {
     SkipStream(StreamerId),
     /// Opens (`Some`) or closes (`None`) a streamer's settings popup.
     StreamerSettings(Option<StreamerId>),
+    /// Opens (`Some`) or closes (`None`) the check-priority popup of a streamer.
+    PriorityMenu(Option<StreamerId>),
+    SetStreamerPriority(StreamerId, CheckPriority),
     StreamerEdit(StreamerId, StreamerField),
     OpenSchedulePicker(StreamerId, PickerTarget),
     CloseSchedulePicker,
@@ -1107,6 +1110,7 @@ pub struct App {
     new_streamer: String,
     add_site: Option<SiteTarget>,
     streamer_settings: Option<StreamerId>,
+    priority_menu: Option<StreamerId>,
     hovered_url: Option<StreamerId>,
     schedule_picker: Option<(StreamerId, PickerTarget)>,
     streamer_drafts: HashMap<StreamerId, StreamerDraft>,
@@ -1226,6 +1230,7 @@ impl App {
             add_site: None,
             pending_jump: None,
             streamer_settings: None,
+            priority_menu: None,
             hovered_url: None,
             schedule_picker: None,
             streamer_drafts: HashMap::new(),
@@ -1439,6 +1444,17 @@ impl App {
         self.client.send(PolicyCommand::SetStreamerOptions { id, options: d.to_options() });
     }
 
+    /// Closes the priority popup and saves the streamer's new check priority, leaving its other options as saved.
+    fn set_streamer_priority(&mut self, id: StreamerId, priority: CheckPriority) {
+        self.priority_menu = None;
+        if let Some(d) = self.streamer_drafts.get_mut(&id) {
+            d.priority = priority;
+        }
+        let Some(st) = self.settings.streamers.iter().find(|s| s.id == id) else { return };
+        let options = StreamerOptions { priority, ..st.options.clone() };
+        self.client.send(PolicyCommand::SetStreamerOptions { id, options });
+    }
+
     /// The add-streamer dropdown entries: each named preset (its site once created), then custom sites.
     pub(crate) fn site_options(&self) -> Vec<SiteOption> {
         let mut out: Vec<SiteOption> = Vec::new();
@@ -1600,6 +1616,7 @@ impl App {
                 }
                 self.tab = t;
                 self.streamer_settings = None;
+                self.priority_menu = None;
                 if t == Tab::Livestreams {
                     self.schedule_picker = None;
                     return iced::widget::operation::scroll_to(
@@ -1703,6 +1720,8 @@ impl App {
                 self.schedule_picker = None;
                 self.streamer_settings = id;
             }
+            Msg::PriorityMenu(id) => self.priority_menu = id,
+            Msg::SetStreamerPriority(id, priority) => self.set_streamer_priority(id, priority),
             Msg::StreamerEdit(id, field) => self.edit_streamer(id, field),
             Msg::OpenSchedulePicker(id, target) => self.schedule_picker = Some((id, target)),
             Msg::CloseSchedulePicker => self.schedule_picker = None,
@@ -2308,6 +2327,9 @@ impl App {
         if self.streamer_settings.is_some_and(|id| !s.streamers.iter().any(|x| x.id == id)) {
             self.streamer_settings = None;
         }
+        if self.priority_menu.is_some_and(|id| !s.streamers.iter().any(|x| x.id == id)) {
+            self.priority_menu = None;
+        }
         self.checks.retain(|id, _| s.sites.iter().any(|x| x.id == *id));
         self.issues.retain(|id, _| s.streamers.iter().any(|x| x.id == *id));
         self.priority_on_settings(&s);
@@ -2414,6 +2436,16 @@ pub(crate) fn interval_text(secs: u64) -> String {
     format!("{rounded} {unit}{}", if rounded == 1.0 { "" } else { "s" })
 }
 
+/// An interval in a few characters: seconds under a minute, minutes under an hour, else hours.
+pub(crate) fn interval_short(secs: u64) -> String {
+    let (value, unit) = match secs {
+        0..=59 => return format!("{secs}s"),
+        60..=3599 => (secs as f64 / 60.0, "m"),
+        _ => (secs as f64 / 3600.0, "h"),
+    };
+    format!("{}{unit}", (value * 100.0).round() / 100.0)
+}
+
 /// The five priorities labelled with their intervals, Highest first.
 pub(crate) fn priority_choices(interval_for: impl Fn(CheckPriority) -> u64) -> Vec<PriorityChoice> {
     CheckPriority::ALL.iter().map(|p| PriorityChoice { priority: *p, label: format!("{p} (every {})", interval_text(interval_for(*p))) }).collect()
@@ -2433,6 +2465,15 @@ mod tests {
         assert_eq!(lines.len(), OUTPUT_MAX_LINES);
         assert_eq!(lines[0], "line 3");
         assert_eq!(lines[OUTPUT_MAX_LINES - 1], format!("line {}", OUTPUT_MAX_LINES + 2));
+    }
+
+    #[test]
+    fn short_intervals_use_s_m_h() {
+        assert_eq!(interval_short(45), "45s");
+        assert_eq!(interval_short(60), "1m");
+        assert_eq!(interval_short(90), "1.5m");
+        assert_eq!(interval_short(900), "15m");
+        assert_eq!(interval_short(3600), "1h");
     }
 
     #[test]

@@ -5,7 +5,7 @@ use super::logs::LogsMsg;
 use super::skin::{self, BtnKind, Skin, ThemeKind};
 use super::{
     App, DraftField, Msg, NEW_SITE_ID, OutputLog, PickerTarget, SITE_SWATCHES, ScheduleIssue, SettingsTab, SiteDraft, SiteOption, SiteSel, SiteSelOption, StreamerDraft,
-    LogTab, PriorityChoice, StreamerField, Tab, UpdateStage, priority_choices, prefs,
+    LogTab, PriorityChoice, StreamerField, Tab, UpdateStage, interval_short, priority_choices, prefs,
 };
 use crate::api::*;
 use chrono::{Local, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
@@ -338,6 +338,8 @@ impl App {
             stack([base, self.changelog_window(s)]).into()
         } else if let Some(id) = self.streamer_settings {
             stack([base, self.streamer_settings_window(s, id)]).into()
+        } else if let Some(id) = self.priority_menu {
+            stack([base, self.priority_menu_window(s, id)]).into()
         } else if let Some(key) = &self.posts.account_settings {
             stack([base, self.account_settings_window(s, key)]).into()
         } else {
@@ -1649,6 +1651,15 @@ impl App {
                 .label("Record")
                 .on_toggle(move |v| Msg::ToggleStreamer(id, v))
                 .text_size(12),
+            {
+                let site = self.settings.sites.iter().find(|x| x.id == st.site_id);
+                let secs = site.map_or(LIVE_INTERVAL_DEFAULTS[st.options.priority.rank()], |x| x.interval_for(st.options.priority));
+                button(btn_label(&s, interval_short(secs)).size(12).width(Length::Fill).align_x(iced::alignment::Horizontal::Center))
+                    .on_press(Msg::PriorityMenu(Some(id)))
+                    .width(Length::Fixed(50.0))
+                    .padding([5.0, 6.0])
+                    .style(skin::btn(s, BtnKind::Ghost))
+            },
             button(btn_label(&s, "Settings").size(12))
                 .on_press(Msg::StreamerSettings(Some(id)))
                 .padding([5.0, 10.0])
@@ -1679,6 +1690,39 @@ impl App {
             .width(Length::Fill)
             .style(skin::outlined(s, (self.outline_streamers && self.checking.contains(&st.id)).then_some(ph), skin::inset_tinted(s, self.row_tint(s, st))))
             .into()
+    }
+
+    /// The popup that picks one streamer's check priority, over a dimmed page.
+    fn priority_menu_window(&self, s: Skin, id: StreamerId) -> Element<'_, Msg> {
+        let Some(st) = self.settings.streamers.iter().find(|x| x.id == id) else { return Space::new().into() };
+        let site = self.settings.sites.iter().find(|x| x.id == st.site_id);
+        let mut options = Column::new().spacing(6);
+        for c in priority_choices(|p| site.map_or(LIVE_INTERVAL_DEFAULTS[p.rank()], |x| x.interval_for(p))) {
+            let kind = if c.priority == st.options.priority { BtnKind::Primary } else { BtnKind::Ghost };
+            options = options.push(
+                button(btn_label(&s, c.to_string()).size(13))
+                    .on_press(Msg::SetStreamerPriority(id, c.priority))
+                    .width(Length::Fill)
+                    .padding([6.0, 12.0])
+                    .style(skin::btn(s, kind)),
+            );
+        }
+        let header = row![
+            iced::widget::text(format!("{} Check priority", clip(&st.name, 30))).font(s.font).size(18).color(s.accent2),
+            Space::new().width(Length::Fill),
+            button(btn_label(&s, "X").size(13))
+                .on_press(Msg::PriorityMenu(None))
+                .padding([4.0, 10.0])
+                .style(skin::btn(s, BtnKind::Ghost)),
+        ]
+        .align_y(Alignment::Center);
+        let card = container(column![header, options].spacing(12)).padding(18).width(Length::Fill).max_width(380.0).style(skin::card(s, None));
+        let dim = |_: &iced::Theme| container::Style {
+            background: Some(iced::Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.6))),
+            ..Default::default()
+        };
+        let backdrop = container(opaque(card)).padding(40.0).center_x(Length::Fill).center_y(Length::Fill).style(dim);
+        opaque(mouse_area(backdrop).on_press(Msg::PriorityMenu(None)))
     }
 
     /// The popup with one streamer's settings, over a dimmed page.
@@ -2537,6 +2581,22 @@ impl App {
                 .style(skin::input(s))
                 .into()
         };
+        let with_copy = |label: &'static str, input: Element<'a, Msg>, value: &str, default: &str| -> Element<'a, Msg> {
+            let text = if value.is_empty() { default.to_string() } else { value.to_string() };
+            labeled(
+                label,
+                row![
+                    input,
+                    button(btn_label(&s, "Copy").size(13))
+                        .on_press(Msg::CopyText(text))
+                        .padding([5.0, 12.0])
+                        .style(skin::btn(s, BtnKind::Ghost)),
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center)
+                .into(),
+            )
+        };
         let required_field = |label: &'static str, value: &'a str, f: fn(String) -> DraftField| -> Element<'a, Msg> {
             let input = text_input("", value)
                 .on_input(move |v| Msg::Draft(id, f(v)))
@@ -2760,16 +2820,20 @@ impl App {
             .spacing(8),
             row![
                 cell(
-                    labeled(
+                    with_copy(
                         "yt-dlp checker arguments ( {urls} = list of streamer's URL )",
-                        field(DEFAULT_CHECKER_ARGS, &d.checker, DraftField::Checker)
+                        field(DEFAULT_CHECKER_ARGS, &d.checker, DraftField::Checker),
+                        &d.checker,
+                        DEFAULT_CHECKER_ARGS,
                     ),
                     Length::FillPortion(1)
                 ),
                 cell(
-                    labeled(
+                    with_copy(
                         "gallery-dl checker arguments ( {url} = streamer's profile URL )",
-                        gallery_input("", &d.gallery_args, DraftField::GalleryArgs, d.gallery_args_missing())
+                        gallery_input("", &d.gallery_args, DraftField::GalleryArgs, d.gallery_args_missing()),
+                        if gallery_on { d.gallery_args.as_str() } else { "" },
+                        "",
                     ),
                     Length::FillPortion(1)
                 ),
@@ -2781,9 +2845,11 @@ impl App {
             stream_col = stream_col.push(warn_text(&s, CHECKER_FLAG_WARNING));
         }
 
-        let mut recorder_col = column![labeled(
+        let mut recorder_col = column![with_copy(
             "yt-dlp recorder arguments ( {url} = the streamer's URL )",
-            field(DEFAULT_RECORDER_ARGS, &d.recorder, DraftField::Recorder)
+            field(DEFAULT_RECORDER_ARGS, &d.recorder, DraftField::Recorder),
+            &d.recorder,
+            DEFAULT_RECORDER_ARGS,
         )]
         .spacing(2);
         if !d.recorder.trim().is_empty() && !has_no_part(&d.recorder) {
