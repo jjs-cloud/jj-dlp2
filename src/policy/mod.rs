@@ -1838,7 +1838,9 @@ impl Policy {
             PolicyCommand::UpdateSite(site) => {
                 if let Some(slot) = self.settings.sites.iter_mut().find(|s| s.id == site.id) {
                     let site_key = if slot.site_key.is_empty() { key_for_name(&site.name) } else { slot.site_key.clone() };
+                    let old_template = slot.url_template.clone();
                     *slot = Site { site_key, ..site };
+                    retarget_streamers(&mut self.settings.streamers, slot, &old_template);
                     self.commit();
                 }
             }
@@ -2084,6 +2086,33 @@ pub fn build_url(template: &str, username: &str) -> String {
     template.trim().replace("{username}", username.trim().trim_start_matches('@'))
 }
 
+/// The username in `url` when it was built from `template`; `None` when it does not match.
+pub fn username_in(template: &str, url: &str) -> Option<String> {
+    let (pre, post) = template.trim().split_once("{username}")?;
+    let name = url.strip_prefix(pre)?.strip_suffix(post)?;
+    (!name.is_empty() && !name.contains(|c: char| c == '/' || c.is_whitespace())).then(|| name.to_string())
+}
+
+/// `url` rebuilt from the `new` template when it was built from `old`; `None` when it does not match or would not change.
+pub fn retarget_url(old: &str, new: &str, url: &str) -> Option<String> {
+    if old.trim() == new.trim() || !new.contains("{username}") {
+        return None;
+    }
+    let next = build_url(new, &username_in(old, url)?);
+    (next != url).then_some(next)
+}
+
+/// Rewrites the URLs of the site's streamers built from the `old` template; returns (name, old URL, new URL) for each.
+pub fn retarget_streamers(streamers: &mut [Streamer], site: &Site, old: &str) -> Vec<(String, String, String)> {
+    let mut changed = Vec::new();
+    for s in streamers.iter_mut().filter(|s| s.site_id == site.id) {
+        if let Some(url) = retarget_url(old, &site.url_template, &s.url) {
+            changed.push((s.name.clone(), std::mem::replace(&mut s.url, url.clone()), url));
+        }
+    }
+    changed
+}
+
 /// Uses the last meaningful path segment of a URL as a display name.
 fn derive_name(url: &str) -> String {
     let trimmed = url.trim_end_matches('/');
@@ -2193,6 +2222,16 @@ mod tests {
     fn build_url_fills_username() {
         assert_eq!(build_url("https://tiktok.com/@{username}/live", "@name"), "https://tiktok.com/@name/live");
         assert_eq!(build_url("https://kick.com/{username}", " name "), "https://kick.com/name");
+    }
+
+    #[test]
+    fn retarget_url_follows_a_changed_template_and_skips_other_urls() {
+        let (old, new) = ("https://www.youtube.com/@{username}/shorts", "https://www.youtube.com/@{username}");
+        assert_eq!(retarget_url(old, new, "https://www.youtube.com/@ash/shorts").as_deref(), Some("https://www.youtube.com/@ash"));
+        assert_eq!(retarget_url(old, new, "https://www.youtube.com/@ash/videos"), None);
+        assert_eq!(retarget_url(old, new, "https://www.youtube.com/@ash/shorts/"), None);
+        assert_eq!(retarget_url(old, old, "https://www.youtube.com/@ash/shorts"), None);
+        assert_eq!(retarget_url(old, "https://www.youtube.com/fixed", "https://www.youtube.com/@ash/shorts"), None);
     }
 
     #[test]

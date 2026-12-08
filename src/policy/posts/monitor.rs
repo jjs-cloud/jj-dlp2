@@ -878,10 +878,12 @@ impl PostsMonitor {
             return;
         }
         let Some(slot) = self.cfg.site_mut(site.id) else { return };
+        let old_template = slot.url_template.clone();
         let accounts = std::mem::take(&mut slot.accounts);
         let (log_download_stdout, log_download_stderr) = (slot.log_download_stdout, slot.log_download_stderr);
         let site_key = if slot.site_key.is_empty() { key_for_name(&site.name) } else { slot.site_key.clone() };
         *slot = PostSite { accounts, log_download_stdout, log_download_stderr, site_key, ..site };
+        slot.retarget_accounts(&old_template);
         self.next_sweep = Instant::now();
         self.save_cfg();
         self.emit_config();

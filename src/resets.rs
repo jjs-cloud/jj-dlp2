@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 13;
+pub const CONFIG_REV: u32 = 14;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -102,6 +102,11 @@ pub const RESETS: &[Reset] = &[
     // Lists the newest 3 Twitter/X posts instead of 5, and sets its video downloader to Direct (the template values).
     Reset::always(13, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::TwitterX),
     Reset::always(13, Key::Posts(PostsField::VideoDownloader)).site(SiteKey::TwitterX),
+    // Sets the Youtube Videos listing arguments to the template value (lists the channel's /videos tab).
+    Reset::always(14, Key::Posts(PostsField::CheckerArgs)).site(SiteKey::YoutubeVideos),
+    // Sets the Youtube Shorts listing arguments (lists the /shorts tab) and profile URL template (no /shorts) to the template values; accounts built from the old template follow it.
+    Reset::always(14, Key::Posts(PostsField::CheckerArgs)).site(SiteKey::YoutubeShorts),
+    Reset::always(14, Key::Posts(PostsField::UrlTemplate)).site(SiteKey::YoutubeShorts),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -521,8 +526,12 @@ fn reset_posts(cfg: &mut PostsConfig, resets: &[&Reset]) -> Vec<String> {
     for r in resets {
         let Key::Posts(field) = r.key else { continue };
         for site in cfg.sites.iter_mut().filter(|s| r.targets(&s.site_key)) {
+            let old_template = site.url_template.clone();
             if let Some(m) = reset_post_site(site, field, &r.when) {
                 log.push(format!("posts site '{}' {m}", site.name));
+                for (name, from, to) in site.retarget_accounts(&old_template) {
+                    log.push(format!("posts site '{}' account '{name}' url reset: {from:?} -> {to:?}", site.name));
+                }
             }
         }
     }
@@ -542,8 +551,12 @@ fn reset_settings(s: &mut Settings, resets: &[&Reset]) -> Vec<String> {
             }
             Key::Live(field) => {
                 for site in s.sites.iter_mut().filter(|x| r.targets(&x.site_key)) {
+                    let old_template = site.url_template.clone();
                     if let Some(m) = reset_site(site, field, &r.when) {
                         log.push(format!("site '{}' {m}", site.name));
+                        for (name, from, to) in crate::policy::retarget_streamers(&mut s.streamers, site, &old_template) {
+                            log.push(format!("streamer '{name}' url reset: {from:?} -> {to:?}"));
+                        }
                     }
                 }
             }
@@ -941,6 +954,23 @@ mod tests {
         assert_eq!((cfg.sites[1].photo_downloader, cfg.sites[1].video_downloader), (x_tpl.photo_downloader, x_tpl.video_downloader));
         assert_eq!(cfg.sites[2].download_wait_secs, 7);
         assert!(!log.is_empty());
+    }
+
+    #[test]
+    fn url_template_reset_rewrites_accounts_built_from_the_old_template() {
+        let mut shorts = post_site("Youtube Shorts");
+        shorts.url_template = "https://www.youtube.com/@{username}/shorts".into();
+        let mut a = shorts.account_from_input("ash").unwrap();
+        let mut b = shorts.account_from_input("pasted").unwrap();
+        a.url = "https://www.youtube.com/@ash/shorts".into();
+        b.url = "https://www.youtube.com/@pasted/videos".into();
+        shorts.accounts = vec![a, b];
+        let mut cfg = PostsConfig { sites: vec![shorts] };
+        let r = Reset::always(14, Key::Posts(PostsField::UrlTemplate)).site(SiteKey::YoutubeShorts);
+        let log = reset_posts(&mut cfg, &[&r]);
+        assert_eq!(cfg.sites[0].accounts[0].url, "https://www.youtube.com/@ash");
+        assert_eq!(cfg.sites[0].accounts[1].url, "https://www.youtube.com/@pasted/videos");
+        assert_eq!(log.len(), 2);
     }
 
     #[test]

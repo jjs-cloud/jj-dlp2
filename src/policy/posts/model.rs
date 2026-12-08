@@ -2,7 +2,7 @@
 
 use crate::api::{CheckEvery, CheckPriority, SiteKey, DEFAULT_EXE};
 use crate::engine::template::tokenize;
-use crate::policy::notify;
+use crate::policy::{notify, retarget_url};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
@@ -46,9 +46,10 @@ pub use crate::api::DEFAULT_GALLERY_DL_EXE;
 /// Arguments used when a site's own are blank; `{url}` is the post URL and the printed line is the stream playlist.
 pub const DEFAULT_M3U8_ARGS: &str = "--no-warnings --no-playlist --get-url {url}";
 const TWITCH_VODS_URL_TEMPLATE: &str = "https://www.twitch.tv/{username}/videos?filter=archives";
-const YOUTUBE_SHORTS_URL_TEMPLATE: &str = "https://www.youtube.com/@{username}/shorts";
+const YOUTUBE_SHORTS_URL_TEMPLATE: &str = "https://www.youtube.com/@{username}";
+const YOUTUBE_SHORTS_CHECKER_ARGS: &str = "--verbose --print-traffic --no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 5 {url}/shorts";
 const YOUTUBE_VIDEOS_URL_TEMPLATE: &str = "https://www.youtube.com/@{username}";
-const YOUTUBE_VIDEOS_CHECKER_ARGS: &str = "--verbose --print-traffic --no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 1 {url}";
+const YOUTUBE_VIDEOS_CHECKER_ARGS: &str = "--verbose --print-traffic --no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 1 {url}/videos";
 const YOUTUBE_VIDEOS_AUTO_DOWNLOAD_LIMIT_MB: u64 = 1000;
 const YOUTUBE_VIDEOS_AUTO_DOWNLOAD_SECS: u64 = 120;
 const YOUTUBE_SHORTS_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
@@ -395,6 +396,7 @@ impl PostSite {
             },
             Preset::YoutubeShorts => PostSite {
                 name: Preset::YoutubeShorts.label().into(),
+                checker_args: YOUTUBE_SHORTS_CHECKER_ARGS.into(),
                 download_args: YOUTUBE_SHORTS_DOWNLOAD_ARGS.into(),
                 url_template: YOUTUBE_SHORTS_URL_TEMPLATE.into(),
                 ..Default::default()
@@ -541,6 +543,17 @@ impl PostSite {
     pub fn output_folder(&self, global_dir: &str) -> PathBuf {
         let t = self.output_dir.trim();
         if t.is_empty() { Path::new(global_dir.trim()).join("posts") } else { PathBuf::from(t) }
+    }
+
+    /// Rewrites the account URLs built from the `old` template; returns (name, old URL, new URL) for each.
+    pub fn retarget_accounts(&mut self, old: &str) -> Vec<(String, String, String)> {
+        let mut changed = Vec::new();
+        for a in &mut self.accounts {
+            if let Some(url) = retarget_url(old, &self.url_template, &a.url) {
+                changed.push((a.name.clone(), std::mem::replace(&mut a.url, url.clone()), url));
+            }
+        }
+        changed
     }
 
     pub fn has_enabled_accounts(&self) -> bool {
