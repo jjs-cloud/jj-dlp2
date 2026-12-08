@@ -502,6 +502,17 @@ impl Engine {
         };
         let problem = report.problem.as_ref().map(|p| (p.log_text(), p.summary()));
         self.report_check(site_id, at, problem);
+        let skipped = |s: &Streamer| report.stall.as_ref().is_some_and(|st| st.unchecked.contains(&s.url));
+        if let Some(stall) = &report.stall {
+            let name = self.site_name(site_id);
+            let on = streamers.iter().find(|s| s.url == stall.url).map_or_else(|| stall.url.clone(), |s| s.name.clone());
+            let missed = streamers.iter().filter(|s| skipped(s)).count();
+            self.log(format!(
+                "[{name}] checker stalled on {on} (no output for {}s): {missed} of {} streamers were not checked",
+                checker::STALL_TIMEOUT.as_secs(),
+                streamers.len()
+            ));
+        }
         let failed = failed_checks(&report, &streamers);
         let single = streamers.len() == 1;
         let stale: HashSet<StreamerId> = streamers
@@ -515,7 +526,7 @@ impl Engine {
             if let Some(i) = found {
                 matched[i] = true;
             }
-            if stale.contains(&s.id) {
+            if stale.contains(&s.id) || skipped(s) {
                 continue;
             }
             let state = self.states.entry(s.id).or_default();
@@ -532,7 +543,7 @@ impl Engine {
         // A lone streamer on a site can't be ambiguous, so accept any live entry for it.
         if single && !matched.is_empty() && !matched.iter().any(|m| *m) {
             let s = &streamers[0];
-            if stale.contains(&s.id) {
+            if stale.contains(&s.id) || skipped(s) {
                 return;
             }
             let state = self.states.entry(s.id).or_default();
@@ -545,7 +556,7 @@ impl Engine {
                 }
             }
         }
-        for s in streamers.iter().filter(|s| !stale.contains(&s.id)) {
+        for s in streamers.iter().filter(|s| !stale.contains(&s.id) && !skipped(s)) {
             self.refresh_health(s.id);
             self.follow_enabled(s.id);
             self.emit_status(s.id);
@@ -591,6 +602,10 @@ impl Engine {
                 return;
             }
         };
+        if report.stall.is_some() {
+            self.log(format!("{}: {label} stalled (no output for {}s): streamer was not checked", s.name, checker::STALL_TIMEOUT.as_secs()));
+            return;
+        }
         let state = self.states.entry(s.id).or_default();
         if state.checked_start.is_some_and(|t| t > started) {
             return;

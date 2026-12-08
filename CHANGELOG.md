@@ -9,6 +9,7 @@ Major changes:
 Minor changes:
 - In the Livestreams tab, added "Recorder arguments" to the Streamer Settings. This allows you to override the site's "Recorder arguments" for one streamer only.
 - Added the "Rates" tab. (Settings > Rates) This tab lets you see how many api requests each check is making, and how many requests per hour. 
+- Checks no longer time out when a large number of streamers is added.
 - In the Livestreams and Posts tab, streamers and accounts are now outlined while they are being checked.
 - In the Posts tab, added the ability to check a single account by pressing the ⟳ button next to the username. 
 - In the Posts tab, the username on each post is now a clickable link to the profile page.

@@ -8,6 +8,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 - One checker per site
     - All of a site's streamers are checked in one yt-dlp call for each check priority, so a site has up to five checks (see [Streamer settings](#streamer-settings))
+    - A check has no time limit as a whole, so a site with many streamers can take a long time. The checker is stopped only when it prints nothing for 120 seconds. The streamers it had already finished are kept, and the ones it had not reached are left as they were (see [Problems](#problems))
 - Check interval - How often to run the yt-dlp checker command for that site, counted from when the previous check has finished. Each site has one value for each check priority: **Highest**, **High**, **Normal**, **Low** and **Lowest**. A streamer or account has one priority and starts at **Normal**
     - One check at a time - Livestream and Posts checks of the same website (matched by the host of the site's URL template, for example `twitch.tv`) run one after another instead of together. A waiting check with a higher priority goes first, and a check that has waited longer than its own interval counts as one priority higher. Quick checks, the check made when **Record** is turned on, **Check all now**, an account's refresh button and the check made when an account is added are not held back
 - Checker command - The yt-dlp arguments or options to pass when checking for livestreams. Whether it uses `--dump-json` or `--simulate` is detected from the arguments (see [Settings tab](#settings-tab))
@@ -450,6 +451,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - A gallery-dl listing that fails, for example because Firefox is not logged in to X, is shown the same way. The error names the streamer, so only that streamer's live time stops ending (see [Twitter/X livestreams](#twitterx-livestreams))
     - An error that names a streamer, such as a channel that does not exist, only stops that streamer's live time from ending. The other streamers of the site carry on as normal. An error that does not name a streamer, and a check that fails without printing any error, stops it for every streamer of the site (see [Live time](#live-time))
     - A check that fails without printing any error is also reported
+    - A checker that prints nothing for 120 seconds is stopped. The streamers it had finished are updated as normal, and the streamer it was on and the ones after it are not checked, so they keep their last state until the next check. The Log tab gets a message that names the streamer and says how many streamers were not checked
     - Checker arguments that contain neither `--dump-json` nor `--simulate` are shown the same way, with a hint to add one of them. The checker is not run until the arguments are fixed (see [Settings tab](#settings-tab))
     - The warning clears on the next check that succeeds
     - The Log tab gets one message when a problem appears or changes, and one when it clears
@@ -2243,7 +2245,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - `<site>.checker.stdout.log` and `<site>.checker.stderr.log` - One pair per site. Each check adds the timestamp, the command line and the exit code and duration, followed by the output of that stream, to the file of each stream you enabled. Both files get the timestamp line, so each file can be read on its own
 - `posts.<site>.<account>.checker.stdout.log` and `posts.<site>.<account>.checker.stderr.log` - One pair per Posts account. Each command run for the account, which is its list of posts and any extra call for a post's details, adds the timestamp, the command line and the exit code and duration, followed by the output of that stream, to the file of each stream you enabled
 - `posts.<site>.downloader.stdout.log` and `posts.<site>.downloader.stderr.log` - One pair per Posts site, in the same format. Each download, and each look-up of a post's stream link, adds an entry
-- A command that times out or cannot be started adds the timestamp, the command line and the reason, such as `timed out after 30s`, instead of output, to the file of each stream you enabled. This applies to the checker of a site, to the checker of a Posts account and to the downloader of a Posts site
+- A command that times out or cannot be started adds the timestamp, the command line and the reason, such as `timed out after 30s`, instead of output, to the file of each stream you enabled. This applies to the checker of a Posts account and to the downloader of a Posts site
+- A site's checker that is stopped for printing nothing for 120 seconds adds the timestamp, the command line and `no output for 120s; stopped`, followed by the output it had printed, to the file of each stream you enabled
 - `twitch.streamer_username.stdout.log` and `twitch.streamer_username.stderr.log` - One pair per streamer. Each line is timestamped in your local time. A recording adds a `start:` line (command line, working folder, process id) and an `exit:` line (exit code, runtime)
 - Turning a recorder log switch on or off during a recording adds a `logging enabled (pid N)` or `logging disabled` line to the file (see [Output sub-tab](#output-sub-tab))
 - Times - The timestamps in log files and in `ui.log.txt` are your local time. Lines written by earlier versions stay in UTC
@@ -2260,6 +2263,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - streamers going live
 - recordings starting
 - failed checks
+- checks stopped for printing nothing for 120 seconds, with how many streamers were not checked
 - check problems appearing and clearing
 - recordings stopping unexpectedly
 - streamers switched on or off by their schedule

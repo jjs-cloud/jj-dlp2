@@ -10,7 +10,8 @@ use tokio::process::Command;
 use tokio::sync::{mpsc::UnboundedSender, watch};
 use tokio::task::JoinHandle;
 
-const CHECK_TIMEOUT: Duration = Duration::from_secs(300);
+/// Longest a checker process may go without output before it is stopped.
+pub const STALL_TIMEOUT: Duration = Duration::from_secs(120);
 const GALLERY_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Everything a worker needs for one check cycle.
@@ -51,6 +52,17 @@ pub struct CheckReport {
     pub problem: Option<diagnose::Problem>,
     /// Each unexpected ERROR line on its own; empty when the run failed without one.
     pub errors: Vec<diagnose::Problem>,
+    /// Set when the checker was stopped for going quiet before every streamer was checked.
+    pub stall: Option<Stall>,
+}
+
+/// A checker run stopped for going quiet.
+#[derive(Debug, Clone)]
+pub struct Stall {
+    /// The streamer URL the checker was on when it stopped.
+    pub url: String,
+    /// The streamer URLs without a result, including `url`.
+    pub unchecked: Vec<String>,
 }
 
 pub struct SiteWorker {
@@ -111,10 +123,10 @@ async fn run_check(snap: &SiteSnapshot, slot: Slot, internal: &UnboundedSender<I
         return run_gallery_check(snap, slot, internal).await;
     }
     let Some(kind) = CheckOutput::detect(snap.site.checker_or_default()) else {
-        return Ok(CheckReport { entries: Vec::new(), problem: Some(diagnose::missing_output_flag()), errors: Vec::new() });
+        return Ok(CheckReport { entries: Vec::new(), problem: Some(diagnose::missing_output_flag()), errors: Vec::new(), stall: None });
     };
     let run = exec_ytdlp(snap, slot, &snap.urls, &snap.urls, kind, internal).await?;
-    Ok(report_of(run.entries, &run.stderr, run.success, run.code))
+    Ok(report_of(run.entries, &run.stderr, run.success, run.code, run.stall))
 }
 
 /// The Rates row of a livestream check made by `tool`.
@@ -129,15 +141,17 @@ struct YtdlpRun {
     stderr: Vec<String>,
     /// Ids of the X broadcasts the output reports as over.
     finished: Vec<String>,
+    /// True when the process exited cleanly or was stopped after going quiet.
     success: bool,
     code: Option<i32>,
+    stall: Option<Stall>,
 }
 
 /// The report for a finished checker run.
-fn report_of(entries: Vec<LiveEntry>, stderr: &[String], success: bool, code: Option<i32>) -> CheckReport {
+fn report_of(entries: Vec<LiveEntry>, stderr: &[String], success: bool, code: Option<i32>, stall: Option<Stall>) -> CheckReport {
     let problem = diagnose::check_problem(stderr, success, code, !entries.is_empty());
     let errors = diagnose::error_problems(stderr);
-    CheckReport { entries, problem, errors }
+    CheckReport { entries, problem, errors, stall }
 }
 
 /// The checker log of a site.
@@ -171,6 +185,11 @@ impl Sweep {
     /// The streamer URL being checked now.
     fn owner(&self) -> Option<&str> {
         self.current().map(|i| self.shown[i].as_str())
+    }
+
+    /// The streamer URLs without a result yet.
+    fn unchecked(&self) -> Vec<String> {
+        self.shown.iter().zip(&self.done).filter(|(_, done)| !**done).map(|(url, _)| url.clone()).collect()
     }
 
     /// Marks the URL that one output line is the result for; stderr lines are errors, stdout lines are results.
@@ -289,29 +308,39 @@ async fn exec_ytdlp(
     let mut sweep = Sweep::new(urls, shown);
     let mut last = sweep.owner().map(str::to_string);
     report_progress(internal, snap, slot, last.as_deref());
-    let run = async {
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        while let Some((is_err, bytes)) = rx.recv().await {
-            let line = String::from_utf8_lossy(&bytes);
-            if !crate::rates::verbose::is_verbose_line(&line) {
-                sweep.feed(kind, is_err, &line);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let mut stalled = false;
+    loop {
+        let (is_err, bytes) = match tokio::time::timeout(STALL_TIMEOUT, rx.recv()).await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(_) => {
+                stalled = true;
+                break;
             }
-            let now = sweep.owner().map(str::to_string);
-            if now != last {
-                report_progress(internal, snap, slot, now.as_deref());
-                last = now;
-            }
-            if is_err {
-                err.extend_from_slice(&bytes);
-            } else {
-                out.extend_from_slice(&bytes);
-            }
+        };
+        let line = String::from_utf8_lossy(&bytes);
+        if !crate::rates::verbose::is_verbose_line(&line) {
+            sweep.feed(kind, is_err, &line);
         }
-        let status = child.wait().await?;
-        Ok::<Output, std::io::Error>(Output { status, stdout: out, stderr: err })
-    };
-    let output = match tokio::time::timeout(CHECK_TIMEOUT, run).await {
-        Ok(Ok(output)) => output,
+        let now = sweep.owner().map(str::to_string);
+        if now != last {
+            report_progress(internal, snap, slot, now.as_deref());
+            last = now;
+        }
+        if is_err {
+            err.extend_from_slice(&bytes);
+        } else {
+            out.extend_from_slice(&bytes);
+        }
+    }
+    let unchecked = if stalled { sweep.unchecked() } else { Vec::new() };
+    let stall = unchecked.first().cloned().map(|url| Stall { url, unchecked });
+    if stalled {
+        let _ = child.kill().await;
+    }
+    let status = match tokio::time::timeout(STALL_TIMEOUT, child.wait()).await {
+        Ok(Ok(status)) => status,
         Ok(Err(e)) => {
             report_progress(internal, snap, slot, None);
             log.failure(&exe.exe, &args, &format!("failed to run: {e}"));
@@ -319,10 +348,14 @@ async fn exec_ytdlp(
         }
         Err(_) => {
             report_progress(internal, snap, slot, None);
-            log.failure(&exe.exe, &args, &format!("timed out after {}s", CHECK_TIMEOUT.as_secs()));
-            return Err(format!("checker timed out after {}s", CHECK_TIMEOUT.as_secs()));
+            log.failure(&exe.exe, &args, &format!("did not exit within {}s", STALL_TIMEOUT.as_secs()));
+            return Err(format!("checker did not exit within {}s", STALL_TIMEOUT.as_secs()));
         }
     };
+    let output = Output { status, stdout: out, stderr: err };
+    if stalled {
+        log.failure(&exe.exe, &args, &format!("no output for {}s; stopped", STALL_TIMEOUT.as_secs()));
+    }
     report_progress(internal, snap, slot, None);
     let tidy = crate::rates::verbose::tidy(crate::rates::Tool::YtDlp, output);
     log.output(&exe.exe, &args, &tidy.raw, started.elapsed());
@@ -332,7 +365,7 @@ async fn exec_ytdlp(
     let entries = parse_output(kind, &stdout);
     let stderr: Vec<String> = String::from_utf8_lossy(&output.stderr).lines().map(str::to_string).collect();
     let finished = broadcast::finished_ids(&stdout);
-    Ok(YtdlpRun { entries, stderr, finished, success: output.status.success(), code: output.status.code() })
+    Ok(YtdlpRun { entries, stderr, finished, success: stalled || output.status.success(), code: output.status.code(), stall })
 }
 
 /// Lists a profile's newest posts with gallery-dl and returns the broadcast links in them, newest first.
@@ -378,11 +411,12 @@ async fn list_broadcasts(snap: &SiteSnapshot, slot: Slot, profile_url: &str, int
 /// Checks a gallery-dl site: each streamer's newest posts are listed for broadcast links, and yt-dlp checks those links.
 async fn run_gallery_check(snap: &SiteSnapshot, slot: Slot, internal: &UnboundedSender<Internal>) -> Result<CheckReport, String> {
     let Some(kind) = CheckOutput::detect(snap.site.checker_or_default()) else {
-        return Ok(CheckReport { entries: Vec::new(), problem: Some(diagnose::missing_output_flag()), errors: Vec::new() });
+        return Ok(CheckReport { entries: Vec::new(), problem: Some(diagnose::missing_output_flag()), errors: Vec::new(), stall: None });
     };
     let mut lines: Vec<String> = Vec::new();
     let (mut entries, mut success, mut code) = (Vec::new(), true, Some(0));
     let mut round_urls = snap.urls.clone();
+    let mut stall = None;
     // A second round lists the profiles whose tracked broadcast just ended, so a new broadcast is found in the same check.
     for _ in 0..2 {
         let mut plan: Vec<(String, String, Vec<String>, bool)> = Vec::new();
@@ -420,6 +454,9 @@ async fn run_gallery_check(snap: &SiteSnapshot, slot: Slot, internal: &Unbounded
         ended.extend(run.finished.iter().cloned());
         round_urls = Vec::new();
         for (url, key, links, tracked) in &plan {
+            if run.stall.as_ref().is_some_and(|s| s.unchecked.contains(url)) {
+                continue;
+            }
             let live = run
                 .entries
                 .iter()
@@ -440,11 +477,15 @@ async fn run_gallery_check(snap: &SiteSnapshot, slot: Slot, internal: &Unbounded
         if !run.success {
             code = run.code;
         }
+        if run.stall.is_some() {
+            stall = run.stall;
+            break;
+        }
         if round_urls.is_empty() {
             break;
         }
     }
-    Ok(report_of(entries, &lines, success, code))
+    Ok(report_of(entries, &lines, success, code, stall))
 }
 
 fn parse_output(kind: CheckOutput, stdout: &str) -> Vec<LiveEntry> {
@@ -616,6 +657,13 @@ mod tests {
         s.feed(CheckOutput::Json, true, "ERROR: [youtube] abc123: Video unavailable");
         assert_eq!(s.current(), Some(1));
         assert_eq!(s.owner(), Some("https://youtube.com/@b"));
+    }
+
+    #[test]
+    fn sweep_lists_the_urls_without_a_result() {
+        let mut s = sweep(&["https://twitch.tv/a", "https://twitch.tv/b", "https://twitch.tv/c"]);
+        s.feed(CheckOutput::Json, true, "ERROR: [twitch:stream] a: The channel is not currently live");
+        assert_eq!(s.unchecked(), vec!["https://twitch.tv/b", "https://twitch.tv/c"]);
     }
 
     #[test]
