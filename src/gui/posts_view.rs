@@ -193,17 +193,16 @@ impl App {
             }
             None => muted(&s, "This account no longer exists.").into(),
         };
-        let card = container(
-            column![
-                t(&s, format!("{} Settings", clip(&key.1, 24))).size(18).color(s.accent2),
-                body,
-                button(btn_label(&s, "Close").size(13))
-                    .on_press(send(PostsMsg::AccountSettings(None)))
-                    .padding([6.0, 14.0])
-                    .style(skin::btn(s, BtnKind::Primary)),
-            ]
-            .spacing(12),
-        )
+        let header = row![
+            t(&s, format!("{} Settings", clip(&key.1, 24))).size(18).color(s.accent2),
+            Space::new().width(Length::Fill),
+            button(btn_label(&s, "X").size(13))
+                .on_press(send(PostsMsg::AccountSettings(None)))
+                .padding([4.0, 10.0])
+                .style(skin::btn(s, BtnKind::Ghost)),
+        ]
+        .align_y(Alignment::Center);
+        let card = container(column![header, body].spacing(12))
         .padding(18)
         .width(Length::Fill)
         .max_width(380.0)

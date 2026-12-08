@@ -232,7 +232,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Last live - `last live` and how long ago the streamer was last live, shown after the stream URL under the streamer name (example: `last live 3h ago`). Hidden while the streamer is live, and when no time is known yet (see [Last live](#last-live))
         - Status dot - Glows green when live and recording is on, and glows grey when live but paused
         - Record toggle - Turn off to pause recording for that streamer
-        - Settings button - Opens a popup with the settings for that streamer. Its text is brighter while any streamer setting is not **Inherit**, **Check priority** is not **Normal**, or **Intro Delay**, **Schedule** or **Pause checking** is on (see [Streamer settings](#streamer-settings))
+        - Settings button - Opens a popup with the settings for that streamer. Its text is brighter while any streamer setting is not **Inherit**, **Check priority** is not **Normal**, **Intro Delay**, **Schedule** or **Pause checking** is on, or **yt-dlp recorder arguments** is filled in (see [Streamer settings](#streamer-settings))
 																																																																							 
         - Remove button - Deletes the streamer
 - Offline panel - Shown in place of the site panels while **Group by site** is off (see [Sorting](#sorting))
@@ -982,7 +982,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 ## Streamer settings
 
-- Settings popup - Opened over a dimmed page when you click **Settings** in the streamer's row, titled `<name> Settings`. **Close**, or a click outside the popup, closes it, and it is also closed when you switch tabs or the streamer is removed. An unsaved draft is kept while it is closed. The fields are arranged in compact rows, the same size as the fields in the Site card (see [Settings tab](#settings-tab))
+- Settings popup - Opened over a dimmed page when you click **Settings** in the streamer's row, titled `<name> Settings`. The **X** button in the top right corner of the popup, or a click outside the popup, closes it, and it is also closed when you switch tabs or the streamer is removed. An unsaved draft is kept while it is closed. The fields are arranged in compact rows, the same size as the fields in the Site card (see [Settings tab](#settings-tab))
     - Edits are held as a draft until you click **Save changes**. Nothing is applied while you edit
 																												 
 																				   
@@ -1024,6 +1024,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Recurring - A row of day buttons, and a row with **From** and **To** time spin boxes
         - Time spin box - Three parts: hour (1-12), minute (00-59) and AM/PM. Each part has a **-** and a **+** button. The hour and minute wrap around without changing AM/PM, and either AM/PM button switches between AM and PM. A time that is not set yet shows `--`, and the first press starts from 12:00 AM
         - A date button is shown with a red border, and a time spin box with red text, while the schedule is turned on and its value is missing or not valid, and a message under the schedule says what is wrong. **Save changes** is unavailable until it is fixed
+    - Name restarted recordings _partN, Upgrade quality when available and Quick check ended streams - Three dropdowns shown on one row, below the schedule
     - Name restarted recordings _partN - Whether a recording that starts again during the same stream gets a `_partN` suffix (see [Auto-suffix](#auto-suffix))
         - **Inherit** - Uses the site's switch. The entry shows the site's current setting (example: `Inherit (On)`)
         - **On** and **Off** - Apply to this streamer only
@@ -1037,6 +1038,11 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Each entry shows the site's interval for that priority, in minutes, or in hours from 60 minutes up, for example `Normal (every 3 minutes)` and `Lowest (every 6 hours)`. The seconds are set per priority in the site's settings
         - Streamers of the same site with the same priority are checked together in one yt-dlp call, and a streamer keeps being checked while it is recording
         - Changing the priority does not check the streamer at once. It is checked with the next run of its new priority
+    - yt-dlp recorder arguments - The yt-dlp arguments or options used to record this streamer, shown above the **Pause checking** row
+        - Blank by default, which uses the site's **yt-dlp recorder arguments**. The hint in the box shows the site's current value, which is the default arguments while the site's field is blank
+        - **Copy** button - Shown to the right of the box. Copies the hint while the hint is shown, and otherwise the text that is in the box
+        - `{url}` is the streamer's URL. The box is saved with **Save changes**, and **Defaults** clears it
+        - The subfolder, part and sidecar options are added to the arguments in the same way as for the site's arguments (see [Recording subfolders](#recording-subfolders))
     - Pause checking - Stops this streamer from being checked. Off by default, and shown at the bottom left of the popup, on the same row as the **Save changes** button
         - A paused streamer is left out of its priority's yt-dlp call. No quick check is made for it either
         - A recording that is already running carries on. A streamer that is not recording and was shown live is shown offline
@@ -1056,7 +1062,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - A subfolder change applies to the next recording. A recording that is already running keeps its folder
 - An intro delay change never stops a recording that is already running (see [Intro delay](#intro-delay))
 - A schedule change applies as soon as the streamer's settings are saved (see [Schedule](#schedule))
-- A split change applies to a recording that is already running (see [Split recordings](#split-recordings)). An auto-suffix change applies the next time a recorder starts. An upgrade quality change applies from the next check (see [Upgrade quality](#upgrade-quality)). A quick check change applies from the next recording that ends, and turning it off cancels a quick check that is waiting (see [Quick check](#quick-check)). A check interval change applies as soon as it is saved, and the streamer is checked once on its own right away. A **Pause checking** change applies as soon as it is saved, and turning it off checks the streamer once on its own right away, without checking the site's other streamers (see [Quick check](#quick-check))
+- A split change applies to a recording that is already running (see [Split recordings](#split-recordings)). An auto-suffix change applies the next time a recorder starts. A **yt-dlp recorder arguments** change applies to the next recorder that starts, and a recorder that is already running is not restarted. An upgrade quality change applies from the next check (see [Upgrade quality](#upgrade-quality)). A quick check change applies from the next recording that ends, and turning it off cancels a quick check that is waiting (see [Quick check](#quick-check)). A check interval change applies as soon as it is saved, and the streamer is checked once on its own right away. A **Pause checking** change applies as soon as it is saved, and turning it off checks the streamer once on its own right away, without checking the site's other streamers (see [Quick check](#quick-check))
 																																										   
 
 ## Posts
@@ -1067,7 +1073,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Accounts - **All accounts** and each account, with the number of unviewed posts, or the number of viewed or starred posts while **Viewed** or **Starred** is selected. The accounts are grouped under the name of their site, with the time to that site's next check beside the name (example: `<site> • 59s`). The time is replaced by `checking…` while that site's check is running, and by `paused` while checking is paused for the site. A site with no accounts is not shown, and a site whose accounts are all turned off shows only its name. An account whose last check failed is marked with `⚠`, and an account that is paused is marked `(off)`
         - Refresh button - The `⟳` button to the left of each account's name. It checks only that account right away, without checking the site's other accounts, and it works while the site's checking is paused. It is unavailable for an account that is turned off. Nothing happens when the account's site is already being checked or the account is already being checked, and no message is shown when the check finishes
         - Checking pulse - The border of an account's entry pulses, unless **Outline the account being checked on Posts** is off (see [Settings tab](#settings-tab)), while that account's checker or lister is running, whether it was started by the refresh button, by adding the account or by the site's regular check. During a site's regular check only the account being checked pulses, and the pulse stops when its check ends. The pulse is paused while another tab is showing
-        - Settings button - Shown above the **Remove** button while an account is selected, as `<username> Settings`. Opens a popup with the account's settings, and **Close**, or a click outside the popup, closes it
+        - Settings button - Shown above the **Remove** button while an account is selected, as `<username> Settings`. Opens a popup with the account's settings, and the **X** button in the top right corner of the popup, or a click outside the popup, closes it
             - Check priority - A dropdown with **Highest**, **High**, **Normal**, **Low** and **Lowest**, each with the site's interval for it, for example `Normal (every 15 minutes)`. A new account starts at **Normal**. It is saved as soon as it is picked, and when the new interval is shorter the account's next check is brought forward to fit it
         - Remove button - Shown at the bottom of the sidebar while an account is selected, as `Remove <username>`. Pressing it stops watching that account right away, without asking, and the sidebar goes back to **All accounts**. The posts that were already found are removed from the list too, along with their thumbnails. Downloaded files stay where they were saved
         - **Check all now** - Checks every site right away
@@ -1940,7 +1946,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - A new install does not open it
     - A version that was installed before this feature existed opens it once
     - It opens for release candidates too
-- **Close** button - Closes the window and records that this version's changelog was shown. If jj-dlp is closed without pressing it, the window opens again at the next launch
+- **X** button - Shown in the top right corner of the window. It, or a click outside the window, closes the window and records that this version's changelog was shown. If jj-dlp is closed without closing the window, it opens again at the next launch
 - What's new button - In the Updates card in Settings. Opens the window again at any time
 - `changelog_seen.json` - Holds `version`, the version whose changelog was last shown. Deleting it while the other files exist makes the window open at the next launch (see [Settings](#settings))
 
@@ -2177,7 +2183,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Files in the config folder
     - `settings.json` - Holds the global output folder, the recording limit, the global notification settings, the global video and image player commands and the web UI settings (see [Web UI](#web-ui))
     - `sites.json` - Holds the sites, including each site's **Stream ended after (minutes)** setting, restart warning settings, command output setting, interrupt and error warning switches, flash switches, interrupt and error patterns, site color, recording subfolder layout, recording file check times, split settings, upgrade quality setting, restart stalled recordings setting, quick check settings, video and image player commands and notification settings. A field left blank is saved blank, and its default is applied when it is needed. Each site also has a `site_key` (see [Settings resets](#settings-resets))
-    - `streamers.json` - Holds the streamers, including each streamer's log, subfolder, notification, split, auto-suffix, upgrade quality, quick check, check priority, intro delay, schedule and always record options, and the time each schedule last switched the streamer on and off. The order of the streamers in the file is the priority order (see [Priority](#priority))
+    - `streamers.json` - Holds the streamers, including each streamer's log, subfolder, notification, split, auto-suffix, upgrade quality, quick check, check priority, recorder arguments, intro delay, schedule and always record options, and the time each schedule last switched the streamer on and off. The order of the streamers in the file is the priority order (see [Priority](#priority))
     - `state.json` - Holds the number used for the next site or streamer you add
     - `gui.json` - Holds the theme, the Compact view settings, the Full view column width, the UI scale settings, the **Live first** setting, the **Group by site** setting, the sort option and the sort direction, the remembered window size, the Log tab buffer length, the Log tab color word lists, the **Wrap** setting of the Processes tab output, the **Wrap** setting of the Output sub-tab of the Log tab, the Graphics card settings, the Files tab settings, the **Newest first** and card size settings of the Posts page, and the drives added to the Disk space card, their order and the Disk space display settings
     - `file_owners.json` - Holds the streamer and the site that each recorded file came from, used to group the files on the Files tab (see [Files tab](#files-tab))

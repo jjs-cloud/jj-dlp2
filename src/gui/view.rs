@@ -45,6 +45,7 @@ fn streamer_has_overrides(o: &StreamerOptions) -> bool {
         || o.intro_delay_enabled
         || o.schedule.enabled
         || o.pause_checking
+        || !o.recorder_args.trim().is_empty()
 }
 
 pub(super) fn muted<'a>(s: &Skin, v: impl IntoFragment<'a>) -> Text<'a> {
@@ -360,16 +361,17 @@ impl App {
                 lines = lines.push(t(&s, line.to_string()).size(13));
             }
         }
+        let header = row![
+            iced::widget::text("What's new").font(s.font).size(18).color(s.accent2),
+            Space::new().width(Length::Fill),
+            button(btn_label(&s, "X").size(13))
+                .on_press(Msg::CloseChangelog)
+                .padding([4.0, 10.0])
+                .style(skin::btn(s, BtnKind::Ghost)),
+        ]
+        .align_y(Alignment::Center);
         let card = container(
-            column![
-                iced::widget::text("What's new").font(s.font).size(18).color(s.accent2),
-                scrollable(container(lines).padding([0.0, 12.0])).height(Length::Fill),
-                button(btn_label(&s, "Close").size(13))
-                    .on_press(Msg::CloseChangelog)
-                    .padding([6.0, 14.0])
-                    .style(skin::btn(s, BtnKind::Primary)),
-            ]
-            .spacing(12),
+            column![header, scrollable(container(lines).padding([0.0, 12.0])).height(Length::Fill)].spacing(12),
         )
         .padding(18)
         .width(Length::Fill)
@@ -381,13 +383,8 @@ impl App {
             background: Some(iced::Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.6))),
             ..Default::default()
         };
-        opaque(
-            container(card)
-                .padding(40.0)
-                .center_x(Length::Fill)
-                .center_y(Length::Fill)
-                .style(dim),
-        )
+        let backdrop = container(opaque(card)).padding(40.0).center_x(Length::Fill).center_y(Length::Fill).style(dim);
+        opaque(mouse_area(backdrop).on_press(Msg::CloseChangelog))
     }
 
     fn header(&self, s: Skin) -> Element<'_, Msg> {
@@ -1693,17 +1690,16 @@ impl App {
             None => muted(&s, "This streamer no longer exists.").into(),
         };
         let title = self.settings.streamers.iter().find(|x| x.id == id).map_or("Streamer", |x| x.name.as_str());
-        let card = container(
-            column![
-                iced::widget::text(format!("{} Settings", clip(title, 30))).font(s.font).size(18).color(s.accent2),
-                body,
-                button(btn_label(&s, "Close").size(13))
-                    .on_press(Msg::StreamerSettings(None))
-                    .padding([6.0, 14.0])
-                    .style(skin::btn(s, BtnKind::Primary)),
-            ]
-            .spacing(12),
-        )
+        let header = row![
+            iced::widget::text(format!("{} Settings", clip(title, 30))).font(s.font).size(18).color(s.accent2),
+            Space::new().width(Length::Fill),
+            button(btn_label(&s, "X").size(13))
+                .on_press(Msg::StreamerSettings(None))
+                .padding([4.0, 10.0])
+                .style(skin::btn(s, BtnKind::Ghost)),
+        ]
+        .align_y(Alignment::Center);
+        let card = container(column![header, body].spacing(12))
         .padding(18)
         .width(Length::Fill)
         .max_width(760.0)
@@ -1833,7 +1829,7 @@ impl App {
         ]
         .spacing(8);
         let mut paths = column![muted(&s, format!("Effective path: {path}"))].spacing(2);
-        if effective_layout != FolderLayout::Flat && site.is_some_and(|x| layout::has_absolute_template(&x.recorder_args)) {
+        if effective_layout != FolderLayout::Flat && recorder_hint_or_own(site, &d.recorder_args).is_some_and(layout::has_absolute_template) {
             paths = paths.push(warn_text(&s, ABSOLUTE_TEMPLATE_WARNING));
         }
 
@@ -1864,7 +1860,7 @@ impl App {
         ]
         .spacing(8);
 
-        let suffix_row = row![
+        let inherit_row = row![
             cell(
                 labeled(
                     "Name restarted recordings _partN",
@@ -1872,11 +1868,6 @@ impl App {
                 ),
                 Length::FillPortion(1)
             ),
-            cell(Space::new().into(), Length::FillPortion(2)),
-        ]
-        .spacing(8);
-
-        let upgrade_row = row![
             cell(
                 labeled(
                     "Upgrade quality when available",
@@ -1884,11 +1875,6 @@ impl App {
                 ),
                 Length::FillPortion(1)
             ),
-            cell(Space::new().into(), Length::FillPortion(2)),
-        ]
-        .spacing(8);
-
-        let quick_row = row![
             cell(
                 labeled(
                     "Quick check ended streams",
@@ -1896,9 +1882,29 @@ impl App {
                 ),
                 Length::FillPortion(1)
             ),
-            cell(Space::new().into(), Length::FillPortion(2)),
         ]
         .spacing(8);
+
+        let recorder_hint = site.map_or(DEFAULT_RECORDER_ARGS, |x| x.recorder_or_default());
+        let recorder_copy = if d.recorder_args.is_empty() { recorder_hint.to_string() } else { d.recorder_args.clone() };
+        let recorder_row = labeled(
+            "yt-dlp recorder arguments",
+            row![
+                text_input(recorder_hint, &d.recorder_args)
+                    .on_input(move |v| Msg::StreamerEdit(id, StreamerField::RecorderArgs(v)))
+                    .padding(5)
+                    .size(13)
+                    .style(skin::input(s))
+                    .width(Length::Fill),
+                button(btn_label(&s, "Copy").size(13))
+                    .on_press(Msg::CopyText(recorder_copy))
+                    .padding([5.0, 12.0])
+                    .style(skin::btn(s, BtnKind::Ghost)),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into(),
+        );
 
         let intro_delay = column![
             row![
@@ -1975,9 +1981,8 @@ impl App {
             splitting,
             intro_delay,
             schedule,
-            suffix_row,
-            upgrade_row,
-            quick_row,
+            inherit_row,
+            recorder_row,
             actions,
         ]
         .spacing(6)
@@ -2990,6 +2995,12 @@ impl App {
 const CHECKER_FLAG_WARNING: &str = "Add --dump-json or --simulate: otherwise no live streams can be detected.";
 
 /// Shown when an absolute `--output` path stops the subfolder setting from applying.
+/// The streamer's own recorder arguments when set, else the site's.
+fn recorder_hint_or_own<'a>(site: Option<&'a Site>, own: &'a str) -> Option<&'a str> {
+    let own = own.trim();
+    if own.is_empty() { site.map(|x| x.recorder_or_default()) } else { Some(own) }
+}
+
 const ABSOLUTE_TEMPLATE_WARNING: &str = "The recorder arguments use an absolute --output path, so subfolders are not applied.";
 
 pub(super) fn warn_text<'a>(s: &Skin, v: impl IntoFragment<'a>) -> Text<'a> {

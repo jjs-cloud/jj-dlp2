@@ -678,6 +678,7 @@ pub enum StreamerField {
     QuickCheck(Option<bool>),
     Priority(CheckPriority),
     PauseChecking(bool),
+    RecorderArgs(String),
     Split(Option<bool>),
     SplitMinutes(String),
     IntroEnabled(bool),
@@ -734,6 +735,7 @@ pub struct StreamerDraft {
     pub quick_check: Option<bool>,
     pub priority: CheckPriority,
     pub pause_checking: bool,
+    pub recorder_args: String,
     pub split: Option<bool>,
     pub split_minutes: String,
     pub intro_enabled: bool,
@@ -770,6 +772,7 @@ impl StreamerDraft {
             quick_check: o.quick_check,
             priority: o.priority,
             pause_checking: o.pause_checking,
+            recorder_args: o.recorder_args.clone(),
             split: o.split,
             split_minutes: opt_text(o.split_minutes),
             intro_enabled: o.intro_delay_enabled,
@@ -790,6 +793,7 @@ impl StreamerDraft {
             quick_check: self.quick_check,
             priority: self.priority,
             pause_checking: self.pause_checking,
+            recorder_args: self.recorder_args.trim().to_string(),
             split: self.split,
             split_minutes: self.split_minutes.trim().parse().ok().filter(|m| *m > 0),
             intro_delay_enabled: self.intro_enabled,
@@ -1405,6 +1409,7 @@ impl App {
             }
             StreamerField::Priority(v) => d.priority = v,
             StreamerField::PauseChecking(v) => d.pause_checking = v,
+            StreamerField::RecorderArgs(v) => d.recorder_args = v,
             StreamerField::SplitMinutes(_) | StreamerField::IntroMinutes(_) => {}
             StreamerField::ScheduleEnabled(v) => d.schedule.enabled = v,
             StreamerField::ScheduleMode(v) => d.schedule.mode = v,
@@ -2475,6 +2480,16 @@ mod tests {
         d.stream_checker = StreamChecker::YtDlp;
         let site = d.to_new_site("", false).unwrap();
         assert!(site.gallery_dl_args.is_empty() && site.gallery_dl_exe.is_empty());
+    }
+
+    #[test]
+    fn streamer_recorder_args_round_trip_trimmed_and_default_blank() {
+        let mut d = StreamerDraft::from_options(&StreamerOptions::default());
+        assert!(d.recorder_args.is_empty() && d.to_options().recorder_args.is_empty());
+        d.recorder_args = "  --x {url} ".into();
+        assert_eq!(d.to_options().recorder_args, "--x {url}");
+        let saved = StreamerOptions { recorder_args: "--y".into(), ..Default::default() };
+        assert_eq!(StreamerDraft::from_options(&saved).recorder_args, "--y");
     }
 
     #[test]

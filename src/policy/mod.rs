@@ -1234,7 +1234,7 @@ impl Policy {
     fn override_args(&self, streamer: &Streamer, site: &Site, part: u32) -> Option<String> {
         let layout = streamer.options.folder_layout.unwrap_or(site.folder_layout);
         let dirs = layout::dirs(layout, &site.name, &streamer.name);
-        outpath::recorder_override(site.recorder_or_default(), &dirs, &outpath::sidecar_path(streamer.id), part)
+        outpath::recorder_override(streamer.options.recorder_or_site(site), &dirs, &outpath::sidecar_path(streamer.id), part)
     }
 
     /// Gives the engine each streamer's part 1 recorder arguments.

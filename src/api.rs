@@ -539,6 +539,9 @@ pub struct StreamerOptions {
     /// Stops this streamer from being checked; a recording already running carries on.
     #[serde(default)]
     pub pause_checking: bool,
+    /// Replaces the site's recorder arguments for this streamer; blank inherits them.
+    #[serde(default)]
+    pub recorder_args: String,
 }
 
 /// Whether a schedule runs once or repeats weekly.
@@ -583,6 +586,12 @@ pub struct ScheduleRuns {
 }
 
 impl StreamerOptions {
+    /// The recorder arguments this streamer uses: its own, else the site's.
+    pub fn recorder_or_site<'a>(&'a self, site: &'a Site) -> &'a str {
+        let own = self.recorder_args.trim();
+        if own.is_empty() { site.recorder_or_default() } else { own }
+    }
+
     /// Minutes per part for this streamer; `None` means its recordings are not split.
     pub fn effective_split_minutes(&self, site: &Site) -> Option<u64> {
         match self.split {
@@ -1067,6 +1076,23 @@ mod tests {
         value.as_object_mut().unwrap().remove("pause_checking");
         let o: StreamerOptions = serde_json::from_value(value).unwrap();
         assert!(!o.pause_checking);
+    }
+
+    #[test]
+    fn streamer_options_without_recorder_args_load_as_blank() {
+        let mut value = serde_json::to_value(StreamerOptions::default()).unwrap();
+        value.as_object_mut().unwrap().remove("recorder_args");
+        let o: StreamerOptions = serde_json::from_value(value).unwrap();
+        assert!(o.recorder_args.is_empty());
+    }
+
+    #[test]
+    fn recorder_args_follow_site_unless_overridden() {
+        let site = site_with(false, None);
+        let mut o = StreamerOptions::default();
+        assert_eq!(o.recorder_or_site(&site), site.recorder_or_default());
+        o.recorder_args = "  --x {url} ".into();
+        assert_eq!(o.recorder_or_site(&site), "--x {url}");
     }
 
     #[test]
