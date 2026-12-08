@@ -1684,9 +1684,7 @@ impl App {
     /// The popup with one streamer's settings, over a dimmed page.
     fn streamer_settings_window(&self, s: Skin, id: StreamerId) -> Element<'_, Msg> {
         let body: Element<'_, Msg> = match self.settings.streamers.iter().find(|x| x.id == id) {
-            Some(st) => scrollable(container(self.streamer_settings_panel(s, st)).padding([0.0, 12.0]))
-                .height(Length::Fill)
-                .into(),
+            Some(st) => scrollable(container(self.streamer_settings_panel(s, st)).padding([0.0, 12.0])).into(),
             None => muted(&s, "This streamer no longer exists.").into(),
         };
         let title = self.settings.streamers.iter().find(|x| x.id == id).map_or("Streamer", |x| x.name.as_str());
@@ -1703,7 +1701,6 @@ impl App {
         .padding(18)
         .width(Length::Fill)
         .max_width(760.0)
-        .height(Length::Fill)
         .max_height(640.0)
         .style(skin::card(s, None));
         let dim = |_: &iced::Theme| container::Style {
