@@ -41,7 +41,6 @@ fn streamer_has_overrides(o: &StreamerOptions) -> bool {
         || o.upgrade_quality.is_some()
         || o.quick_check.is_some()
         || o.split.is_some()
-        || o.priority != CheckPriority::Normal
         || o.intro_delay_enabled
         || o.schedule.enabled
         || o.pause_checking
@@ -334,17 +333,18 @@ impl App {
             .height(Length::Fill)
             .style(skin::app_bg(s))
             .into();
-        if self.changelog_open {
-            stack([base, self.changelog_window(s)]).into()
+        let popup: Element<'_, Msg> = if self.changelog_open {
+            self.changelog_window(s)
         } else if let Some(id) = self.streamer_settings {
-            stack([base, self.streamer_settings_window(s, id)]).into()
+            self.streamer_settings_window(s, id)
         } else if let Some(id) = self.priority_menu {
-            stack([base, self.priority_menu_window(s, id)]).into()
+            self.priority_menu_window(s, id)
         } else if let Some(key) = &self.posts.account_settings {
-            stack([base, self.account_settings_window(s, key)]).into()
+            self.account_settings_window(s, key)
         } else {
-            base
-        }
+            Space::new().into()
+        };
+        stack([base, popup]).into()
     }
 
     /// The "What's new" window: the full changelog over a dimmed page.
@@ -1656,8 +1656,8 @@ impl App {
                 let secs = site.map_or(LIVE_INTERVAL_DEFAULTS[st.options.priority.rank()], |x| x.interval_for(st.options.priority));
                 button(btn_label(&s, interval_short(secs)).size(12).width(Length::Fill).align_x(iced::alignment::Horizontal::Center))
                     .on_press(Msg::PriorityMenu(Some(id)))
-                    .width(Length::Fixed(50.0))
-                    .padding([5.0, 6.0])
+                    .width(Length::Fixed(36.0))
+                    .padding([5.0, 3.0])
                     .style(skin::btn(s, BtnKind::Ghost))
             },
             button(btn_label(&s, "Settings").size(12))
