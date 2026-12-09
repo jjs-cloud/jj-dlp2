@@ -632,7 +632,7 @@ impl App {
             PostsMsg::OpenPage(id) => self.posts_send(PostsCommand::OpenPage(id)),
             PostsMsg::OpenProfile(id) => self.posts_send(PostsCommand::OpenProfile(id)),
             PostsMsg::ToggleViewed(id) => {
-                let viewed = self.posts.posts.iter().find(|p| p.id == id).is_some_and(|p| p.viewed);
+                let viewed = self.posts.posts.iter().find(|p| p.id == id).is_some_and(|p| p.viewed || p.opened_at.is_some());
                 self.posts_send(PostsCommand::SetViewed { ids: vec![id], viewed: !viewed });
             }
             PostsMsg::ToggleStar(id) => {

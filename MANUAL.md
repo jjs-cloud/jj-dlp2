@@ -1121,7 +1121,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - **Cancel** - Shown in place of **Save** and **Retry** while a post is `Queued` or `Downloading…`. Stops the download, deletes the unfinished files of the post and puts the post back to `Not saved`, without an error
         - Error - Any error text shown on a post goes away 10 seconds after it appears, whatever caused it. A post that failed stays `Failed`, and **Retry** is still available
         - **Open** - Opens the downloaded post in the site's video player, else the global one, else your default app. A photo is opened in the site's image player, else the global one, else your default image viewer (see [Player commands](#player-commands)). When the post has not been downloaded, it plays the post's stream link while **Open m3u8 instead of site** is on for the site, and otherwise opens the post's page (see [Open m3u8 instead of site](#open-m3u8-instead-of-site))
-        - **Viewed** and **Unview**, the star, **Page**, **Folder** and **Delete** - Mark the post, keep it, open its page, show it in your file manager, or send its file to the recycle bin
+        - **Viewed** and **Unview**, the star, **Page**, **Folder** and **Delete** - Mark the post, keep it, open its page, show it in your file manager, or send its file to the recycle bin. The button reads **Unview** while the post is viewed or dimmed after being opened
             - Starring a post adds it to the **Starred** list and keeps it from [Auto-delete](#auto-delete)
             - **Delete** keeps the post in the list and puts it back to `Not saved`, with its thumbnail kept. **Save** downloads it again
             - **Delete** also removes the folder the file was in when it is left empty. The download folder itself is never removed
@@ -1131,7 +1131,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Opening a post - A post that is opened is dimmed at once and stays in the **Unviewed** list until the list is switched, either to **Viewed**, **Starred** or **Failed** in the sidebar or to another tab. Then every opened post is moved to the viewed posts
     - Only applies while **Mark a post viewed when it is opened** is on for the site
     - A post that is played from its stream link is dimmed once the player has started
-    - A dimmed post is kept dimmed when jj-dlp is closed, and is moved the next time the list or the tab is switched. **Viewed** and **Unview** also stop a post from being dimmed
+    - A dimmed post is kept dimmed when jj-dlp is closed, and is moved the next time the list or the tab is switched. Clicking **Unview** on a dimmed post removes the dimming and changes the button back to **Viewed**
 - First check of an account - The posts found on an account's first check are shown as unviewed, whether or not they are downloaded
     - While **Download existing posts when an account is first checked** is off, they are listed as `Not saved` and are not downloaded. They can be downloaded with **Save**
     - No notification is sent for the first check of an account

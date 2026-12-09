@@ -430,10 +430,10 @@ impl App {
         let title = container(t(&s, caption).size(12)).height(32).clip(true);
 
         let id = &post.id;
-        let (seen_label, seen_kind) = if post.viewed { ("Unview", BtnKind::Ghost) } else { ("Viewed", BtnKind::Ghost) };
+        let seen_label = if post.viewed || post.opened_at.is_some() { "Unview" } else { "Viewed" };
         let row1 = row![
             card_btn(s, "Open", PostsMsg::Play(id.clone()), BtnKind::Primary),
-            card_btn(s, seen_label, PostsMsg::ToggleViewed(id.clone()), seen_kind),
+            card_btn(s, seen_label, PostsMsg::ToggleViewed(id.clone()), BtnKind::Ghost),
         ]
         .spacing(6);
         let star = card_btn(
