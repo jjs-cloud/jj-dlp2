@@ -3,7 +3,7 @@
 use super::posts::{AccountKey, AddOption, AddTarget, PostsMsg, Section, SiteDraft, SiteField, NEW_SITE};
 use super::prefs;
 use super::skin::{self, BtnKind, Skin};
-use super::view::{btn_label, card_box, chip, clip, fmt_ago, muted, t, warn_text};
+use super::view::{btn_label, chip, clip, fmt_ago, muted, t, warn_text};
 use super::{priority_choices, App, Msg, PriorityChoice};
 use crate::api::CheckPriority;
 use crate::policy::posts::{self, PhotoDownloader, Post, PostLister, PostSite, PostState, Preset, VideoDownloader};
@@ -15,8 +15,8 @@ use iced::{Alignment, Background, Border, Color, ContentFit, Element, Length};
 const SIDEBAR_W: f32 = 210.0;
 const GAP: f32 = 10.0;
 const CARD_PAD: f32 = 8.0;
-/// Two 13px lines at the default 1.3 line height plus 8px padding top and bottom.
-const ARGS_BOX_H: f32 = 13.0 * 1.3 + 16.0;
+/// One 13px line at the default 1.3 line height plus 5px padding top and bottom.
+const ARGS_BOX_H: f32 = 13.0 * 1.3 + 10.0;
 /// Window width taken by the page padding, the sidebar gap and the scrollbar.
 const CHROME_W: f32 = 36.0 + 12.0 + 26.0;
 
@@ -471,7 +471,7 @@ impl App {
         let picker = pick_list(options, selected, |o: AddOption| send(PostsMsg::PickSettingsSite(o.target))).placeholder("Site").padding(8).text_size(13).width(240);
         let status = muted(&s, p.status_text(self.now).unwrap_or(""));
 
-        let mut col = Column::new().spacing(12).padding(iced::Padding { right: 8.0, ..Default::default() });
+        let mut col = Column::new().spacing(10).padding(iced::Padding { right: 8.0, ..Default::default() });
         col = col.push(row![picker, status].spacing(10).align_y(Alignment::Center));
         match target {
             Some(AddTarget::Template(Preset::Blank)) => {
@@ -642,7 +642,7 @@ impl App {
             ),
             downloaders,
         ]
-        .spacing(10);
+        .spacing(6);
 
         let toggles = Row::new()
             .spacing(16)
@@ -698,7 +698,7 @@ impl App {
                 let blank = container(Space::new()).width(Length::Fill).height(ARGS_BOX_H).style(skin::card(s, None));
                 return column![muted(&s, label), row![blank, copy(copied)].spacing(8).align_y(Alignment::Center)].spacing(2).into();
             }
-            let ed = editor(content).placeholder(hint).font(s.font).size(13).padding(8).height(ARGS_BOX_H).style(skin::editor(s));
+            let ed = editor(content).placeholder(hint).font(s.font).size(13).padding(5).height(ARGS_BOX_H).style(skin::editor(s));
             let ed = ed.on_action(move |a| send(PostsMsg::Site(id, f(a))));
             column![muted(&s, label), row![ed, copy(copied)].spacing(8).align_y(Alignment::Center)].spacing(2).into()
         };
@@ -746,7 +746,7 @@ impl App {
             ),
             actions,
         ]
-        .spacing(10);
+        .spacing(6);
         if let Some(site) = saved.filter(|site| site.key().is_none()) {
             let mut remove: Row<'a, Msg> = row![Space::new().width(Length::Fill)].spacing(10).align_y(Alignment::Center);
             if self.posts.confirm_remove == Some(id) {
@@ -761,6 +761,6 @@ impl App {
             }
             body = body.push(remove);
         }
-        card_box(s, body)
+        container(body).padding(10).width(Length::Fill).style(skin::card(s, None)).into()
     }
 }
