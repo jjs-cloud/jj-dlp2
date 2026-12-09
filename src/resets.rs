@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 14;
+pub const CONFIG_REV: u32 = 15;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -107,6 +107,8 @@ pub const RESETS: &[Reset] = &[
     // Sets the Youtube Shorts listing arguments (lists the /shorts tab) and profile URL template (no /shorts) to the template values; accounts built from the old template follow it.
     Reset::always(14, Key::Posts(PostsField::CheckerArgs)).site(SiteKey::YoutubeShorts),
     Reset::always(14, Key::Posts(PostsField::UrlTemplate)).site(SiteKey::YoutubeShorts),
+    // Sets the Snapchat posts site's gallery-dl listing arguments to the template value (live story only, custom extractor loaded with --extractors).
+    Reset::always(15, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Snapchat),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.

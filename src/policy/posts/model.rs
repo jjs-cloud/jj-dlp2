@@ -37,8 +37,8 @@ const TWITTER_X_GALLERY_DL_ARGS: &str = "--verbose --cookies-from-browser firefo
 const INSTAGRAM_GALLERY_DL_ARGS: &str = "--verbose --cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-12 {url}";
 /// Fast check arguments of the Instagram template: the newest post.
 const INSTAGRAM_GALLERY_DL_FAST_ARGS: &str = "--verbose --cookies-from-browser firefox --resolve-json --option include=posts --option pinned=false --post-range 1-1 {url}";
-/// Snapchat listing arguments: the profile page, whose first message holds the live story.
-const SNAPCHAT_GALLERY_DL_ARGS: &str = "--verbose --cookies-from-browser firefox --dump-json --range 1-1 {url}";
+/// Snapchat listing arguments: the live story's snaps, read by the custom extractor next to gallery-dl (`{gallery_dl_dir}`).
+const SNAPCHAT_GALLERY_DL_ARGS: &str = r#"--verbose --cookies-from-browser firefox --dump-json --extractors "{gallery_dl_dir}/gallery-dl-custom" --filter "highlight is False" {url}"#;
 /// gallery-dl download arguments used when a site's own are blank; `{url}` is the post URL.
 pub const DEFAULT_GALLERY_DL_DOWNLOAD_ARGS: &str = "--cookies-from-browser firefox {url}";
 /// gallery-dl path used when a site's own is blank: the bundled binary on Windows/Linux, else PATH.
@@ -830,21 +830,31 @@ pub fn checker_cmd(site: &PostSite, url: &str) -> Vec<String> {
     expand(site.checker_or_default(), url, "")
 }
 
-/// Replaces `{url}` with the account's profile URL.
-fn expand_gallery(template: &str, url: &str) -> Vec<String> {
+/// The folder of the resolved gallery-dl executable; `.` when it has none.
+fn gallery_dl_dir(exe: &str) -> String {
+    let resolved = crate::engine::exepath::resolve(exe).exe;
+    match Path::new(&resolved).parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir.to_string_lossy().into_owned(),
+        _ => ".".to_string(),
+    }
+}
+
+/// Replaces `{url}` with the account's profile URL and `{gallery_dl_dir}` with the folder of the gallery-dl executable.
+fn expand_gallery(template: &str, url: &str, exe: &str) -> Vec<String> {
     let profile = super::gallerydl::profile_url(url);
-    tokenize(template).into_iter().map(|t| t.replace("{url}", &profile)).collect()
+    let dir = if template.contains("{gallery_dl_dir}") { gallery_dl_dir(exe) } else { String::new() };
+    tokenize(template).into_iter().map(|t| t.replace("{url}", &profile).replace("{gallery_dl_dir}", &dir)).collect()
 }
 
 /// gallery-dl arguments that list the posts of a profile URL.
 pub fn gallery_cmd(site: &PostSite, url: &str) -> Vec<String> {
-    expand_gallery(site.gallery_dl_args_or_default(), url)
+    expand_gallery(site.gallery_dl_args_or_default(), url, site.gallery_dl_exe_or_default())
 }
 
 /// gallery-dl arguments of the fast check; `None` while it is off or has no arguments.
 pub fn gallery_fast_cmd(site: &PostSite, url: &str) -> Option<Vec<String>> {
     let args = site.gallery_dl_fast_args.trim();
-    (site.gallery_dl_fast && !args.is_empty()).then(|| expand_gallery(args, url))
+    (site.gallery_dl_fast && !args.is_empty()).then(|| expand_gallery(args, url, site.gallery_dl_exe_or_default()))
 }
 
 /// gallery-dl arguments that download one post into `dir` as `{stem}_N.ext`, capped at `max_mb`.
@@ -1155,9 +1165,22 @@ mod tests {
         assert_eq!(site.account_from_input("https://www.snapchat.com/@carlyjoy.b").unwrap().name, "carlyjoy.b");
         let args = gallery_cmd(&site, "https://www.snapchat.com/@charli/");
         assert_eq!(args.last().map(String::as_str), Some("https://www.snapchat.com/@charli"));
-        assert!(args.iter().any(|a| a == "--range") && args.iter().any(|a| a == "1-1"));
-        assert!(!args.iter().any(|a| a == "--post-range"));
+        assert!(!args.iter().any(|a| a == "--range" || a == "--post-range"));
+        let filter = args.iter().position(|a| a == "--filter").unwrap();
+        assert_eq!(args[filter + 1], "highlight is False");
+        let sources = args.iter().position(|a| a == "--extractors").unwrap();
+        assert!(args[sources + 1].ends_with("/gallery-dl-custom") && !args[sources + 1].contains('{'));
         assert_eq!(PostSite::default().video_downloader, VideoDownloader::YtDlp);
+    }
+
+    #[test]
+    fn gallery_dl_dir_token_is_the_executable_folder() {
+        let mut site = PostSite::from_preset(Preset::Snapchat);
+        site.gallery_dl_exe = "/opt/gdl/gallery-dl".into();
+        let args = gallery_cmd(&site, "https://www.snapchat.com/@charli");
+        assert!(args.contains(&"/opt/gdl/gallery-dl-custom".to_string()));
+        site.gallery_dl_exe = "gallery-dl".into();
+        assert!(gallery_cmd(&site, "https://www.snapchat.com/@charli").contains(&"./gallery-dl-custom".to_string()));
     }
 
     #[test]

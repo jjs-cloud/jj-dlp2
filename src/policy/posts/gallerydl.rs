@@ -255,33 +255,30 @@ fn add_instagram(posts: &mut Vec<GalleryPost>, user: &str, url: Option<&str>, me
     }
 }
 
-/// Adds one post per live-story snap of a Snapchat profile header to `posts`.
-fn add_snapchat(posts: &mut Vec<GalleryPost>, user: &str, meta: &Value) {
+/// Adds one post for a live-story snap (a file message with `highlight` false) of a Snapchat profile to `posts`.
+fn add_snapchat(posts: &mut Vec<GalleryPost>, user: &str, url: Option<&str>, meta: &Value) {
+    if meta.get("highlight").and_then(Value::as_bool) != Some(false) {
+        return;
+    }
     if meta.get("user").and_then(Value::as_str).is_some_and(|o| !o.eq_ignore_ascii_case(user)) {
         return;
     }
-    let Some(snaps) = meta.pointer("/story/snapList").and_then(Value::as_array) else { return };
-    for (i, snap) in snaps.iter().enumerate() {
-        let value = |k: &str| snap.get(k).and_then(|v| v.get("value")).and_then(Value::as_str).filter(|s| !s.is_empty());
-        let media = snap.pointer("/snapUrls/mediaUrl").and_then(Value::as_str).filter(|u| !u.is_empty());
-        let (Some(id), Some(media)) = (value("snapId"), media) else { continue };
-        if posts.iter().any(|p| p.id == id) {
-            continue;
-        }
-        let video = snap.get("snapMediaType").and_then(Value::as_i64) == Some(1);
-        let position = snap.get("snapIndex").and_then(Value::as_u64).unwrap_or(i as u64) + 1;
-        posts.push(GalleryPost {
-            id: id.to_string(),
-            url: format!("https://www.snapchat.com/@{user}/{id}"),
-            posted_at: value("timestampInSec").and_then(|t| t.parse().ok()),
-            has_video: video,
-            photos: if video { Vec::new() } else { vec![media.to_string()] },
-            thumb: snap.pointer("/snapUrls/mediaPreviewUrl/value").and_then(Value::as_str).map(str::to_string),
-            video: video.then(|| media.to_string()),
-            num: u32::try_from(position).unwrap_or(0),
-            ..Default::default()
-        });
+    let id = meta.get("id").and_then(Value::as_str).filter(|s| !s.is_empty());
+    let (Some(id), Some(media)) = (id, url.filter(|u| !u.is_empty())) else { return };
+    if posts.iter().any(|p| p.id == id) {
+        return;
     }
+    let video = meta.get("type").and_then(Value::as_str) == Some("video");
+    posts.push(GalleryPost {
+        id: id.to_string(),
+        url: format!("https://www.snapchat.com/@{user}/{id}"),
+        posted_at: meta.get("date").and_then(Value::as_str).and_then(date_secs),
+        has_video: video,
+        photos: if video { Vec::new() } else { vec![media.to_string()] },
+        video: video.then(|| media.to_string()),
+        num: meta.get("num").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).unwrap_or(0),
+        ..Default::default()
+    });
 }
 
 /// The posts of `user` in `gallery-dl --dump-json` or `--resolve-json` output, in listing order without repeats.
@@ -304,7 +301,7 @@ pub fn parse_listing(json: &str, user: &str) -> Result<Vec<GalleryPost>, String>
         let Some(meta) = meta else { continue };
         match meta.get("category").and_then(Value::as_str) {
             Some("instagram") => add_instagram(&mut posts, user, url, meta),
-            Some("snapchat") if kind == Some(2) => add_snapchat(&mut posts, user, meta),
+            Some("snapchat") if kind == Some(3) => add_snapchat(&mut posts, user, url, meta),
             Some("snapchat") => {}
             Some("twitter") | None => add_tweet(&mut posts, user, url, meta),
             Some(other) => unsupported = Some(other.to_string()),
@@ -371,6 +368,13 @@ pub fn fast_result(listed: &[GalleryPost], stored: &str) -> FastResult {
         Some(id) if id == stored => FastResult::Unchanged,
         Some(_) => FastResult::Changed,
     }
+}
+
+/// The warning gallery-dl prints when an extractor folder could not be loaded, if any.
+pub fn module_warning(stderr: &str) -> Option<String> {
+    let line = stderr.lines().map(str::trim).find(|l| l.contains("Unable to load modules"))?;
+    let msg = line.split_once("[warning]").map_or(line, |(_, rest)| rest).trim();
+    Some(msg.chars().take(220).collect())
 }
 
 /// The most useful error line of gallery-dl's output, if it printed one.
@@ -510,43 +514,52 @@ mod tests {
     }
 
     const SNAPCHAT: &str = r#"[
-      [2, {"category": "snapchat", "subcategory": "user", "user": "Charli", "story": {"snapList": [
-        {"snapId": {"value": "S1"}, "snapIndex": 0, "snapMediaType": 1, "timestampInSec": {"value": "1796103170"}, "snapUrls": {"mediaUrl": "https://cdn.example/v1", "mediaPreviewUrl": {"value": "https://cdn.example/p1"}}},
-        {"snapId": {"value": "S2"}, "snapIndex": 1, "snapMediaType": 0, "timestampInSec": {"value": "1796103170"}, "snapUrls": {"mediaUrl": "https://cdn.example/i2", "mediaPreviewUrl": {"value": "https://cdn.example/p2"}}},
-        {"snapId": {"value": "S0"}, "snapIndex": 2, "snapMediaType": 0, "timestampInSec": {"value": "1796100000"}, "snapUrls": {"mediaUrl": "https://cdn.example/i0"}},
-        {"snapId": {"value": ""}, "snapIndex": 3, "snapMediaType": 0, "timestampInSec": {"value": "1"}, "snapUrls": {"mediaUrl": "https://cdn.example/x"}}
-      ]}}],
-      [3, "https://cdn.example/avatar", {"category": "snapchat", "type": "avatar", "num": 0, "id": "charli"}]
+      [2, {"category": "snapchat", "subcategory": "user", "user": "Charli", "activeStory": {"lastSnapId": "S3", "postedAtMs": 1796103170000, "snapCount": 3}}],
+      [3, "https://cdn.example/avatar", {"category": "snapchat", "type": "avatar", "num": 0, "id": "charli", "user": "Charli"}],
+      [3, "https://cdn.example/v1", {"category": "snapchat", "type": "video", "highlight": false, "num": 1, "id": "S1", "date": "2026-12-01 05:32:50", "user": "Charli"}],
+      [3, "https://cdn.example/i2", {"category": "snapchat", "type": "image", "highlight": false, "num": 2, "id": "S2", "date": "2026-12-01 05:32:50", "user": "Charli"}],
+      [3, "https://cdn.example/i3", {"category": "snapchat", "type": "image", "highlight": false, "num": 3, "id": "S3", "date": "2026-12-01 05:32:50", "user": "Charli"}],
+      [3, "https://cdn.example/i3", {"category": "snapchat", "type": "image", "highlight": false, "num": 4, "id": "S3", "date": "2026-12-01 05:32:50", "user": "Charli"}],
+      [3, "https://cdn.example/h1", {"category": "snapchat", "type": "image", "highlight": true, "num": 1, "id": "H1", "date": "2026-11-20 10:00:00", "user": "Charli"}],
+      [3, "https://cdn.example/sp", {"category": "snapchat", "type": "video", "num": 1, "id": "SP1", "user": "Charli"}],
+      [3, "https://cdn.example/nourl", {"category": "snapchat", "type": "image", "highlight": false, "num": 5, "id": "", "user": "Charli"}]
     ]"#;
 
     #[test]
     fn snapchat_listing_gives_one_post_per_story_snap() {
         let posts = parse_listing(SNAPCHAT, "charli").unwrap();
-        assert_eq!(posts.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["S1", "S2", "S0"]);
+        assert_eq!(posts.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["S1", "S2", "S3"]);
         let video = &posts[0];
         assert_eq!((video.has_video, video.photos.is_empty(), video.video.as_deref(), video.num), (true, true, Some("https://cdn.example/v1"), 1));
-        assert_eq!((video.url.as_str(), video.posted_at, video.thumb.as_deref()), ("https://www.snapchat.com/@charli/S1", Some(1796103170), Some("https://cdn.example/p1")));
+        assert_eq!((video.url.as_str(), video.posted_at, video.thumb.as_deref()), ("https://www.snapchat.com/@charli/S1", Some(1796103170), None));
         let photo = &posts[1];
         assert_eq!((photo.has_video, photo.video.as_deref(), photo.num), (false, None, 2));
         assert_eq!(photo.photos, ["https://cdn.example/i2"]);
         assert!(photo.has_media() && video.has_media());
-        assert_eq!(posts[2].thumb_url().as_deref(), Some("https://cdn.example/i0"));
+        assert_eq!(posts[2].thumb_url().as_deref(), Some("https://cdn.example/i3"));
     }
 
     #[test]
     fn snapchat_posts_sort_by_time_then_position() {
         let posts = parse_listing(SNAPCHAT, "charli").unwrap();
-        assert_eq!(latest_id(&posts).as_deref(), Some("S2"));
+        assert_eq!(latest_id(&posts).as_deref(), Some("S3"));
         let ids = |(posts, _): (Vec<GalleryPost>, usize)| posts.into_iter().map(|p| p.id).collect::<Vec<_>>();
-        assert_eq!(ids(batch(posts.clone(), false)), ["S2", "S1", "S0"]);
-        assert_eq!(ids(batch(posts, true)), ["S0", "S1", "S2"]);
+        assert_eq!(ids(batch(posts.clone(), false)), ["S3", "S2", "S1"]);
+        assert_eq!(ids(batch(posts, true)), ["S1", "S2", "S3"]);
     }
 
     #[test]
     fn snapchat_without_a_story_or_of_another_user_lists_nothing() {
-        let none = r#"[[2, {"category": "snapchat", "user": "charli", "story": null}], [3, "https://cdn.example/a", {"category": "snapchat", "type": "avatar"}]]"#;
+        let none = r#"[[2, {"category": "snapchat", "user": "charli", "activeStory": null}]]"#;
         assert_eq!(parse_listing(none, "charli"), Ok(Vec::new()));
         assert_eq!(parse_listing(SNAPCHAT, "someoneelse"), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn module_warning_names_the_folder_that_failed() {
+        let stderr = "[gallery-dl][debug] Version 1.32.20\n[gallery-dl][warning] Unable to load modules from C:\\x\\gallery-dl-custom (FileNotFoundError: gone)\n";
+        assert_eq!(module_warning(stderr).as_deref(), Some("Unable to load modules from C:\\x\\gallery-dl-custom (FileNotFoundError: gone)"));
+        assert_eq!(module_warning("[gallery-dl][debug] fine"), None);
     }
 
     #[test]

@@ -371,7 +371,7 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
         Err(e) => return fail(report, gallerydl::error_line(&stderr).unwrap_or(e)),
     };
     if listed.is_empty() {
-        let error = gallerydl::error_line(&stderr);
+        let error = gallerydl::error_line(&stderr).or_else(|| gallerydl::module_warning(&stderr));
         if error.is_none() && matches!(source, Source::Snapchat(_)) && out.status.success() && !out.stdout.is_empty() {
             return report;
         }

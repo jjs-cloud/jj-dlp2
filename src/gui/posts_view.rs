@@ -617,7 +617,7 @@ impl App {
             ]
             .spacing(8),
             input_when(
-                "gallery-dl listing arguments ({url} = profile URL)",
+                "gallery-dl listing arguments ({url} = profile URL, {gallery_dl_dir} = gallery-dl folder)",
                 posts::DEFAULT_GALLERY_DL_ARGS,
                 &d.gallery_args,
                 SiteField::GalleryArgs,
