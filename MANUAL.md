@@ -1141,6 +1141,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Each account is checked on the interval of its check priority, and only one check runs at a time for each website, so a check that takes a long time on one site does not delay the others. **Check all now** checks every site right away, one account after another, without waiting for its turn
         - The interval is counted from when the account's check has finished
         - A site's accounts are checked one after another, with one yt-dlp command for each account, and the sidebar shows which account is being checked (see [Posts](#posts))
+- Reading the listing - jj-dlp reads each JSON line that `--dump-json` prints. With `--print-traffic`, yt-dlp can print that line on the same line as a traffic line, and jj-dlp still finds it
 - Post lister - For a site whose **Post lister** is not **yt-dlp**, an account's posts are found by the lister instead of by the checker command, and each file is downloaded by what the **Photo Downloader** and **Video Downloader** dropdowns choose, one at a time per site (see [Post lister](#post-lister))
 - TikTok Photos scraper - For a site with the **Use TikTok Photos scraper** switch turned on, a TikTok post that is a photo post is downloaded from its page instead of by yt-dlp (see [TikTok photos scraper](#tiktok-photos-scraper))
 - Downloads - Posts are downloaded in the background, a couple at a time, while **Download new posts automatically** is on for the site

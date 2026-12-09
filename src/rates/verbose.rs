@@ -58,12 +58,25 @@ pub fn count_lines<'a>(tool: Tool, lines: impl Iterator<Item = &'a str>) -> u32 
     }
 }
 
-/// Lines of `bytes` that are not verbose output.
+/// The JSON object a verbose line ends with, as `--print-traffic` can leave a dump line glued to a traffic line.
+fn glued_json(line: &str) -> Option<&str> {
+    let text = line.trim_end();
+    text.match_indices('{')
+        .filter(|(i, _)| *i > 0 && !text[..*i].ends_with(char::is_whitespace))
+        .find(|(i, _)| serde_json::from_str::<serde_json::Value>(&text[*i..]).is_ok_and(|v| v.is_object()))
+        .map(|(i, _)| &text[i..])
+}
+
+/// Lines of `bytes` that are not verbose output, plus any JSON object glued to a verbose line.
 fn without_verbose(bytes: &[u8]) -> Vec<u8> {
     let mut kept = Vec::with_capacity(bytes.len());
     for line in bytes.split_inclusive(|b| *b == b'\n') {
-        if !is_verbose_line(&String::from_utf8_lossy(line)) {
+        let text = String::from_utf8_lossy(line);
+        if !is_verbose_line(&text) {
             kept.extend_from_slice(line);
+        } else if let Some(json) = glued_json(&text) {
+            kept.extend_from_slice(json.as_bytes());
+            kept.push(b'\n');
         }
     }
     kept
@@ -126,5 +139,12 @@ send: b'GET /api/channel/hls/w.m3u8?token=x HTTP/1.1\\r\\n'";
     fn without_verbose_keeps_other_lines() {
         let text = b"ok\n[debug] x\nERROR: bad\n";
         assert_eq!(without_verbose(text), b"ok\nERROR: bad\n");
+    }
+
+    #[test]
+    fn json_glued_to_a_traffic_line_is_kept() {
+        let json = r#"{"id":"abc","url":"https://x.test/v"}"#;
+        let text = format!("header: CSP: img-src a;report-uri https://x.test/image{json}\n\nheader: Report-To: {{\"group\":\"g\"}}\nsend: b'[{{\"a\": 1}}]'\nok\n");
+        assert_eq!(without_verbose(text.as_bytes()), format!("{json}\n\nok\n").into_bytes());
     }
 }

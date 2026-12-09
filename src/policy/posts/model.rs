@@ -249,8 +249,24 @@ pub fn tiktok_video_owner(input: &str) -> Option<(String, String)> {
 
 /// The `channel_id` of one line of yt-dlp `--dump-json` output.
 pub fn channel_id_of(line: &str) -> Option<String> {
-    let v: Value = serde_json::from_str(line.trim()).ok()?;
-    v.get("channel_id")?.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+    json_objects(line).iter().find_map(|v| v.get("channel_id")?.as_str().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string))
+}
+
+/// The JSON objects in a line, including one that `--print-traffic` output left on the same line.
+fn json_objects(line: &str) -> Vec<Value> {
+    let (mut found, mut rest) = (Vec::new(), line);
+    while let Some(i) = rest.find('{') {
+        let mut stream = serde_json::Deserializer::from_str(&rest[i..]).into_iter::<Value>();
+        match stream.next() {
+            Some(Ok(v)) => {
+                let used = stream.byte_offset();
+                found.push(v);
+                rest = &rest[i + used..];
+            }
+            _ => rest = &rest[i + 1..],
+        }
+    }
+    found
 }
 
 impl Account {
@@ -765,11 +781,11 @@ pub struct Entry {
 
 /// Parses one line of yt-dlp `--dump-json` output; `None` when it has no id or URL.
 pub fn parse_entry(line: &str) -> Option<Entry> {
-    let line = line.trim();
-    if !line.starts_with('{') {
-        return None;
-    }
-    let v: Value = serde_json::from_str(line).ok()?;
+    json_objects(line).iter().find_map(entry_of)
+}
+
+/// Builds an entry from one JSON object; `None` when it has no id or URL.
+fn entry_of(v: &Value) -> Option<Entry> {
     let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
     let id = match v.get("id")? {
         Value::String(s) if !s.is_empty() => s.clone(),
@@ -781,7 +797,7 @@ pub fn parse_entry(line: &str) -> Option<Entry> {
     let thumb_url = text("thumbnail").map(str::to_string).or_else(|| {
         v.get("thumbnails")?.as_array()?.iter().rev().find_map(|t| t.get("url")?.as_str().map(str::to_string))
     });
-    let (posted_at, duration) = time_fields(&v);
+    let (posted_at, duration) = time_fields(v);
     Some(Entry { id, url, title, thumb_url, posted_at, duration, image_urls: Vec::new(), video_url: None, num: 0, photo: false })
 }
 
@@ -938,6 +954,21 @@ mod tests {
         assert_eq!((e.posted_at, e.duration), (Some(1700000000), Some(12)));
         assert!(parse_entry("not json").is_none());
         assert!(parse_entry(r#"{"id":"1"}"#).is_none());
+    }
+
+    #[test]
+    fn entry_is_found_after_traffic_text_on_the_same_line() {
+        let json = r#"{"id":"abc","url":"https://www.youtube.com/watch?v=abc","title":"t","duration":334}"#;
+        let glued = format!("header: Permissions-Policy: ch-ua-arch=*{json}");
+        let e = parse_entry(&glued).unwrap();
+        assert_eq!((e.id.as_str(), e.title.as_str(), e.duration), ("abc", "t", Some(334)));
+        assert_eq!(parse_entry(&format!("{json} trailing text")).unwrap().id, "abc");
+        assert!(parse_entry(r#"header: Report-To: {"group":"youtube_main","endpoints":[{"url":"https://x.test"}]}"#).is_none());
+    }
+
+    #[test]
+    fn channel_id_is_found_after_traffic_text_on_the_same_line() {
+        assert_eq!(channel_id_of(r#"header: X: y{"id":"1","channel_id":"MS4w"}"#), Some("MS4w".into()));
     }
 
     #[test]
