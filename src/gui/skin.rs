@@ -360,6 +360,20 @@ pub fn brighten(c: Color, amount: f32) -> Color {
     Color { r: c.r + (1.0 - c.r) * amount, g: c.g + (1.0 - c.g) * amount, b: c.b + (1.0 - c.b) * amount, a: c.a }
 }
 
+/// Borderless text button whose text brightens on hover.
+pub fn name_btn(color: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |_, status| {
+        let hovered = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: None,
+            text_color: if hovered { brighten(color, 0.4) } else { color },
+            border: Border::default(),
+            shadow: Shadow::default(),
+            snap: false,
+        }
+    }
+}
+
 /// Borderless text-only button that turns danger-colored on hover.
 pub fn bare_x(s: Skin) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {

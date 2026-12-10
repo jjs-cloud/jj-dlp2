@@ -278,6 +278,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Site column - Sized to fit the longest site name, up to 12 characters, so the name column starts right after it. Longer names are cut off. The site is shown as a tag in its site color (see [Site color](#site-color))
         - The tag is a button. Clicking it opens the stream URL of the streamer in your default browser, and it glows while the pointer is over it
     - Name column - Takes the width left over by the other columns, so the time, the status chips and the Record toggle are never pushed out of the row. Names longer than the **Name length** are shortened to that length and end with `…`, and hovering a shortened name shows the full name
+        - The name is a button. Clicking it opens the streamer's Settings popup (see [Streamer settings](#streamer-settings)), and the name gets brighter while the pointer is over it, which turns the pointer into a hand
         - When a streamer has many chips, such as `REC`, `STALLED 2×`, `RESTARTED 2×` and `LOG`, the name is cut off to make room for them, without `…`
     - Time column - While the streamer is live, how long they have been live, without the `live for` label and in the live color, in a monospaced font, with seconds (example: `1h 05m 03s`). Otherwise how long ago they were last live, without the `last live` label (example: `3h ago`). The column is empty when the streamer is offline and no time is known (see [Live time](#live-time) and [Last live](#last-live))
         - The column is shown right before the status chips, so it moves left or right as chips appear or disappear
@@ -285,7 +286,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Resolution - The smaller of the recording's width and height, followed by `p` and then its frame rate when it is known, in grey (example: `1080p60`, and also `720p` for a vertical recording that is 720 x 1280 when its frame rate is not known). It is shown to the left of the time, right against it, and only once the recording file is confirmed (see [Resolution](#resolution))
     - Remove button - An `x` with no border, shown right beside the Record toggle at the end of the row. Pressing it removes the streamer at once, without asking, in the same way as the **Remove** button of the streamer row (see [Livestreams tab](#livestreams-tab))
         - It is muted until the pointer is over it, and then changes color
-    - Site headers and the Settings button are hidden. Press **Full View** to use it
+    - Site headers and the Settings button are hidden. Click the streamer's name to open its Settings popup, or press **Full View** to use the rest
     - Add streamer row - Shown under the list, in the same way as in the normal view (see [Livestreams tab](#livestreams-tab))
     - Checker problems are shown as warning lines above the list
 - Row size - Rows start at the maximum size and shrink toward the minimum size as streamers are added, so that every streamer fits without scrolling
@@ -986,7 +987,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 ## Streamer settings
 
-- Settings popup - Opened over a dimmed page when you click **Settings** in the streamer's row, titled `<name> Settings`. The **X** button in the top right corner of the popup, or a click outside the popup, closes it, and it is also closed when you switch tabs or the streamer is removed. An unsaved draft is kept while it is closed. The fields are arranged in compact rows, the same size as the fields in the Site card (see [Settings tab](#settings-tab))
+- Settings popup - Opened over a dimmed page when you click **Settings** in the streamer's row, or the streamer's name in Compact view, titled `<name> Settings`. The **X** button in the top right corner of the popup, or a click outside the popup, closes it, and it is also closed when you switch tabs or the streamer is removed. An unsaved draft is kept while it is closed. The fields are arranged in compact rows, the same size as the fields in the Site card (see [Settings tab](#settings-tab))
     - Edits are held as a draft until you click **Save changes**. Nothing is applied while you edit
 																												 
 																				   

@@ -2,7 +2,7 @@
 Major changes:
 - Livestreams are now checked every 3 minutes by default. You can adjust this per-streamer in the streamer settings.
 - Posts are now checked every 15 minutes by default. You can adjust this per-account in the account settings. 
-- Added "Instagram" to the Posts tab
+- Added "Instagram Posts" to the Posts tab
 - Added "Snapchat" to the Posts tab
 - Added "Twitter/X" to the Livestreams tab
 - Added a Web UI to control jj-dlp from another device on your local network.
@@ -10,6 +10,7 @@ Minor changes:
 - In the Livestreams tab, added "Recorder arguments" to the Streamer Settings. This allows you to override the site's "Recorder arguments" for one streamer only.
 - Added the "Rates" tab. (Settings > Rates) This tab lets you see how many api requests each check is making, and how many requests per hour. 
 - Checks no longer time out when a large number of streamers is added.
+- Clicking the name of the streamer while in Compact view now opens the streamer settings.
 - In the Livestreams and Posts tab, streamers and accounts are now outlined while they are being checked.
 - In the Posts tab, added the ability to check a single account by pressing the ⟳ button next to the username. 
 - In the Posts tab, the username on each post is now a clickable link to the profile page.

@@ -1063,11 +1063,11 @@ impl App {
         let shown_name = clip(&st.name, self.name_clip.round() as usize);
         let was_clipped = shown_name != st.name;
         let name_cell = container(
-            iced::widget::text(shown_name)
-                .font(s.font)
-                .size(m.name)
-                .color(name_color)
-                .wrapping(Wrapping::None),
+            button(iced::widget::text(shown_name).font(s.font).size(m.name).wrapping(Wrapping::None))
+                .on_press(Msg::StreamerSettings(Some(id)))
+                .padding(0.0)
+                .width(Length::Fill)
+                .style(skin::name_btn(name_color)),
         )
         .width(Length::Fill)
         .clip(true);
