@@ -141,6 +141,15 @@ impl LiveTracker {
         started
     }
 
+    /// Records a live sighting at `at` unless a later one is already stored.
+    pub fn stamp_live(&mut self, id: StreamerId, at: u64) {
+        if self.last_live.get(&id).is_none_or(|l| at > *l) {
+            self.last_live.insert(id, at);
+            self.dirty = true;
+            self.last_live_changed = true;
+        }
+    }
+
     /// Adds last-live times for streamers that have none; returns how many were added.
     pub fn backfill(&mut self, found: HashMap<StreamerId, u64>) -> usize {
         let mut added = 0;
@@ -314,6 +323,17 @@ mod tests {
         t.status(1, 160, true, END);
         assert_eq!(t.live_since().get(&1), Some(&100));
         assert_eq!(t.last_live().get(&1), Some(&160));
+    }
+
+    #[test]
+    fn stamping_a_live_sighting_keeps_the_span_open_for_the_end_after_window() {
+        let mut t = LiveTracker::default();
+        t.status(1, 100, true, END);
+        t.stamp_live(1, 1000);
+        t.status(1, 1100, false, END);
+        assert_eq!(t.live_since().get(&1), Some(&100));
+        t.stamp_live(1, 500);
+        assert_eq!(t.last_live().get(&1), Some(&1000));
     }
 
     #[test]

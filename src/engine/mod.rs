@@ -29,7 +29,7 @@ const HEALTHY_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
 /// Messages from engine background tasks back to the engine loop.
 pub(crate) enum Internal {
     /// The result of a batched check of the site's streamers at one priority.
-    CheckResult { site_id: SiteId, priority: CheckPriority, started: u64, at: u64, result: Result<CheckReport, String> },
+    CheckResult { site_id: SiteId, slot: Slot, urls: Vec<String>, started: u64, at: u64, result: Result<CheckReport, String> },
     /// The result of a `Command::QuickCheck` for one streamer.
     StreamerCheckResult { site_id: SiteId, streamer_id: StreamerId, started: u64, at: u64, result: Result<CheckReport, String> },
     /// The streamer URL a running check is on now; `None` when it is between steps.
@@ -134,6 +134,8 @@ struct Engine {
     internal_rx: Option<UnboundedReceiver<Internal>>,
     /// One worker per site and priority, checking that priority's streamers together.
     workers: HashMap<(SiteId, CheckPriority), SiteWorker>,
+    /// One live-lane worker per site that has a live check interval, checking its live streamers.
+    live_workers: HashMap<SiteId, SiteWorker>,
     recorders: HashMap<RecorderId, RecorderHandle>,
     states: HashMap<StreamerId, StreamState>,
     tracked: SharedTracked,
@@ -163,6 +165,7 @@ impl Engine {
             internal_tx,
             internal_rx: Some(internal_rx),
             workers: HashMap::new(),
+            live_workers: HashMap::new(),
             recorders: HashMap::new(),
             states: HashMap::new(),
             tracked: Arc::new(Mutex::new(HashMap::new())),
@@ -206,6 +209,9 @@ impl Engine {
             }
         }
         for (_, w) in self.workers.drain() {
+            w.handle.abort();
+        }
+        for (_, w) in self.live_workers.drain() {
             w.handle.abort();
         }
         if self.recorders.is_empty() {
@@ -310,6 +316,7 @@ impl Engine {
         self.site_problems.retain(|id, _| self.settings.sites.iter().any(|s| s.id == *id));
         self.sync_workers();
         self.clear_paused_states();
+        self.sync_live_lanes();
         self.start_preflight(false);
         let streamers = self.settings.streamers.clone();
         for s in streamers.iter().filter(|s| kept.contains(&s.id)) {
@@ -342,14 +349,16 @@ impl Engine {
 
     fn handle_internal(&mut self, msg: Internal) {
         match msg {
-            Internal::CheckResult { site_id, priority, started, at, result } => {
-                self.clear_checking(site_id, Slot::Batch(priority));
-                self.on_check_result(site_id, priority, started, at, result);
+            Internal::CheckResult { site_id, slot, urls, started, at, result } => {
+                self.clear_checking(site_id, slot);
+                self.on_check_result(site_id, &urls, started, at, result);
+                self.sync_live_lanes();
             }
             Internal::CheckProgress { site_id, slot, url } => self.on_check_progress(site_id, slot, url),
             Internal::StreamerCheckResult { site_id, streamer_id, started, at, result } => {
                 self.clear_checking(site_id, Slot::Quick);
                 self.on_streamer_check_result(streamer_id, started, at, result, "quick check");
+                self.sync_live_lanes();
                 self.quick_running.remove(&site_id);
                 self.pump_quick_checks(site_id);
             }
@@ -377,6 +386,7 @@ impl Engine {
                         }
                     }
                     self.emit_status(sid);
+                    self.sync_live_lanes();
                 }
             }
         }
@@ -417,8 +427,39 @@ impl Engine {
         }
         for (site_id, priority) in wanted {
             let Some(site) = self.settings.sites.iter().find(|x| x.id == site_id) else { continue };
-            let snap = self.snapshot_for(site, priority);
+            let snap = self.snapshot_for(site, Slot::Batch(priority));
             Self::sync_worker(&mut self.workers, (site_id, priority), snap, &self.internal_tx, self.first_start);
+        }
+        self.sync_live_workers();
+    }
+
+    /// Creates, updates and removes the live-lane workers of the sites that have a live check interval.
+    fn sync_live_workers(&mut self) {
+        let wanted: HashSet<SiteId> = self
+            .settings
+            .sites
+            .iter()
+            .filter(|site| site.live_interval().is_some() && self.settings.streamers.iter().any(|s| s.site_id == site.id))
+            .map(|site| site.id)
+            .collect();
+        let stale: Vec<SiteId> = self.live_workers.keys().copied().filter(|id| !wanted.contains(id)).collect();
+        for id in stale {
+            if let Some(w) = self.live_workers.remove(&id) {
+                w.handle.abort();
+            }
+            self.clear_checking(id, Slot::Live);
+        }
+        for site_id in wanted {
+            let Some(site) = self.settings.sites.iter().find(|x| x.id == site_id) else { continue };
+            let snap = self.snapshot_for(site, Slot::Live);
+            Self::sync_worker(&mut self.live_workers, site_id, snap, &self.internal_tx, self.first_start);
+        }
+    }
+
+    /// Moves streamers between their priority worker and the live lane after their live state changed.
+    fn sync_live_lanes(&mut self) {
+        if self.settings.sites.iter().any(|s| s.live_interval().is_some()) || !self.live_workers.is_empty() {
+            self.sync_workers();
         }
     }
 
@@ -474,25 +515,42 @@ impl Engine {
         }
     }
 
-    /// A snapshot of the site's unpaused streamers at `priority`, checked together in one call.
-    fn snapshot_for(&self, site: &Site, priority: CheckPriority) -> SiteSnapshot {
-        let urls = self.group_streamers(site.id, priority).into_iter().map(|s| s.url).collect();
+    /// A snapshot of the site's unpaused streamers in `slot`, checked together in one call.
+    fn snapshot_for(&self, site: &Site, slot: Slot) -> SiteSnapshot {
+        let urls = self.group_streamers(site.id, slot).into_iter().map(|s| s.url).collect();
+        let (priority, live) = match slot {
+            Slot::Batch(p) => (p, false),
+            _ => (CheckPriority::High, true),
+        };
         let mut site = site.clone();
         if let Some(args) = self.checker_overrides.get(&site.id) {
             site.checker_args = args.clone();
         }
-        SiteSnapshot { site, urls, priority }
+        SiteSnapshot { site, urls, priority, live }
     }
 
-    /// The unpaused streamers of the site at `priority`.
-    fn group_streamers(&self, site_id: SiteId, priority: CheckPriority) -> Vec<Streamer> {
-        let streamers = self.settings.streamers.iter();
-        streamers.filter(|s| s.site_id == site_id && s.options.priority == priority && !s.options.pause_checking).cloned().collect()
+    /// The unpaused streamers a worker slot checks: one priority's offline streamers, or the live lane's live ones.
+    fn group_streamers(&self, site_id: SiteId, slot: Slot) -> Vec<Streamer> {
+        let Some(site) = self.settings.sites.iter().find(|s| s.id == site_id) else { return Vec::new() };
+        let lane = site.live_interval().is_some();
+        let is_live = |s: &Streamer| lane && self.states.get(&s.id).is_some_and(|st| st.live);
+        let streamers = self.settings.streamers.iter().filter(|s| s.site_id == site_id && !s.options.pause_checking);
+        match slot {
+            Slot::Batch(priority) => streamers.filter(|s| s.options.priority == priority && !is_live(*s)).cloned().collect(),
+            Slot::Live => streamers.filter(|s| is_live(*s)).cloned().collect(),
+            Slot::Quick => Vec::new(),
+        }
     }
 
-    /// Applies a batched check of the site's streamers at one priority and reports the site's checker problem.
-    fn on_check_result(&mut self, site_id: SiteId, priority: CheckPriority, started: u64, at: u64, result: Result<CheckReport, String>) {
-        let streamers = self.group_streamers(site_id, priority);
+    /// Applies a batched check of the streamers at `urls` and reports the site's checker problem.
+    fn on_check_result(&mut self, site_id: SiteId, urls: &[String], started: u64, at: u64, result: Result<CheckReport, String>) {
+        let streamers: Vec<Streamer> = self
+            .settings
+            .streamers
+            .iter()
+            .filter(|s| s.site_id == site_id && !s.options.pause_checking && urls.contains(&s.url))
+            .cloned()
+            .collect();
         let report = match result {
             Ok(r) => r,
             Err(message) => {
@@ -584,7 +642,7 @@ impl Engine {
             if site.paused || streamer.options.pause_checking || self.recording(id) {
                 continue;
             }
-            let mut snap = self.snapshot_for(site, streamer.options.priority);
+            let mut snap = self.snapshot_for(site, Slot::Batch(streamer.options.priority));
             snap.urls = vec![streamer.url];
             self.quick_running.insert(site_id);
             checker::spawn_quick_check(snap, id, self.internal_tx.clone());
@@ -704,7 +762,7 @@ impl Engine {
         if !repeat {
             let detail = problem.map(|p| format!(": {}", p.log_text())).unwrap_or_default();
             self.log(format!(
-                "{}: recording stopped unexpectedly ({}, after {}s); retrying while live{detail}",
+                "{}: recording stopped unexpectedly ({}, after {}s){detail}",
                 t.streamer_name,
                 diagnose::describe_exit(code),
                 t.started.elapsed().as_secs()
@@ -871,6 +929,7 @@ mod e2e {
                 site_key: String::new(),
                 exe_path: script.to_string_lossy().into(),
                 check_every: crate::api::CheckEvery { normal: Some(5), ..Default::default() },
+                check_every_live: None,
                 checker_args: "--dump-json {urls}".into(),
                 recorder_args: "RECORD {url}".into(),
                 url_template: String::new(),
@@ -1043,7 +1102,7 @@ mod e2e {
     fn only_site_or_priority_changes_wake_a_worker() {
         use crate::policy::{new_site, Preset};
         let site = new_site(Preset::Tiktok).into_site(1);
-        let snap = |urls: &[&str]| SiteSnapshot { site: site.clone(), urls: urls.iter().map(|u| u.to_string()).collect(), priority: CheckPriority::Normal };
+        let snap = |urls: &[&str]| SiteSnapshot { site: site.clone(), urls: urls.iter().map(|u| u.to_string()).collect(), priority: CheckPriority::Normal, live: false };
         assert!(!needs_wake(&snap(&["a", "b"]), &snap(&["a", "b", "c"])));
         assert!(!needs_wake(&snap(&["a", "b"]), &snap(&["a"])));
         assert!(!needs_wake(&snap(&["a"]), &snap(&["a"])));
@@ -1053,6 +1112,20 @@ mod e2e {
         let mut raised = snap(&["a"]);
         raised.priority = CheckPriority::High;
         assert!(needs_wake(&snap(&["a"]), &raised));
+    }
+
+    #[test]
+    fn live_snapshot_uses_the_live_interval_only_when_the_site_has_one() {
+        use crate::policy::{new_site, Preset};
+        let mut site = new_site(Preset::TwitterX).into_site(1);
+        let mut snap = SiteSnapshot { site: site.clone(), urls: Vec::new(), priority: CheckPriority::High, live: true };
+        assert_eq!((snap.interval_secs(), snap.slot()), (900, Slot::Live));
+        snap.live = false;
+        assert_eq!((snap.interval_secs(), snap.slot()), (site.interval_for(CheckPriority::High), Slot::Batch(CheckPriority::High)));
+        site.check_every_live = None;
+        snap.site = site.clone();
+        snap.live = true;
+        assert_eq!(snap.interval_secs(), site.interval_for(CheckPriority::High));
     }
 
     #[test]
@@ -1100,6 +1173,7 @@ mod e2e {
                 site_key: String::new(),
                 exe_path: sb.script.to_string_lossy().into(),
                 check_every: crate::api::CheckEvery { normal: Some(5), ..Default::default() },
+                check_every_live: None,
                 checker_args: "--dump-json {urls}".into(),
                 recorder_args: "RECORD {url}".into(),
                 url_template: String::new(),

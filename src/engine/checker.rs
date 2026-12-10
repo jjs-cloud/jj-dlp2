@@ -21,12 +21,30 @@ pub struct SiteSnapshot {
     pub urls: Vec<String>,
     /// The priority whose streamers this worker checks together.
     pub priority: CheckPriority,
+    /// True for the site's live lane, which checks live streamers at the live interval.
+    pub live: bool,
 }
 
-/// Which check a progress report belongs to: a priority batch or a one-streamer quick check.
+impl SiteSnapshot {
+    /// Seconds between this worker's checks.
+    pub fn interval_secs(&self) -> u64 {
+        match self.site.live_interval() {
+            Some(secs) if self.live => secs,
+            _ => self.site.interval_for(self.priority),
+        }
+    }
+
+    /// The slot this worker's checks report under.
+    pub fn slot(&self) -> Slot {
+        if self.live { Slot::Live } else { Slot::Batch(self.priority) }
+    }
+}
+
+/// Which check a progress report belongs to: a priority batch, the live lane or a one-streamer quick check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Slot {
     Batch(CheckPriority),
+    Live,
     Quick,
 }
 
@@ -71,7 +89,8 @@ pub struct SiteWorker {
 }
 
 pub fn spawn_worker(snap: SiteSnapshot, internal: UnboundedSender<Internal>, start: crate::delay::Start) -> SiteWorker {
-    let first_wait = start.wait(snap.site.interval_for(snap.priority));
+    // The live lane never checks at once: its streamers were just checked when they were found live.
+    let first_wait = if snap.live { Some(Duration::from_secs(snap.interval_secs())) } else { start.wait(snap.interval_secs()) };
     let (tx, rx) = watch::channel(snap);
     let handle = tokio::spawn(worker_loop(rx, internal, first_wait));
     SiteWorker { tx, handle }
@@ -96,13 +115,13 @@ async fn worker_loop(mut rx: watch::Receiver<SiteSnapshot>, internal: UnboundedS
         let snap = rx.borrow_and_update().clone();
         if !snap.urls.is_empty() && !snap.site.paused {
             // One check per website runs at a time; the snapshot is read again once the turn comes.
-            let turn = crate::checkqueue::acquire(&snap.site.queue_key(), snap.priority, snap.site.interval_for(snap.priority)).await;
+            let turn = crate::checkqueue::acquire(&snap.site.queue_key(), snap.priority, snap.interval_secs()).await;
             let snap = rx.borrow_and_update().clone();
             if !snap.urls.is_empty() && !snap.site.paused {
                 let started = now_secs();
-                let result = run_check(&snap, Slot::Batch(snap.priority), &internal).await;
+                let result = run_check(&snap, snap.slot(), &internal).await;
                 let (site_id, at) = (snap.site.id, now_secs());
-                let msg = Internal::CheckResult { site_id, priority: snap.priority, started, at, result };
+                let msg = Internal::CheckResult { site_id, slot: snap.slot(), urls: snap.urls.clone(), started, at, result };
                 if internal.send(msg).is_err() {
                     return;
                 }
@@ -110,7 +129,7 @@ async fn worker_loop(mut rx: watch::Receiver<SiteSnapshot>, internal: UnboundedS
             drop(turn);
         }
         // The interval starts once the checker process has exited.
-        let wait = Duration::from_secs(snap.site.interval_for(snap.priority));
+        let wait = Duration::from_secs(snap.interval_secs());
         tokio::select! {
             _ = tokio::time::sleep(wait) => {}
             changed = rx.changed() => if changed.is_err() { return; }

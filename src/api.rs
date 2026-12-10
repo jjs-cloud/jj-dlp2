@@ -116,7 +116,7 @@ pub const DEFAULT_STALL_WINDOW_SECS: u64 = 120;
 pub const DEFAULT_FILE_CHECK_INTERVAL_SECS: u64 = 5;
 pub const DEFAULT_WARNING_CLEAR_MINUTES: u64 = 1440;
 pub const DEFAULT_RESTART_THRESHOLD: u32 = 1;
-pub const DEFAULT_QUICK_CHECK_SECS: u64 = 30;
+pub const DEFAULT_QUICK_CHECK_SECS: u64 = 45;
 pub const DEFAULT_NOTIFY_COOLDOWN_MINUTES: u64 = 30;
 pub const DEFAULT_NOTIFY_TIMEOUT_SECS: u64 = 15;
 
@@ -264,6 +264,9 @@ pub struct Site {
     /// Seconds between checks for each priority; blank uses the defaults.
     #[serde(default)]
     pub check_every: CheckEvery,
+    /// Seconds between checks of a streamer that is live; blank checks live streamers like all others.
+    #[serde(default)]
+    pub check_every_live: Option<u64>,
     /// Blank uses `DEFAULT_CHECKER_ARGS`.
     pub checker_args: String,
     /// Blank uses `DEFAULT_RECORDER_ARGS`.
@@ -434,6 +437,11 @@ impl Site {
     /// Seconds between checks at priority `p`.
     pub fn interval_for(&self, p: CheckPriority) -> u64 {
         self.check_every.secs(p, &LIVE_INTERVAL_DEFAULTS).max(MIN_LIVE_INTERVAL_SECS)
+    }
+
+    /// Seconds between checks of live streamers, or `None` when they are checked with the rest.
+    pub fn live_interval(&self) -> Option<u64> {
+        self.check_every_live.map(|s| s.max(MIN_LIVE_INTERVAL_SECS))
     }
 
     /// The key shared by every site (live or posts) on the same website, so only one check runs at a time.
@@ -900,6 +908,7 @@ mod tests {
             site_key: String::new(),
             exe_path: String::new(),
             check_every: CheckEvery::default(),
+            check_every_live: None,
             checker_args: String::new(),
             recorder_args: String::new(),
             url_template: String::new(),
@@ -1119,6 +1128,24 @@ mod tests {
         site.quick_check = false;
         let on = StreamerOptions { quick_check: Some(true), ..Default::default() };
         assert!(on.effective_quick_check(&site));
+    }
+
+    #[test]
+    fn live_interval_is_blank_by_default_and_clamped_to_the_minimum() {
+        let mut site = site_with(false, None);
+        assert_eq!(site.live_interval(), None);
+        site.check_every_live = Some(900);
+        assert_eq!(site.live_interval(), Some(900));
+        site.check_every_live = Some(1);
+        assert_eq!(site.live_interval(), Some(MIN_LIVE_INTERVAL_SECS));
+    }
+
+    #[test]
+    fn old_sites_json_without_check_every_live_still_loads() {
+        let mut v = serde_json::to_value(site_with(false, None)).unwrap();
+        v.as_object_mut().unwrap().remove("check_every_live");
+        let site: Site = serde_json::from_value(v).unwrap();
+        assert_eq!(site.check_every_live, None);
     }
 
     #[test]

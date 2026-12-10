@@ -2643,7 +2643,15 @@ impl App {
                 .style(skin::input_required(s, d.check_every_invalid(p)));
             container(column![muted(&s, format!("Check every, {p} (seconds)")), input].spacing(2)).width(Length::FillPortion(1)).into()
         };
-        let intervals = Row::with_children(CheckPriority::ALL.map(interval_cell)).spacing(8);
+        let live_interval_cell: Element<'a, Msg> = {
+            let input = text_input("Default", &d.check_every_live)
+                .on_input(move |v| Msg::Draft(id, DraftField::CheckEveryLive(v)))
+                .padding(5)
+                .size(13)
+                .style(skin::input_required(s, d.check_every_live_invalid()));
+            container(column![muted(&s, "Check every, while live (seconds)"), input].spacing(2)).width(Length::FillPortion(1)).into()
+        };
+        let intervals = Row::with_children(CheckPriority::ALL.map(interval_cell).into_iter().chain(std::iter::once(live_interval_cell))).spacing(8);
 
         let base = layout::base_dir(&d.output, &self.settings.default_output_dir);
         let effective = layout::preview(base, d.folder_layout, &d.name, None).to_string();

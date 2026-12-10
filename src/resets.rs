@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 17;
+pub const CONFIG_REV: u32 = 18;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -115,6 +115,9 @@ pub const RESETS: &[Reset] = &[
     Reset::always(16, Key::Posts(PostsField::Name)).site(SiteKey::Instagram),
     // Sets the log amber words to the defaults, which add "not confirmed".
     Reset::always(17, Key::Gui(GuiField::LogWarnWords)),
+    // Turns Quick check on for every Livestreams site, and sets the Twitter/X site's live check interval to 900 seconds (the template value).
+    Reset::always(18, Key::Live(LiveField::QuickCheck)),
+    Reset::always(18, Key::Live(LiveField::CheckEveryLive)).site(SiteKey::TwitterX),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -166,6 +169,8 @@ pub enum LiveField {
     CheckerArgs,
     RecorderArgs,
     GalleryDlArgs,
+    CheckEveryLive,
+    QuickCheck,
     UrlTemplate,
     OutputDir,
     FolderLayout,
@@ -430,6 +435,10 @@ fn reset_site(site: &mut Site, field: LiveField, when: &When) -> Option<String> 
             reset_preset(&mut site.recorder_args, p.map(|p| p.recorder_args), "recorder_args", when)
         }
         LiveField::GalleryDlArgs => reset_preset(&mut site.gallery_dl_args, p.map(|p| p.gallery_dl_args), "gallery_dl_args", when),
+        LiveField::CheckEveryLive => {
+            reset_preset(&mut site.check_every_live, p.map(|p| p.check_every_live), "check_every_live", when)
+        }
+        LiveField::QuickCheck => describe("quick_check", reset_field(&mut site.quick_check, true, when)),
         LiveField::UrlTemplate => reset_preset(&mut site.url_template, p.map(|p| p.url_template), "url_template", when),
         LiveField::Color => reset_preset(&mut site.color, p.map(|p| p.color), "color", when),
         LiveField::FlashErrors => reset_preset(&mut site.flash_errors, p.map(|p| p.flash_errors), "flash_errors", when),
@@ -1054,6 +1063,23 @@ mod tests {
         assert!(s.sites[0].gallery_dl_args.ends_with("{url}/tweets"));
         assert_eq!(s.sites[1].gallery_dl_args, "custom");
         assert_eq!(log.len(), 1);
+    }
+
+    #[test]
+    fn rev_18_turns_quick_check_on_everywhere_and_sets_the_x_live_interval() {
+        let mut x = site("My X");
+        x.site_key = SiteKey::TwitterX.slug().into();
+        x.quick_check = false;
+        let mut mine = site("Mine");
+        mine.quick_check = false;
+        mine.quick_check_secs = Some(10);
+        let mut s = settings_with(vec![x, mine]);
+        let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 18).collect();
+        let log = reset_settings(&mut s, &rs);
+        assert!(s.sites.iter().all(|x| x.quick_check));
+        assert_eq!((s.sites[0].check_every_live, s.sites[1].check_every_live), (Some(900), None));
+        assert_eq!((s.sites[0].quick_check_secs, s.sites[1].quick_check_secs), (None, Some(10)));
+        assert_eq!(log.len(), 3);
     }
 
     #[test]

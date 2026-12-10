@@ -37,6 +37,11 @@ impl QuickChecks {
         self.armed.insert(id);
     }
 
+    /// True while the streamer's current recording has a confirmed file.
+    pub fn is_armed(&self, id: StreamerId) -> bool {
+        self.armed.contains(&id)
+    }
+
     /// Handles a recording that ended unexpectedly; schedules the check only if the file was confirmed.
     pub fn on_exit(&mut self, id: StreamerId, delay: Duration, now: Instant) -> bool {
         if !self.armed.remove(&id) {
@@ -106,6 +111,16 @@ mod tests {
         assert_eq!(q.take_due(t0 + DELAY), vec![1]);
         assert!(q.take_due(t0 + DELAY * 2).is_empty());
         assert!(!q.on_exit(1, DELAY, t0 + DELAY));
+    }
+
+    #[test]
+    fn armed_state_is_visible_until_the_recording_ends() {
+        let (mut q, t0) = (QuickChecks::default(), Instant::now());
+        assert!(!q.is_armed(1));
+        q.arm(1);
+        assert!(q.is_armed(1));
+        q.on_exit(1, DELAY, t0);
+        assert!(!q.is_armed(1));
     }
 
     #[test]

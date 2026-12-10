@@ -350,7 +350,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - A check that failed is not counted as the streamer being offline
         - When the yt-dlp error names a streamer, only that streamer's live time is kept. The other streamers of the site still end normally when the checker no longer sees them live (see [Problems](#problems))
         - When a check fails without naming a streamer, for example when it times out or yt-dlp cannot start, the live times of every streamer of the site are kept
-    - The time is measured from the last check that saw the streamer live
+    - The time is measured from the last check that saw the streamer live, or from the moment the recorder of a confirmed recording exited, whichever is later
 - Paused streamers are still checked, so their live time is tracked the same way
 - The live time is saved, and is shown again after jj-dlp restarts
     - When jj-dlp starts, a live time is dropped if the streamer was last seen live longer ago than the site's setting, so a stream that ended while jj-dlp was closed is not counted
@@ -360,6 +360,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 ## Last live
 
 - Last live - How long ago a streamer was last live, counted from the last check that saw them live
+    - A recording whose file was confirmed counts as a sighting when its recorder exits, so the time is never older than the end of the recording, however far apart the site's checks are
     - Shown for each streamer on the Livestreams tab, in both the streamer row and Compact view (see [Livestreams tab](#livestreams-tab) and [Compact view](#compact-view))
     - Only shown while the streamer is not live, so it is never shown together with the live time
     - Hidden when no time is known yet. A streamer is not shown as `never` or `unknown`
@@ -459,7 +460,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - The warning clears on the next check that succeeds
     - The Log tab gets one message when a problem appears or changes, and one when it clears
 - Recording problems
-    - When a recorder exits unexpectedly, jj-dlp writes one message to the Log tab and keeps retrying while the stream is live
+    - When a recorder exits unexpectedly, jj-dlp writes one message to the Log tab
     - Pausing, removing, quitting, and a recorder that exits normally are not problems
     - `RESTARTED N×` - Counts how many times the recorder started again after an unexpected exit, and stays until it is cleared (see [Restart warnings](#restart-warnings))
     - `INTERRUPT N×` and `ERROR N×` - Count the lines of the recorder's output that match the site's patterns, and stay until they are cleared (see [Output warnings](#output-warnings))
@@ -815,6 +816,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 ## Quick check
 
 - Quick check - Checks a streamer again on its own shortly after its recording ends, so a stream that ends and then starts again is picked up without waiting for the site's next check
+    - On by default - New sites start with it on.
+    - The delay is 45 seconds when **Quick check after (seconds)** is blank
     - Set per site with **Quick check ended streams** and **Quick check after (seconds)** in the Site card, and per streamer with **Inherit**, **On** or **Off** (see [Settings tab](#settings-tab) and [Streamer settings](#streamer-settings))
     - Inherit - A streamer uses the site's switch, and follows the site whenever it changes
     - On and Off - Apply to this streamer only, whatever the site's switch is
@@ -867,6 +870,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Twitter/X template - Uses the URL template `https://x.com/{username}`, and the gallery-dl arguments `--verbose --cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}/tweets`. Firefox must be logged in to X
     - The newest 3 posts are listed, so a livestream post is still found when the streamer posts something else after it
 - While a streamer is live, only yt-dlp is run for it, which keeps the number of requests to X low. When that check finds the livestream has ended, the profile is listed again in the same check, so a new livestream the streamer started is found at once
+- The **Twitter/X** template checks a streamer who is live every 900 seconds, set with **Check every, while live (seconds)**, instead of at the interval of its priority. The end of a livestream is noticed when its recording ends, and **Quick check** looks again 45 seconds later
 - X can keep reporting a livestream as live for a few minutes after its video has stopped. A recording that stalls in that time is restarted as usual, and ends on its own once X removes the livestream (see [Restart stalled recordings](#restart-stalled-recordings))
 - Turning on **Quick check** for the site makes jj-dlp look again shortly after a recording ends, instead of waiting for the next **Check every** (see [Quick check](#quick-check))
 - A livestream that has ended, whether X still offers its replay or reports it as no longer available, is not checked again while it is in the newest posts. This is kept in memory only, so after jj-dlp starts, each link in the newest posts is checked once more
@@ -1630,7 +1634,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Site list - Chooses the site whose Site card is shown. Shown at the top of the page, above the Site card
         - It lists every site you have set up and every site template that has no site yet, followed by **New site**
         - Site templates - Pre-created settings for some popular sites. A template does not need to be chosen before streamers can be added. Its site is created when the first streamer is added to it from the Livestreams tab, and choosing the template here is for editing the site's settings first (see [Livestreams tab](#livestreams-tab))
-        - A template fills in the site name, URL template, checker arguments, recorder arguments, site color and the interrupt and error patterns. Every other field is left blank, so it uses the default (see [Site defaults](#site-defaults)). The **Twitter/X** template also fills in **Check every** (300 seconds), **Stream checker** and the gallery-dl arguments (see [Twitter/X livestreams](#twitterx-livestreams))
+        - A template fills in the site name, URL template, checker arguments, recorder arguments, site color and the interrupt and error patterns. Every other field is left blank, so it uses the default (see [Site defaults](#site-defaults)). **Quick check ended streams** is on in every template. The **Twitter/X** template also fills in **Check every** (300 seconds), **Check every, while live (seconds)** (900 seconds), **Stream checker** and the gallery-dl arguments (see [Twitter/X livestreams](#twitterx-livestreams))
         - Choosing a template that has no site yet adds the site and shows its Site card
         - Choosing a template for a site that already exists does not add a second site (names are compared ignoring case). The Site card of the existing site is shown instead
         - While no site is chosen, such as before any site has been added, the list shows `Site` and no Site card is shown
@@ -1649,6 +1653,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Site name (example) - The display name for the site. Required, with no default. The field has a red border while it is blank, and Save changes is unavailable until it has a name
         - URL template (example) - The stream address for the site, with `{username}` where the streamer's name goes. Set this before adding streamers to the site. Saving a changed template rewrites the saved URL of every streamer built from the old template. Required, with no default. The field has a red border while it is blank, and Save changes is unavailable until it has a value
         - Check every (seconds) - Five fields below the site name and path, one for each check priority from **Highest** to **Lowest**: how often to run the yt-dlp checker command for the streamers with that priority, in seconds, from 5 up (defaults 60, 120, 180, 300 and 900). The time is counted from when the previous check has finished, so a slow check does not shorten it. Save changes is unavailable until every field is blank or a whole number of at least 5. A streamer picks its priority in its settings (see [Streamer settings](#streamer-settings))
+        - Check every, while live (seconds) - A sixth field to the right of the **Lowest** field: how often a streamer that is live is checked, in seconds, from 5 up. A blank field (hint text `Default`) checks live streamers together with the others, at their priority's interval, as before
+            - When set, a streamer that is seen live leaves its priority's check and is checked by itself at this interval, together with the site's other live streamers. It goes back to its priority's check when it is no longer seen live, and a streamer that is not live is not affected. The **Twitter/X** template uses 900 seconds, which keeps the number of requests to X low while a streamer is live
+            - The first check of a live streamer is made within one interval after the streamer was seen live. With [Quick check](#quick-check) on, a recording that ends on its own is checked again shortly after, without waiting for this interval
+            - Save changes is unavailable until the field is blank or a whole number of at least 5
 																														  
         - Consider a stream ended after (minutes) - How many minutes the checker must go without seeing the streamer live before the live time is cleared, from 1 up (default 30). Save changes is unavailable until it is blank or a whole number of at least 1 (see [Live time](#live-time))
 																																																																																									
@@ -1980,10 +1988,11 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Streamers and the list of sites and Posts sites are never changed by a reset, and neither are site names, except the one Posts site name above
 - How a setting is reset
     - A field that can be left blank is set back to blank, so it uses the default again (see [Site defaults](#site-defaults)). Any other setting is set back to its default value
-    - Checker arguments, recorder arguments, gallery-dl arguments, URL template, site color, the **Flash** switch of the **Errors** row and the **Warn** and **Flash** switches of the **Stalled** row are set to the settings of the site template the site was made from (see [Settings tab](#settings-tab) and the Built-in sites item below). A site that is not a built-in site is left as it is
+    - Checker arguments, recorder arguments, gallery-dl arguments, URL template, site color, the **Flash** switch of the **Errors** row, the **Warn** and **Flash** switches of the **Stalled** row and **Check every, while live (seconds)** are set to the settings of the site template the site was made from (see [Settings tab](#settings-tab) and the Built-in sites item below). A site that is not a built-in site is left as it is
     - For a Posts site, the checker arguments, download arguments, gallery-dl listing arguments, URL template, **Post lister**, **Use TikTok Photos scraper**, automatic download, size and time limits, backfill, **Open m3u8 instead of site**, **Fast check latest post**, **Check every**, the site name and automatic delete settings are set to the settings of the site template the Posts site was made from (see [Posts site settings](#posts-site-settings) and the Built-in sites item below). A Posts site that is not a built-in site is left as it is. **Check every** is set to the template's value for a built-in site, and to the default for any other site. Every other Posts site field is set back to its default
     - When a reset changes a URL template, the saved URL of every streamer or account built from the old template is rewritten to match, as when the template is changed in the site settings. Others are left as they are
     - A reset either replaces whatever value is saved, or only replaces a value that is still the specific old value the release names. In the second case, a value you changed to something else is left alone
+    - **Quick check ended streams** is turned on for every site, whatever its value
     - A setting that already has the value it would be reset to is not changed
 - Log tab - One message is written for each setting that was changed, right after the `--- session started (vX) ---` message (see [Log tab](#log-tab))
     - The message starts with where the setting is: `settings`, `site '<name>'`, `posts site '<name>'`, `streamer '<name>'`, `update.json` or `gui.json`
@@ -2196,7 +2205,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Open settings folder button - On the Settings tab, at the far right of the sub-tab row and shown on every sub-tab, opens the config folder
 - Files in the config folder
     - `settings.json` - Holds the global output folder, the recording limit, the global notification settings, the global video and image player commands and the web UI settings (see [Web UI](#web-ui))
-    - `sites.json` - Holds the sites, including each site's **Stream ended after (minutes)** setting, restart warning settings, command output setting, interrupt and error warning switches, flash switches, interrupt and error patterns, site color, recording subfolder layout, recording file check times, split settings, upgrade quality setting, restart stalled recordings setting, quick check settings, video and image player commands and notification settings. A field left blank is saved blank, and its default is applied when it is needed. Each site also has a `site_key` (see [Settings resets](#settings-resets))
+    - `sites.json` - Holds the sites, including each site's **Stream ended after (minutes)** setting, restart warning settings, command output setting, interrupt and error warning switches, flash switches, interrupt and error patterns, site color, recording subfolder layout, recording file check times, split settings, upgrade quality setting, restart stalled recordings setting, quick check settings, live check interval, video and image player commands and notification settings. A field left blank is saved blank, and its default is applied when it is needed. Each site also has a `site_key` (see [Settings resets](#settings-resets))
     - `streamers.json` - Holds the streamers, including each streamer's log, subfolder, notification, split, auto-suffix, upgrade quality, quick check, check priority, recorder arguments, intro delay, schedule and always record options, and the time each schedule last switched the streamer on and off. The order of the streamers in the file is the priority order (see [Priority](#priority))
     - `state.json` - Holds the number used for the next site or streamer you add
     - `gui.json` - Holds the theme, the Compact view settings, the Full view column width, the UI scale settings, the **Live first** setting, the **Group by site** setting, the sort option and the sort direction, the remembered window size, the Log tab buffer length, the Log tab color word lists, the **Wrap** setting of the Processes tab output, the **Wrap** setting of the Output sub-tab of the Log tab, the Graphics card settings, the Files tab settings, the **Newest first** and card size settings of the Posts page, and the drives added to the Disk space card, their order and the Disk space display settings

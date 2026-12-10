@@ -60,6 +60,7 @@ pub struct NewSite {
     pub name: String,
     pub exe_path: String,
     pub check_every: CheckEvery,
+    pub check_every_live: Option<u64>,
     pub checker_args: String,
     pub recorder_args: String,
     pub url_template: String,
@@ -124,6 +125,7 @@ impl NewSite {
             site_key: String::new(),
             exe_path: self.exe_path,
             check_every: self.check_every,
+            check_every_live: self.check_every_live,
             checker_args: self.checker_args,
             recorder_args: self.recorder_args,
             url_template: self.url_template,
@@ -739,6 +741,10 @@ impl Policy {
         let before = self.restarts.count(id);
         let span = self.live.span_start(id);
         let change = self.restarts.on_status(id, recording, enabled, Duration::from_secs(end_after_secs), Instant::now(), span);
+        if matches!(change, Change::Ended { .. }) && self.quick.is_armed(id) {
+            self.live.stamp_live(id, now_secs());
+            self.flush_live();
+        }
         match change {
             Change::Started => self.quick.cancel(id),
             Change::Ended { unexpected: true } => self.schedule_quick_check(id),
@@ -2142,6 +2148,7 @@ mod tests {
             site_key: String::new(),
             exe_path: "yt-dlp".into(),
             check_every: CheckEvery { normal: Some(60), ..Default::default() },
+            check_every_live: None,
             checker_args: String::new(),
             recorder_args: String::new(),
             url_template: String::new(),
@@ -2269,6 +2276,7 @@ mod e2e {
                 name: "Fake".into(),
                 exe_path: sb.script.to_string_lossy().into(),
                 check_every: CheckEvery { normal: Some(5), ..Default::default() },
+                check_every_live: None,
                 checker_args: "--dump-json {urls}".into(),
                 recorder_args: "RECORD {url}".into(),
                 url_template: "https://x.test/{username}".into(),

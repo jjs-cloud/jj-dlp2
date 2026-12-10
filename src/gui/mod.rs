@@ -161,6 +161,8 @@ pub struct SiteDraft {
     pub exe: String,
     /// Seconds between checks for each priority, Highest to Lowest; blank uses the default.
     pub check_every: [String; 5],
+    /// Seconds between checks of a live streamer; blank checks it like the others.
+    pub check_every_live: String,
     pub end_after: String,
     pub warning_clear: String,
     pub restart_threshold: String,
@@ -223,6 +225,7 @@ impl SiteDraft {
             name: s.name.clone(),
             exe: s.exe_path.clone(),
             check_every: CheckPriority::ALL.map(|p| opt_text(s.check_every.get(p))),
+            check_every_live: opt_text(s.check_every_live),
             end_after: opt_text(s.end_after_minutes),
             warning_clear: opt_text(s.warning_clear_minutes),
             restart_threshold: opt_text(s.restart_threshold),
@@ -287,6 +290,7 @@ impl SiteDraft {
             name: name.to_string(),
             exe: n.exe_path,
             check_every: CheckPriority::ALL.map(|p| opt_text(n.check_every.get(p))),
+            check_every_live: opt_text(n.check_every_live),
             end_after: opt_text(n.end_after_minutes),
             warning_clear: opt_text(n.warning_clear_minutes),
             restart_threshold: opt_text(n.restart_threshold),
@@ -366,6 +370,16 @@ impl SiteDraft {
     /// True while the interval typed for `p` is unreadable or under the minimum.
     pub fn check_every_invalid(&self, p: CheckPriority) -> bool {
         parse_opt::<u64>(&self.check_every[p.rank()], MIN_LIVE_INTERVAL_SECS).is_none()
+    }
+
+    /// The live interval typed in; `None` when it is unreadable or under the minimum.
+    pub fn check_every_live(&self) -> Option<Option<u64>> {
+        parse_opt(&self.check_every_live, MIN_LIVE_INTERVAL_SECS)
+    }
+
+    /// True while the live interval is unreadable or under the minimum.
+    pub fn check_every_live_invalid(&self) -> bool {
+        self.check_every_live().is_none()
     }
 
     pub fn end_after_minutes(&self) -> Option<Option<u64>> {
@@ -516,6 +530,7 @@ impl SiteDraft {
             name: self.name.trim().to_string(),
             exe_path: self.exe.trim().to_string(),
             check_every: self.check_every()?,
+            check_every_live: self.check_every_live()?,
             checker_args: self.checker.trim().to_string(),
             recorder_args: self.recorder.trim().to_string(),
             url_template: self.url_template.trim().to_string(),
@@ -618,6 +633,7 @@ pub enum DraftField {
     Name(String),
     Exe(String),
     CheckEvery(CheckPriority, String),
+    CheckEveryLive(String),
     EndAfter(String),
     WarningClear(String),
     RestartThreshold(String),
@@ -1803,6 +1819,7 @@ impl App {
                         DraftField::Name(v) => d.name = v,
                         DraftField::Exe(v) => d.exe = v,
                         DraftField::CheckEvery(p, v) => d.check_every[p.rank()] = v,
+                        DraftField::CheckEveryLive(v) => d.check_every_live = v,
                         DraftField::EndAfter(v) => d.end_after = v,
                         DraftField::WarningClear(v) => d.warning_clear = v,
                         DraftField::RestartThreshold(v) => d.restart_threshold = v,
@@ -2506,6 +2523,17 @@ mod tests {
         assert!(d.check_every_invalid(CheckPriority::High) && d.check_every().is_none());
         d.check_every[CheckPriority::High.rank()] = "30".into();
         assert_eq!(d.check_every().map(|c| c.high), Some(Some(30)));
+    }
+
+    #[test]
+    fn site_check_every_live_blank_is_none_and_under_five_is_invalid() {
+        let mut d = SiteDraft::from_defaults("n", Preset::Blank);
+        assert_eq!(d.check_every_live(), Some(None));
+        d.check_every_live = "4".into();
+        assert!(d.check_every_live_invalid());
+        d.check_every_live = "900".into();
+        assert_eq!(d.check_every_live(), Some(Some(900)));
+        assert_eq!(SiteDraft::from_defaults("x", Preset::TwitterX).check_every_live, "900");
     }
 
     #[test]
