@@ -847,7 +847,8 @@ mod tests {
 
     #[test]
     fn fast_check_arguments_are_required_while_it_is_on() {
-        let mut d = SiteDraft::from_defaults("Instagram");
+        let mut d = SiteDraft::from_defaults("Instagram Posts");
+        d.gallery_fast = true;
         assert!(d.gallery_fast && !d.bad_gallery_fast_args() && d.build(&PostSite::default()).is_some());
         d.gallery_fast_args = "  ".into();
         assert!(d.bad_gallery_fast_args() && d.build(&PostSite::default()).is_none());

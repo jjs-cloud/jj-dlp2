@@ -1,6 +1,6 @@
 //! One-time resets of stored settings, applied on the first launch after a release that adds them.
 
-use crate::api::{FolderLayout, Settings, Site, SiteKey, Streamer, StreamerOptions};
+use crate::api::{CheckEvery, FolderLayout, Settings, Site, SiteKey, Streamer, StreamerOptions};
 use crate::gui::prefs;
 use crate::policy::posts::{self, PostSite, PostsConfig, Preset as PostsPreset};
 use crate::policy::update::{self, UpdateConfig};
@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 15;
+pub const CONFIG_REV: u32 = 16;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -109,6 +109,10 @@ pub const RESETS: &[Reset] = &[
     Reset::always(14, Key::Posts(PostsField::UrlTemplate)).site(SiteKey::YoutubeShorts),
     // Sets the Snapchat posts site's gallery-dl listing arguments to the template value (live story only, custom extractor loaded with --extractors).
     Reset::always(15, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Snapchat),
+    // Turns "Fast check latest post" off, sets the check intervals (1h, 6h, 12h, 24h, 48h) and renames the Instagram posts site to "Instagram Posts" (the template values).
+    Reset::always(16, Key::Posts(PostsField::GalleryDlFast)).site(SiteKey::Instagram),
+    Reset::always(16, Key::Posts(PostsField::CheckEvery)).site(SiteKey::Instagram),
+    Reset::always(16, Key::Posts(PostsField::Name)).site(SiteKey::Instagram),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -191,7 +195,9 @@ pub enum StreamerField {
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PostsField {
+    Name,
     CheckerArgs,
+    CheckEvery,
     DownloadArgs,
     UrlTemplate,
     PostLister,
@@ -308,6 +314,12 @@ impl Resettable for bool {
 impl Resettable for f32 {
     fn eq_val(&self, v: &Val) -> bool {
         matches!(v, Val::Float(f) if (*self - *f).abs() < 1e-3)
+    }
+}
+
+impl Resettable for CheckEvery {
+    fn eq_val(&self, _: &Val) -> bool {
+        false
     }
 }
 
@@ -463,6 +475,8 @@ fn reset_post_site(site: &mut PostSite, field: PostsField, when: &When) -> Optio
     let p = post_preset_for(site);
     match field {
         PostsField::CheckerArgs => reset_preset(&mut site.checker_args, p.map(|p| p.checker_args), "checker_args", when),
+        PostsField::Name => reset_preset(&mut site.name, p.map(|p| p.name), "name", when),
+        PostsField::CheckEvery => reset_preset(&mut site.check_every, p.map(|p| p.check_every), "check_every", when),
         PostsField::DownloadArgs => reset_preset(&mut site.download_args, p.map(|p| p.download_args), "download_args", when),
         PostsField::UrlTemplate => reset_preset(&mut site.url_template, p.map(|p| p.url_template), "url_template", when),
         PostsField::PostLister => reset_preset(&mut site.post_lister, p.map(|p| p.post_lister), "post_lister", when),
@@ -527,7 +541,11 @@ fn reset_posts(cfg: &mut PostsConfig, resets: &[&Reset]) -> Vec<String> {
     let mut log = Vec::new();
     for r in resets {
         let Key::Posts(field) = r.key else { continue };
+        let names: Vec<String> = cfg.sites.iter().map(|s| s.name.trim().to_lowercase()).collect();
         for site in cfg.sites.iter_mut().filter(|s| r.targets(&s.site_key)) {
+            if field == PostsField::Name && post_preset_for(site).is_some_and(|p| names.contains(&p.name.to_lowercase())) {
+                continue;
+            }
             let old_template = site.url_template.clone();
             if let Some(m) = reset_post_site(site, field, &r.when) {
                 log.push(format!("posts site '{}' {m}", site.name));
@@ -925,7 +943,7 @@ mod tests {
     #[test]
     fn instagram_gallery_dl_resets_restore_the_template_without_reels() {
         let tpl = PostSite::from_preset(PostsPreset::Instagram);
-        let mut ig = post_site("Instagram");
+        let mut ig = post_site("Instagram Posts");
         ig.gallery_dl_args = "--option include=posts,reels {url}".into();
         ig.gallery_dl_fast_args = "--option include=posts,reels {url}".into();
         let mut cfg = PostsConfig { sites: vec![ig] };
@@ -940,7 +958,7 @@ mod tests {
     #[test]
     fn rev_10_sets_downloaders_and_waits_on_the_three_gallery_dl_sites_only() {
         let (ig_tpl, x_tpl) = (PostSite::from_preset(PostsPreset::Instagram), PostSite::from_preset(PostsPreset::TwitterX));
-        let mut ig = post_site("Instagram");
+        let mut ig = post_site("Instagram Posts");
         ig.video_downloader = posts::VideoDownloader::GalleryDl;
         ig.download_wait_secs = 1;
         ig.gallery_dl_args = "--post-range 1-5 {url}".into();
@@ -976,21 +994,37 @@ mod tests {
     }
 
     #[test]
-    fn instagram_fast_check_reset_turns_the_toggle_back_on() {
-        let mut ig = post_site("Instagram");
-        ig.gallery_dl_fast = false;
+    fn rev_16_turns_instagram_fast_check_off_sets_its_check_intervals_and_renames_it() {
+        let tpl = PostSite::from_preset(PostsPreset::Instagram);
+        let mut ig = post_site("Instagram Posts");
+        ig.gallery_dl_fast = true;
         let mut tiktok = post_site("TikTok");
-        tiktok.gallery_dl_fast = false;
+        tiktok.gallery_dl_fast = true;
         let mut cfg = PostsConfig { sites: vec![ig, tiktok] };
-        let r = Reset::always(8, Key::Posts(PostsField::GalleryDlFast)).site(SiteKey::Instagram);
+        let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 16).collect();
+        let log = reset_posts(&mut cfg, &rs);
+        assert!(!cfg.sites[0].gallery_dl_fast && cfg.sites[1].gallery_dl_fast);
+        assert_eq!(cfg.sites[0].check_every, tpl.check_every);
+        assert_eq!(cfg.sites[1].check_every, CheckEvery::default());
+        assert_eq!((cfg.sites[0].name.as_str(), cfg.sites[1].name.as_str()), ("Instagram Posts", "TikTok"));
+        assert_eq!(log.len(), 3);
+    }
+
+    #[test]
+    fn name_reset_skips_a_site_whose_template_name_is_already_used() {
+        let mut ig = post_site("Instagram Posts");
+        ig.name = "Insta".into();
+        let other = post_site("Instagram Posts");
+        let mut cfg = PostsConfig { sites: vec![ig, other] };
+        let r = Reset::always(16, Key::Posts(PostsField::Name)).site(SiteKey::Instagram);
         let log = reset_posts(&mut cfg, &[&r]);
-        assert!(cfg.sites[0].gallery_dl_fast && !cfg.sites[1].gallery_dl_fast);
-        assert_eq!(log.len(), 1);
+        assert_eq!(cfg.sites[0].name, "Insta");
+        assert!(log.is_empty());
     }
 
     #[test]
     fn gallery_dl_args_reset_moves_old_profile_placeholders_to_url() {
-        let mut ig = post_site("Instagram");
+        let mut ig = post_site("Instagram Posts");
         ig.gallery_dl_args = "--post-range 1-5 {profile}".into();
         ig.gallery_dl_fast_args = "--post-range 1-1 {profile}".into();
         let mut cfg = PostsConfig { sites: vec![ig] };

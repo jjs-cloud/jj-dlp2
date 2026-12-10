@@ -27,6 +27,8 @@ pub const DEFAULT_GALLERY_DL_ARGS: &str = "--verbose --cookies-from-browser fire
 pub const DEFAULT_DOWNLOAD_WAIT_SECS: u64 = 30;
 /// Longest random seconds added to each wait unless the site's own setting says otherwise.
 pub const DEFAULT_DOWNLOAD_JITTER_SECS: u64 = 15;
+/// Seconds between checks of the Instagram template, highest to lowest priority.
+const INSTAGRAM_CHECK_EVERY: [u64; 5] = [3600, 21600, 43200, 86400, 172800];
 /// Wait and jitter of the Instagram template.
 const INSTAGRAM_DOWNLOAD_WAIT: (u64, u64) = (45, 30);
 /// Wait and jitter of the X and Snapchat templates.
@@ -169,7 +171,7 @@ impl Preset {
             Preset::YoutubeVideos => "Youtube Videos",
             Preset::TwitchVods => "Twitch Vods",
             Preset::TwitterX => "Twitter/X",
-            Preset::Instagram => "Instagram",
+            Preset::Instagram => "Instagram Posts",
             Preset::Snapchat => "Snapchat",
             Preset::Blank => "New Site",
         }
@@ -451,9 +453,16 @@ impl PostSite {
             Preset::Instagram => PostSite {
                 name: Preset::Instagram.label().into(),
                 url_template: INSTAGRAM_URL_TEMPLATE.into(),
+                check_every: CheckEvery {
+                    highest: Some(INSTAGRAM_CHECK_EVERY[0]),
+                    high: Some(INSTAGRAM_CHECK_EVERY[1]),
+                    normal: Some(INSTAGRAM_CHECK_EVERY[2]),
+                    low: Some(INSTAGRAM_CHECK_EVERY[3]),
+                    lowest: Some(INSTAGRAM_CHECK_EVERY[4]),
+                },
                 post_lister: PostLister::GalleryDl,
                 gallery_dl_args: INSTAGRAM_GALLERY_DL_ARGS.into(),
-                gallery_dl_fast: true,
+                gallery_dl_fast: false,
                 gallery_dl_fast_args: INSTAGRAM_GALLERY_DL_FAST_ARGS.into(),
                 gallery_dl_download_args: DEFAULT_GALLERY_DL_DOWNLOAD_ARGS.into(),
                 photo_downloader: PhotoDownloader::Direct,
@@ -1055,7 +1064,7 @@ mod tests {
     #[test]
     fn named_presets_are_every_preset_but_blank() {
         let names: Vec<&str> = Preset::NAMED.into_iter().map(Preset::label).collect();
-        assert_eq!(names, ["TikTok", "Youtube Shorts", "Youtube Videos", "Twitch Vods", "Twitter/X", "Instagram", "Snapchat"]);
+        assert_eq!(names, ["TikTok", "Youtube Shorts", "Youtube Videos", "Twitch Vods", "Twitter/X", "Instagram Posts", "Snapchat"]);
         assert!(!Preset::NAMED.contains(&Preset::Blank));
     }
 
@@ -1159,6 +1168,8 @@ mod tests {
     #[test]
     fn fast_check_command_needs_the_toggle_and_arguments() {
         let mut site = PostSite::from_preset(Preset::Instagram);
+        assert_eq!(gallery_fast_cmd(&site, "https://www.instagram.com/a/"), None);
+        site.gallery_dl_fast = true;
         let fast = gallery_fast_cmd(&site, "https://www.instagram.com/a/").unwrap();
         assert_eq!(fast.last().map(String::as_str), Some("https://www.instagram.com/a"));
         assert!(fast.iter().any(|a| a == "1-1") && !fast.iter().any(|a| a == "1-5"));
@@ -1175,8 +1186,9 @@ mod tests {
     #[test]
     fn instagram_preset_lists_with_gallery_dl_and_downloads_directly() {
         let site = PostSite::from_preset(Preset::Instagram);
-        assert_eq!((site.name.as_str(), site.site_key.as_str()), ("Instagram", "instagram"));
-        assert_eq!(site.check_every, CheckEvery::default());
+        assert_eq!((site.name.as_str(), site.site_key.as_str()), ("Instagram Posts", "instagram"));
+        assert_eq!(site.check_every, CheckEvery { highest: Some(3600), high: Some(21600), normal: Some(43200), low: Some(86400), lowest: Some(172800) });
+        assert!(!site.gallery_dl_fast);
         assert!(!site.gallery_dl_downloads() && site.paces_downloads());
         assert_eq!((site.photo_downloader, site.video_downloader), (PhotoDownloader::Direct, VideoDownloader::Direct));
         assert_eq!((site.download_wait_secs, site.download_jitter_secs), (45, 30));
