@@ -259,6 +259,7 @@ fn reset_prefs(prefs: &mut Prefs, resets: &[&Reset]) -> Vec<String> {
             GuiField::RowMax => ("row_max", reset_field(&mut prefs.row_max, d.row_max, w)),
             GuiField::NameClip => ("name_clip", reset_field(&mut prefs.name_clip, d.name_clip, w)),
             GuiField::LogLines => ("log_lines", reset_field(&mut prefs.log_lines, d.log_lines, w)),
+            GuiField::LogWarnWords => ("log_words.warn", reset_field(&mut prefs.log_words.warn, d.log_words.warn.clone(), w)),
             GuiField::RememberSize => ("remember_size", reset_field(&mut prefs.remember_size, d.remember_size, w)),
             GuiField::WinW => ("win_w", reset_field(&mut prefs.win_w, d.win_w, w)),
             GuiField::WinH => ("win_h", reset_field(&mut prefs.win_h, d.win_h, w)),

@@ -152,7 +152,8 @@ impl App {
             }
             for a in &site.accounts {
                 let key = (site.id, a.name.clone());
-                let mark = if p.errors.contains_key(&key) { "⚠ " } else { "" };
+                let caution = if p.errors.contains_key(&key) { "⚠ " } else { "" };
+                let mark = format!("{caution}{}", if site.paused { "⏸" } else { "" });
                 let off = if a.enabled { "" } else { " (off)" };
                 let label = format!("{mark}{}{off}", clip(&a.name, 14));
                 let selected = p.account.as_ref().is_some_and(|(sid, n)| *sid == site.id && n.eq_ignore_ascii_case(&a.name));

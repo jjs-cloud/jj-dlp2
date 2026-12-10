@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 16;
+pub const CONFIG_REV: u32 = 17;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -113,6 +113,8 @@ pub const RESETS: &[Reset] = &[
     Reset::always(16, Key::Posts(PostsField::GalleryDlFast)).site(SiteKey::Instagram),
     Reset::always(16, Key::Posts(PostsField::CheckEvery)).site(SiteKey::Instagram),
     Reset::always(16, Key::Posts(PostsField::Name)).site(SiteKey::Instagram),
+    // Sets the log amber words to the defaults, which add "not confirmed".
+    Reset::always(17, Key::Gui(GuiField::LogWarnWords)),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -246,6 +248,7 @@ pub enum GuiField {
     RowMax,
     NameClip,
     LogLines,
+    LogWarnWords,
     RememberSize,
     WinW,
     WinH,

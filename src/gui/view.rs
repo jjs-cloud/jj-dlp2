@@ -228,6 +228,7 @@ fn compact_chips<'a>(
     s: Skin,
     m: RowMetrics,
     st: &Streamer,
+    paused: bool,
     status: StreamerStatus,
     stalls: u32,
     restarts: u32,
@@ -243,7 +244,7 @@ fn compact_chips<'a>(
     if stalls > 0 {
         chips = chips.push(warn_chip(s, format!("STALLED {stalls}×"), s.danger, m.chip, [m.chip_pad_v, m.chip_pad_h], st.id, WarningChip::Stalled));
     }
-    if !st.enabled {
+    if paused {
         chips = chips.push(mini_chip(s, m, "PAUSED", s.warn));
     }
     if st.options.schedule.enabled {
@@ -387,6 +388,11 @@ impl App {
         };
         let backdrop = container(opaque(card)).padding(40.0).center_x(Length::Fill).center_y(Length::Fill).style(dim);
         opaque(mouse_area(backdrop).on_press(Msg::CloseChangelog))
+    }
+
+    /// Whether checking is off for the streamer: switched off, paused itself, or its site is paused.
+    fn checking_paused(&self, st: &Streamer) -> bool {
+        !st.enabled || st.options.pause_checking || self.settings.sites.iter().any(|x| x.id == st.site_id && x.paused)
     }
 
     fn header(&self, s: Skin) -> Element<'_, Msg> {
@@ -1103,7 +1109,7 @@ impl App {
                 }
                 times.push(iced::widget::text(time_text).font(time_font).size(m.info).color(time_color).wrapping(Wrapping::None))
             },
-            compact_chips(s, m, st, status, self.stall_count(id), self.shown_restarts(st), self.warns(id), self.openable_recording(id)),
+            compact_chips(s, m, st, self.checking_paused(st), status, self.stall_count(id), self.shown_restarts(st), self.warns(id), self.openable_recording(id)),
             row![
                 toggler(st.enabled)
                     .on_toggle(move |v| Msg::ToggleStreamer(id, v))
@@ -1577,7 +1583,7 @@ impl App {
         if !status.live && !status.recording {
             chips = chips.push(chip(s, "OFFLINE", s.muted));
         }
-        if !st.enabled {
+        if self.checking_paused(st) {
             chips = chips.push(chip(s, "PAUSED", s.warn));
         }
         if st.options.schedule.enabled {
@@ -1651,33 +1657,40 @@ impl App {
                 .label("Record")
                 .on_toggle(move |v| Msg::ToggleStreamer(id, v))
                 .text_size(12),
-            {
-                let site = self.settings.sites.iter().find(|x| x.id == st.site_id);
-                let secs = site.map_or(LIVE_INTERVAL_DEFAULTS[st.options.priority.rank()], |x| x.interval_for(st.options.priority));
-                button(btn_label(&s, interval_short(secs)).size(12).width(Length::Fill).align_x(iced::alignment::Horizontal::Center))
-                    .on_press(Msg::PriorityMenu(Some(id)))
-                    .width(Length::Fixed(36.0))
-                    .padding([5.0, 3.0])
-                    .style(skin::btn(s, BtnKind::Ghost))
-            },
-            button(btn_label(&s, "Settings").size(12))
-                .on_press(Msg::StreamerSettings(Some(id)))
-                .padding([5.0, 10.0])
-                .style({
-                    let base = skin::btn(s, BtnKind::Ghost);
-                    let lit = streamer_has_overrides(&st.options);
-                    move |theme: &iced::Theme, status: button::Status| {
-                        let mut style = base(theme, status);
-                        if lit && status == button::Status::Active {
-                            style.text_color = s.text;
-                        }
-                        style
-                    }
-                }),
-            button(t(&s, "Remove").size(12))
-                .on_press(Msg::RemoveStreamer(id))
-                .padding([5.0, 10.0])
-                .style(skin::btn(s, BtnKind::Danger)),
+            Row::new()
+                .spacing(4)
+                .align_y(Alignment::Center)
+                .push({
+                    let site = self.settings.sites.iter().find(|x| x.id == st.site_id);
+                    let secs = site.map_or(LIVE_INTERVAL_DEFAULTS[st.options.priority.rank()], |x| x.interval_for(st.options.priority));
+                    button(btn_label(&s, interval_short(secs)).size(12).width(Length::Fill).align_x(iced::alignment::Horizontal::Center))
+                        .on_press(Msg::PriorityMenu(Some(id)))
+                        .width(Length::Fixed(36.0))
+                        .padding([5.0, 3.0])
+                        .style(skin::btn(s, BtnKind::Ghost))
+                })
+                .push(
+                    button(btn_label(&s, "Settings").size(12))
+                        .on_press(Msg::StreamerSettings(Some(id)))
+                        .padding([5.0, 10.0])
+                        .style({
+                            let base = skin::btn(s, BtnKind::Ghost);
+                            let lit = streamer_has_overrides(&st.options);
+                            move |theme: &iced::Theme, status: button::Status| {
+                                let mut style = base(theme, status);
+                                if lit && status == button::Status::Active {
+                                    style.text_color = s.text;
+                                }
+                                style
+                            }
+                        }),
+                )
+                .push(
+                    button(t(&s, "Remove").size(12))
+                        .on_press(Msg::RemoveStreamer(id))
+                        .padding([5.0, 10.0])
+                        .style(skin::btn(s, BtnKind::Danger)),
+                ),
         ]
         .spacing(12)
         .align_y(Alignment::Center);
