@@ -391,6 +391,8 @@ struct Policy {
     recorder_pids: HashMap<RecorderId, (StreamerId, u32)>,
     /// When each running recorder started, for the elapsed time in output log messages.
     recorder_started: HashMap<RecorderId, Instant>,
+    /// Seconds into each recorder's run at which output patterns matched, for the exit summary.
+    recorder_hits: HashMap<RecorderId, warnings::HitTimes>,
     /// Latest status the engine reported for each streamer.
     statuses: HashMap<StreamerId, StreamerStatus>,
     /// Live streamers whose recording is held back by an intro delay.
@@ -472,6 +474,7 @@ impl Policy {
             gql_tx,
             recorder_pids: HashMap::new(),
             recorder_started: HashMap::new(),
+            recorder_hits: HashMap::new(),
             statuses: HashMap::new(),
             waiting: HashSet::new(),
             part_pending: HashSet::new(),
@@ -667,6 +670,7 @@ impl Policy {
             Event::ProcessRemoved(id) => {
                 self.recorder_pids.remove(id);
                 self.recorder_started.remove(id);
+                self.log_hit_summary(*id);
                 let was_retiring = self.retiring.remove(id);
                 if let Some((streamer_id, path)) = self.rename_on_exit.remove(id) {
                     self.rename_part_one(streamer_id, &path);
@@ -931,6 +935,10 @@ impl Policy {
         let name = self.settings.streamers.iter().find(|s| s.id == id).map(|s| s.name.clone()).unwrap_or_default();
         let elapsed = self.recorder_started.entry(recorder).or_insert_with(Instant::now).elapsed().as_secs();
         let at = crate::filemgr::jobs::fmt_hms(u32::try_from(elapsed).unwrap_or(u32::MAX));
+        let times = self.recorder_hits.entry(recorder).or_insert_with(|| warnings::HitTimes { streamer: id, ..Default::default() });
+        for hit in &hits {
+            times.record(hit.kind, elapsed);
+        }
         for hit in hits {
             if hit.fresh {
                 self.log(format!("{name}: {}: {} at {at}", hit.kind.log_text(), hit.pattern));
@@ -940,6 +948,18 @@ impl Policy {
                 warnings::WarnKind::Error => Kind::Error,
             };
             self.notify_event(id, kind, 0);
+        }
+    }
+
+    /// Logs one message per kind listing when output patterns matched during a recorder that has ended.
+    fn log_hit_summary(&mut self, recorder: RecorderId) {
+        let Some(hits) = self.recorder_hits.remove(&recorder) else { return };
+        let name = self.streamer_name(hits.streamer);
+        let file = self.files.trusted_path(recorder).and_then(|p| p.file_name()).map(|n| format!("{} ", n.to_string_lossy())).unwrap_or_default();
+        for (kind, times) in [("interrupts", &hits.interrupts), ("errors", &hits.errors)] {
+            if !times.is_empty() {
+                self.log(format!("{name}: {file}recording ended with {kind} detected at: {}", warnings::summarize(times)));
+            }
         }
     }
 

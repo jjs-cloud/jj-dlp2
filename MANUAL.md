@@ -605,6 +605,11 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Log tab - One message is written the first time each kind matches for a streamer in a live session. Later matches in the same live session only change the count (see [Log tab](#log-tab))
     - The message ends with the pattern that matched, in lower case, and the time since the recorder started in `HH:MM:SS` (example: `recorder output matched an error pattern: packet corrupt at 00:12:34`). When a line matches several patterns of the same kind, the first one in the field is shown
     - Each kind is written again in the next live session
+- Log tab summary - One more message per kind is written when a recorder ends, listing when its output matched, as `{streamer}: {file name} recording ended with errors detected at: 00:01:10, 00:14:32` (or `interrupts`). The file name is left out when the recording's file was not verified
+    - The times are the time since that recorder started, in `HH:MM:SS`, and a recorder that starts again, or a new part, has its own message and its own clock
+    - Every matching line is counted, whether or not its chip is showing, hidden or dismissed. Several lines in the same second are listed once
+    - Up to 20 times are listed in full. With more, one time per 5 minutes is listed, then one per 30 minutes if that is still more than 20, and then the first 20, each followed by the total and how it was reduced, such as `(1284 total, 1 per 30 min, first 20 shown)`
+    - Nothing is written for a kind that did not match, and the times are lost if jj-dlp is closed while the recorder is running
 - Clearing
     - **Clear warnings** button - Shown on the Livestreams tab, while any warning chip is showing. Hides every chip, and keeps the interrupt and error counts of every streamer, together with the restart counts and the stall counts (see [Restart warnings](#restart-warnings))
     - Clicking a chip - Hides the chip of that kind for that streamer only, and keeps its count. The other kind and the other streamers are not changed. Each chip is a glowing button (see [Livestreams tab](#livestreams-tab))

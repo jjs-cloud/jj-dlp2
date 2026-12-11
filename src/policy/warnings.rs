@@ -1,7 +1,7 @@
 //! Per-streamer INTERRUPT and ERROR counts, matched against recorder output lines.
 
 use crate::api::{Site, SiteId, StreamerId};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 /// A streamer's warning counts.
@@ -35,6 +35,62 @@ pub struct Hit {
     pub pattern: String,
     /// First of its kind in the live span, so worth a log line.
     pub fresh: bool,
+}
+
+/// Seconds into one recorder's run at which each kind matched.
+#[derive(Debug, Default)]
+pub struct HitTimes {
+    pub streamer: StreamerId,
+    pub interrupts: BTreeSet<u64>,
+    pub errors: BTreeSet<u64>,
+}
+
+impl HitTimes {
+    pub fn record(&mut self, kind: WarnKind, secs: u64) {
+        match kind {
+            WarnKind::Interrupt => self.interrupts.insert(secs),
+            WarnKind::Error => self.errors.insert(secs),
+        };
+    }
+}
+
+const MAX_LISTED: usize = 20;
+const THIN_MINUTES: [u64; 2] = [5, 30];
+
+/// Keeps the first of `secs` and each later one at least `gap` seconds after the last kept.
+fn thin(secs: &[u64], gap: u64) -> Vec<u64> {
+    let mut out: Vec<u64> = Vec::new();
+    for &s in secs {
+        if out.last().is_none_or(|&last| s - last >= gap) {
+            out.push(s);
+        }
+    }
+    out
+}
+
+fn hms(secs: u64) -> String {
+    crate::filemgr::jobs::fmt_hms(u32::try_from(secs).unwrap_or(u32::MAX))
+}
+
+/// Lists match times as `HH:MM:SS`, thinned to 5 then 30 minute gaps and capped at 20 when there are too many.
+pub fn summarize(times: &BTreeSet<u64>) -> String {
+    let all: Vec<u64> = times.iter().copied().collect();
+    let join = |v: &[u64]| v.iter().map(|&s| hms(s)).collect::<Vec<_>>().join(", ");
+    if all.len() <= MAX_LISTED {
+        return join(&all);
+    }
+    let total = all.len();
+    let mut shown = all;
+    let mut note = String::new();
+    for minutes in THIN_MINUTES {
+        shown = thin(&shown, minutes * 60);
+        note = format!("1 per {minutes} min");
+        if shown.len() <= MAX_LISTED {
+            return format!("{} ({total} total, {note})", join(&shown));
+        }
+    }
+    shown.truncate(MAX_LISTED);
+    format!("{} ({total} total, {note}, first {MAX_LISTED} shown)", join(&shown))
 }
 
 /// A site's patterns as last parsed, with the field text and switches they came from.
@@ -245,6 +301,44 @@ mod tests {
     const DISCONT: &str = "[aist#0:0/aac @ 000002b60c3045c0] timestamp discontinuity (stream id=0): 24000001";
     const AD_TAG: &str = "[in#0/hls @ 0x1] Skip ('#EXT-X-DISCONTINUITY')";
     const SEGMENT: &str = "[https @ 0x2] Opening 'https://x.hls.ttvnw.net/v1/segment/abc.ts' for reading";
+
+    fn times(v: impl IntoIterator<Item = u64>) -> BTreeSet<u64> {
+        v.into_iter().collect()
+    }
+
+    #[test]
+    fn summary_lists_up_to_twenty_times_in_full() {
+        assert_eq!(summarize(&times([872, 70])), "00:01:10, 00:14:32");
+        let twenty = summarize(&times((0..20).map(|i| i * 10)));
+        assert_eq!(twenty.split(", ").count(), 20);
+        assert!(!twenty.contains('('));
+    }
+
+    #[test]
+    fn summary_thins_to_five_then_thirty_minute_gaps() {
+        let by_minute = summarize(&times((1..=25).map(|i| i * 60)));
+        assert_eq!(by_minute, "00:01:00, 00:06:00, 00:11:00, 00:16:00, 00:21:00 (25 total, 1 per 5 min)");
+        let by_five = summarize(&times((0..100).map(|i| i * 300)));
+        assert!(by_five.ends_with("(100 total, 1 per 30 min)"));
+        assert_eq!(by_five.split(", ").count(), 17);
+    }
+
+    #[test]
+    fn summary_caps_at_twenty_when_still_too_many() {
+        let capped = summarize(&times((0..30).map(|i| i * 1800)));
+        assert!(capped.ends_with("(30 total, 1 per 30 min, first 20 shown)"));
+        assert_eq!(capped.split(", ").count(), 20);
+        assert!(capped.starts_with("00:00:00, 00:30:00"));
+    }
+
+    #[test]
+    fn hit_times_dedupe_per_second_and_split_by_kind() {
+        let mut h = HitTimes::default();
+        h.record(WarnKind::Error, 5);
+        h.record(WarnKind::Error, 5);
+        h.record(WarnKind::Interrupt, 9);
+        assert_eq!((h.errors.len(), h.interrupts.len()), (1, 1));
+    }
 
     #[test]
     fn patterns_split_trim_and_skip_blanks() {
