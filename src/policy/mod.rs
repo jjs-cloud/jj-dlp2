@@ -389,6 +389,8 @@ struct Policy {
     gql_tx: UnboundedSender<GqlJob>,
     /// Running recorders as (streamer id, root pid), used for log toggle markers.
     recorder_pids: HashMap<RecorderId, (StreamerId, u32)>,
+    /// When each running recorder started, for the elapsed time in output log messages.
+    recorder_started: HashMap<RecorderId, Instant>,
     /// Latest status the engine reported for each streamer.
     statuses: HashMap<StreamerId, StreamerStatus>,
     /// Live streamers whose recording is held back by an intro delay.
@@ -469,6 +471,7 @@ impl Policy {
             file_tx,
             gql_tx,
             recorder_pids: HashMap::new(),
+            recorder_started: HashMap::new(),
             statuses: HashMap::new(),
             waiting: HashSet::new(),
             part_pending: HashSet::new(),
@@ -614,7 +617,7 @@ impl Policy {
     /// Feeds check results to the live tracker, then forwards the event.
     fn on_engine_event(&mut self, ev: Event) {
         if let Event::Output { id, recorder, line } = &ev {
-            self.on_output(*id, line);
+            self.on_output(*id, *recorder, line);
             self.pending_output.entry(*recorder).or_default().push(clip_line(line));
             return;
         }
@@ -663,6 +666,7 @@ impl Policy {
             Event::ProcessUpdate(p) => self.on_process_update(p),
             Event::ProcessRemoved(id) => {
                 self.recorder_pids.remove(id);
+                self.recorder_started.remove(id);
                 let was_retiring = self.retiring.remove(id);
                 if let Some((streamer_id, path)) = self.rename_on_exit.remove(id) {
                     self.rename_part_one(streamer_id, &path);
@@ -916,7 +920,7 @@ impl Policy {
     }
 
     /// Matches a recorder output line against its site's patterns, logs the first hit of each kind per live span and notifies.
-    fn on_output(&mut self, id: StreamerId, line: &str) {
+    fn on_output(&mut self, id: StreamerId, recorder: RecorderId, line: &str) {
         let settings = &self.settings;
         let site = settings.streamers.iter().find(|s| s.id == id).and_then(|st| settings.sites.iter().find(|x| x.id == st.site_id));
         let Some(site) = site else { return };
@@ -925,9 +929,11 @@ impl Policy {
             return;
         }
         let name = self.settings.streamers.iter().find(|s| s.id == id).map(|s| s.name.clone()).unwrap_or_default();
+        let elapsed = self.recorder_started.entry(recorder).or_insert_with(Instant::now).elapsed().as_secs();
+        let at = crate::filemgr::jobs::fmt_hms(u32::try_from(elapsed).unwrap_or(u32::MAX));
         for hit in hits {
             if hit.fresh {
-                self.log(format!("{name}: {}: {}", hit.kind.log_text(), hit.pattern));
+                self.log(format!("{name}: {}: {} at {at}", hit.kind.log_text(), hit.pattern));
             }
             let kind = match hit.kind {
                 warnings::WarnKind::Interrupt => Kind::Interrupt,
@@ -956,6 +962,8 @@ impl Policy {
     }
 
     fn on_process_update(&mut self, p: &ProcessInfo) {
+        let now = Instant::now();
+        self.recorder_started.entry(p.id).or_insert_with(|| now.checked_sub(Duration::from_secs(p.uptime_secs)).unwrap_or(now));
         if p.state == RecorderState::Stopping && !self.retiring.contains(&p.id) {
             self.restarts.stopping(p.streamer_id);
         }

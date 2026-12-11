@@ -603,7 +603,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - The counts are kept for each streamer when the recorder starts again, and when the streamer goes offline. A count is also kept when its chip is cleared, and starts again from 1 only at the next matching line of that kind in a new live time
     - The whole streamer row is also colored yellow while either chip is shown, unless a recording is stalled, which colors it red
 - Log tab - One message is written the first time each kind matches for a streamer in a live session. Later matches in the same live session only change the count (see [Log tab](#log-tab))
-    - The message ends with the pattern that matched, in lower case (example: `recorder output matched an error pattern: packet corrupt`). When a line matches several patterns of the same kind, the first one in the field is shown
+    - The message ends with the pattern that matched, in lower case, and the time since the recorder started in `HH:MM:SS` (example: `recorder output matched an error pattern: packet corrupt at 00:12:34`). When a line matches several patterns of the same kind, the first one in the field is shown
     - Each kind is written again in the next live session
 - Clearing
     - **Clear warnings** button - Shown on the Livestreams tab, while any warning chip is showing. Hides every chip, and keeps the interrupt and error counts of every streamer, together with the restart counts and the stall counts (see [Restart warnings](#restart-warnings))
