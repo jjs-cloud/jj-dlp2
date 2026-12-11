@@ -191,6 +191,59 @@ impl std::fmt::Display for CheckPriority {
     }
 }
 
+/// The level of a priority check group: a priority, or the live lane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GroupLevel {
+    Priority(CheckPriority),
+    Live,
+}
+
+/// A priority check group: one site's streamers or accounts at the same priority level, or its live lane.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CheckGroup {
+    site: String,
+    level: GroupLevel,
+    account: Option<String>,
+}
+
+impl CheckGroup {
+    /// The group of a livestream site's streamers at `priority`.
+    pub fn priority(site: &str, priority: CheckPriority) -> Self {
+        Self { site: site.to_string(), level: GroupLevel::Priority(priority), account: None }
+    }
+
+    /// The live lane of a livestream site.
+    pub fn live(site: &str) -> Self {
+        Self { site: site.to_string(), level: GroupLevel::Live, account: None }
+    }
+
+    /// The group of one Posts account at `priority`.
+    pub fn account(site: &str, priority: CheckPriority, account: &str) -> Self {
+        Self { site: format!("{site} posts"), level: GroupLevel::Priority(priority), account: Some(account.to_string()) }
+    }
+}
+
+impl std::fmt::Display for CheckGroup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.level {
+            GroupLevel::Priority(p) => write!(f, "{} \u{2013} {p}", self.site)?,
+            GroupLevel::Live => write!(f, "{} \u{2013} Live", self.site)?,
+        }
+        match &self.account {
+            Some(a) => write!(f, " ({a})"),
+            None => Ok(()),
+        }
+    }
+}
+
+/// A priority check group that is waiting for its website's turn, and the group that has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupWait {
+    pub site_id: SiteId,
+    pub priority: CheckPriority,
+    pub holder: String,
+}
+
 /// Seconds between checks for each priority; `None` uses that level's default.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -829,6 +882,8 @@ pub enum Event {
     Output { id: StreamerId, recorder: RecorderId, line: String },
     /// The streamers a checker is on right now; the full set, sent whenever it changes.
     Checking(Vec<StreamerId>),
+    /// The priority check groups waiting for their website's turn; the full set, sent whenever it changes.
+    Waiting(Vec<GroupWait>),
     Log(String),
 }
 
@@ -861,6 +916,13 @@ pub fn now_secs() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_groups_are_named_after_their_site_and_level() {
+        assert_eq!(CheckGroup::priority("Twitch", CheckPriority::Highest).to_string(), "Twitch \u{2013} Highest");
+        assert_eq!(CheckGroup::live("Twitch").to_string(), "Twitch \u{2013} Live");
+        assert_eq!(CheckGroup::account("X", CheckPriority::Normal, "alice").to_string(), "X posts \u{2013} Normal (alice)");
+    }
 
     #[test]
     fn site_key_slugs_are_unique_and_round_trip() {

@@ -360,6 +360,26 @@ pub fn brighten(c: Color, amount: f32) -> Color {
     Color { r: c.r + (1.0 - c.r) * amount, g: c.g + (1.0 - c.g) * amount, b: c.b + (1.0 - c.b) * amount, a: c.a }
 }
 
+/// The muted dark red of a waiting warning: the danger color mixed toward the background.
+pub fn waiting_red(s: Skin) -> Color {
+    let mix = |d: f32, b: f32| d * 0.65 + b * 0.35;
+    Color { r: mix(s.danger.r, s.bg.r), g: mix(s.danger.g, s.bg.g), b: mix(s.danger.b, s.bg.b), a: 1.0 }
+}
+
+/// A button style with a pulsing, glowing waiting-red outline over `base` while `ph` (0..1) is set.
+pub fn waiting_btn(s: Skin, ph: Option<f32>, base: impl Fn(&Theme, button::Status) -> button::Style) -> impl Fn(&Theme, button::Status) -> button::Style {
+    let red = waiting_red(s);
+    move |th, st| {
+        let mut style = base(th, st);
+        if let Some(ph) = ph {
+            style.border.color = with_alpha(red, 0.45 + 0.55 * ph);
+            style.border.width = 2.0;
+            style.shadow = s.glow_shadow(red, 0.25 + 0.45 * ph, 6.0 + 8.0 * ph);
+        }
+        style
+    }
+}
+
 /// Borderless text button whose text brightens on hover.
 pub fn name_btn(color: Color) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |_, status| {

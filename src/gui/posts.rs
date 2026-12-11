@@ -286,6 +286,8 @@ pub struct PostsState {
     pub errors: HashMap<AccountKey, String>,
     pub checking: HashSet<SiteId>,
     pub checking_accounts: HashSet<AccountKey>,
+    /// The group that has the website's turn, for each account whose check is waiting for it.
+    pub waiting: HashMap<AccountKey, String>,
     next_checks: HashMap<SiteId, u64>,
     pub newest_first: bool,
     pub card_w: f32,
@@ -313,6 +315,7 @@ impl PostsState {
             errors: HashMap::new(),
             checking: HashSet::new(),
             checking_accounts: HashSet::new(),
+            waiting: HashMap::new(),
             next_checks: HashMap::new(),
             newest_first: prefs.newest_first,
             card_w: prefs.card_w,
@@ -471,6 +474,7 @@ impl PostsState {
             PostsEvent::Status(st) => {
                 self.checking = st.checking.into_iter().collect();
                 self.checking_accounts = st.checking_accounts.into_iter().collect();
+                self.waiting = st.waiting.into_iter().map(|(sid, name, holder)| ((sid, name), holder)).collect();
                 self.next_checks = st.next_checks.into_iter().collect();
                 self.errors = st.errors.into_iter().map(|e| ((e.site_id, e.name), e.message)).collect();
             }

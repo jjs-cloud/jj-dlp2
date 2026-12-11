@@ -34,6 +34,8 @@ pub(crate) enum Internal {
     StreamerCheckResult { site_id: SiteId, streamer_id: StreamerId, started: u64, at: u64, result: Result<CheckReport, String> },
     /// The streamer URL a running check is on now; `None` when it is between steps.
     CheckProgress { site_id: SiteId, slot: Slot, url: Option<String> },
+    /// The group that has the website's turn while a worker waits for it; `None` when it stops waiting.
+    Waiting { site_id: SiteId, slot: Slot, holder: Option<String> },
     RecorderGone(RecorderId),
     Log(String),
     /// An informational line from a recorder, logged once per live session.
@@ -132,7 +134,7 @@ struct Engine {
     events: UnboundedSender<Event>,
     internal_tx: UnboundedSender<Internal>,
     internal_rx: Option<UnboundedReceiver<Internal>>,
-    /// One worker per site and priority, checking that priority's streamers together.
+    /// One worker per priority check group of a site, checking its streamers together.
     workers: HashMap<(SiteId, CheckPriority), SiteWorker>,
     /// One live-lane worker per site that has a live check interval, checking its live streamers.
     live_workers: HashMap<SiteId, SiteWorker>,
@@ -151,6 +153,10 @@ struct Engine {
     quick_running: HashSet<SiteId>,
     /// The streamer each running check is on now.
     checking: HashMap<(SiteId, Slot), StreamerId>,
+    /// The group that has the website's turn, for each priority check group that is waiting for it.
+    waiting: HashMap<(SiteId, CheckPriority), String>,
+    /// The priority check groups that have finished a check since they were created; others are not reported as waiting.
+    started: HashSet<(SiteId, CheckPriority)>,
     /// How workers spawned by the current `sync_workers` time their first check.
     first_start: crate::delay::Start,
 }
@@ -180,6 +186,8 @@ impl Engine {
             quick_queue: HashMap::new(),
             quick_running: HashSet::new(),
             checking: HashMap::new(),
+            waiting: HashMap::new(),
+            started: HashSet::new(),
             first_start: crate::delay::Start::Now,
         }
     }
@@ -351,10 +359,14 @@ impl Engine {
         match msg {
             Internal::CheckResult { site_id, slot, urls, started, at, result } => {
                 self.clear_checking(site_id, slot);
+                if let Slot::Group(priority) = slot {
+                    self.started.insert((site_id, priority));
+                }
                 self.on_check_result(site_id, &urls, started, at, result);
                 self.sync_live_lanes();
             }
             Internal::CheckProgress { site_id, slot, url } => self.on_check_progress(site_id, slot, url),
+            Internal::Waiting { site_id, slot, holder } => self.on_waiting(site_id, slot, holder),
             Internal::StreamerCheckResult { site_id, streamer_id, started, at, result } => {
                 self.clear_checking(site_id, Slot::Quick);
                 self.on_streamer_check_result(streamer_id, started, at, result, "quick check");
@@ -418,16 +430,22 @@ impl Engine {
         if self.checking.len() != before {
             self.emit_checking();
         }
+        self.started.retain(|key| wanted.contains(key));
+        let before = self.waiting.len();
+        self.waiting.retain(|key, _| wanted.contains(key));
+        if self.waiting.len() != before {
+            self.emit_waiting();
+        }
         let stale: Vec<(SiteId, CheckPriority)> = self.workers.keys().copied().filter(|k| !wanted.contains(k)).collect();
         for key in stale {
             if let Some(w) = self.workers.remove(&key) {
                 w.handle.abort();
             }
-            self.clear_checking(key.0, Slot::Batch(key.1));
+            self.clear_checking(key.0, Slot::Group(key.1));
         }
         for (site_id, priority) in wanted {
             let Some(site) = self.settings.sites.iter().find(|x| x.id == site_id) else { continue };
-            let snap = self.snapshot_for(site, Slot::Batch(priority));
+            let snap = self.snapshot_for(site, Slot::Group(priority));
             Self::sync_worker(&mut self.workers, (site_id, priority), snap, &self.internal_tx, self.first_start);
         }
         self.sync_live_workers();
@@ -489,6 +507,26 @@ impl Engine {
         self.emit(Event::Checking(ids));
     }
 
+    /// Records which group a priority check group is waiting on and tells the UI when the waiting groups change.
+    fn on_waiting(&mut self, site_id: SiteId, slot: Slot, holder: Option<String>) {
+        let Slot::Group(priority) = slot else { return };
+        let key = (site_id, priority);
+        let changed = match holder {
+            Some(h) => self.started.contains(&key) && self.workers.contains_key(&key) && self.waiting.insert(key, h.clone()).as_ref() != Some(&h),
+            None => self.waiting.remove(&key).is_some(),
+        };
+        if changed {
+            self.emit_waiting();
+        }
+    }
+
+    fn emit_waiting(&self) {
+        let mut groups: Vec<GroupWait> =
+            self.waiting.iter().map(|((site_id, priority), holder)| GroupWait { site_id: *site_id, priority: *priority, holder: holder.clone() }).collect();
+        groups.sort_by_key(|g| (g.site_id, g.priority.rank()));
+        self.emit(Event::Waiting(groups));
+    }
+
     /// Pushes the snapshot to the worker stored under `key`, waking it only for site or priority changes, and spawns it when missing.
     fn sync_worker<K: std::hash::Hash + Eq>(
         workers: &mut HashMap<K, SiteWorker>,
@@ -519,7 +557,7 @@ impl Engine {
     fn snapshot_for(&self, site: &Site, slot: Slot) -> SiteSnapshot {
         let urls = self.group_streamers(site.id, slot).into_iter().map(|s| s.url).collect();
         let (priority, live) = match slot {
-            Slot::Batch(p) => (p, false),
+            Slot::Group(p) => (p, false),
             _ => (CheckPriority::High, true),
         };
         let mut site = site.clone();
@@ -536,7 +574,7 @@ impl Engine {
         let is_live = |s: &Streamer| lane && self.states.get(&s.id).is_some_and(|st| st.live);
         let streamers = self.settings.streamers.iter().filter(|s| s.site_id == site_id && !s.options.pause_checking);
         match slot {
-            Slot::Batch(priority) => streamers.filter(|s| s.options.priority == priority && !is_live(*s)).cloned().collect(),
+            Slot::Group(priority) => streamers.filter(|s| s.options.priority == priority && !is_live(*s)).cloned().collect(),
             Slot::Live => streamers.filter(|s| is_live(*s)).cloned().collect(),
             Slot::Quick => Vec::new(),
         }
@@ -642,7 +680,7 @@ impl Engine {
             if site.paused || streamer.options.pause_checking || self.recording(id) {
                 continue;
             }
-            let mut snap = self.snapshot_for(site, Slot::Batch(streamer.options.priority));
+            let mut snap = self.snapshot_for(site, Slot::Group(streamer.options.priority));
             snap.urls = vec![streamer.url];
             self.quick_running.insert(site_id);
             checker::spawn_quick_check(snap, id, self.internal_tx.clone());
@@ -1121,7 +1159,7 @@ mod e2e {
         let mut snap = SiteSnapshot { site: site.clone(), urls: Vec::new(), priority: CheckPriority::High, live: true };
         assert_eq!((snap.interval_secs(), snap.slot()), (900, Slot::Live));
         snap.live = false;
-        assert_eq!((snap.interval_secs(), snap.slot()), (site.interval_for(CheckPriority::High), Slot::Batch(CheckPriority::High)));
+        assert_eq!((snap.interval_secs(), snap.slot()), (site.interval_for(CheckPriority::High), Slot::Group(CheckPriority::High)));
         site.check_every_live = None;
         snap.site = site.clone();
         snap.live = true;

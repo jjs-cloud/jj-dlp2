@@ -3,7 +3,7 @@
 use crate::api::CheckPriority;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
@@ -43,27 +43,40 @@ fn next_index(tickets: &[Ticket], now: Instant) -> Option<usize> {
     tickets.iter().enumerate().min_by_key(|(_, t)| (effective_rank(t, now), t.since)).map(|(i, _)| i)
 }
 
+/// Told the name of the group that has the lane while the caller waits, and `None` when it stops waiting.
+type Notify = Arc<dyn Fn(Option<String>) + Send + Sync>;
+
 struct Waiter {
     id: u64,
     ticket: Ticket,
+    name: String,
+    notify: Notify,
     wake: oneshot::Sender<()>,
 }
 
 #[derive(Default)]
 struct Lane {
     busy: bool,
+    /// The name of the group that has the lane.
+    holder: Option<String>,
     waiters: Vec<Waiter>,
 }
 
 impl Lane {
-    /// Hands the lane to the best waiter, or frees it when nobody waits.
+    /// Hands the lane to the best waiter and tells the rest who has it, or frees it when nobody waits.
     fn grant_next(&mut self) {
         let tickets: Vec<Ticket> = self.waiters.iter().map(|w| w.ticket).collect();
         match next_index(&tickets, Instant::now()) {
             Some(i) => {
-                let _ = self.waiters.remove(i).wake.send(());
+                let granted = self.waiters.remove(i);
+                self.holder = Some(granted.name.clone());
+                let _ = granted.wake.send(());
+                self.waiters.iter().for_each(|w| (w.notify)(Some(granted.name.clone())));
             }
-            None => self.busy = false,
+            None => {
+                self.busy = false;
+                self.holder = None;
+            }
         }
     }
 }
@@ -107,25 +120,30 @@ fn cancel(key: &str, id: u64) {
     }
 }
 
-/// Takes the lane at once (`None`), or joins the line and returns its id and wake-up.
-fn enter(key: &str, ticket: Ticket) -> Option<(u64, oneshot::Receiver<()>)> {
+/// Takes the lane at once (`None`), or joins the line, tells `notify` who has the lane, and returns its id and wake-up.
+fn enter(key: &str, ticket: Ticket, name: &str, notify: &Notify) -> Option<(u64, oneshot::Receiver<()>)> {
     let mut lanes = LANES.lock().unwrap();
     let lane = lanes.entry(key.to_string()).or_default();
     if !lane.busy {
         lane.busy = true;
+        lane.holder = Some(name.to_string());
         return None;
     }
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let (wake, rx) = oneshot::channel();
-    lane.waiters.push(Waiter { id, ticket, wake });
+    if let Some(holder) = &lane.holder {
+        notify(Some(holder.clone()));
+    }
+    lane.waiters.push(Waiter { id, ticket, name: name.to_string(), notify: notify.clone(), wake });
     Some((id, rx))
 }
 
-/// Cleans up after a waiter whose future was dropped before its turn came.
+/// Cleans up after a waiter that got its turn or whose future was dropped before it came.
 struct Waiting<'a> {
     key: &'a str,
     id: u64,
     done: bool,
+    notify: Notify,
 }
 
 impl Drop for Waiting<'_> {
@@ -133,14 +151,17 @@ impl Drop for Waiting<'_> {
         if !self.done {
             cancel(self.key, self.id);
         }
+        (self.notify)(None);
     }
 }
 
 /// Waits for the website's turn; `interval_secs` is how long this level normally waits between checks.
-pub async fn acquire(key: &str, priority: CheckPriority, interval_secs: u64) -> Turn {
+/// `on_wait` hears who has the lane while this caller waits (it runs under the queue's lock, so keep it to a channel send).
+pub async fn acquire(key: &str, priority: CheckPriority, interval_secs: u64, name: String, on_wait: impl Fn(Option<String>) + Send + Sync + 'static) -> Turn {
     let ticket = Ticket { priority, interval: Duration::from_secs(interval_secs), since: Instant::now() };
-    if let Some((id, rx)) = enter(key, ticket) {
-        let mut waiting = Waiting { key, id, done: false };
+    let notify: Notify = Arc::new(on_wait);
+    if let Some((id, rx)) = enter(key, ticket, &name, &notify) {
+        let mut waiting = Waiting { key, id, done: false, notify };
         let _ = rx.await;
         waiting.done = true;
     }
@@ -150,7 +171,10 @@ pub async fn acquire(key: &str, priority: CheckPriority, interval_secs: u64) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
+
+    async fn take(key: &str, priority: CheckPriority) -> Turn {
+        acquire(key, priority, 1000, "test".to_string(), |_| {}).await
+    }
 
     fn ticket(priority: CheckPriority, waited_secs: u64, interval_secs: u64) -> Ticket {
         let now = Instant::now();
@@ -188,13 +212,13 @@ mod tests {
 
     #[tokio::test]
     async fn turns_are_exclusive_and_the_higher_level_goes_first() {
-        let first = acquire("test:order", CheckPriority::Normal, 1000).await;
+        let first = take("test:order", CheckPriority::Normal).await;
         let order = Arc::new(Mutex::new(Vec::new()));
         let mut tasks = Vec::new();
         for (name, p) in [("low", CheckPriority::Low), ("highest", CheckPriority::Highest)] {
             let order = order.clone();
             tasks.push(tokio::spawn(async move {
-                let _turn = acquire("test:order", p, 1000).await;
+                let _turn = take("test:order", p).await;
                 order.lock().unwrap().push(name);
             }));
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -209,20 +233,36 @@ mod tests {
 
     #[tokio::test]
     async fn a_cancelled_waiter_does_not_block_the_lane() {
-        let first = acquire("test:cancel", CheckPriority::Normal, 1000).await;
-        let waiter = tokio::spawn(async { acquire("test:cancel", CheckPriority::Highest, 1000).await });
+        let first = take("test:cancel", CheckPriority::Normal).await;
+        let waiter = tokio::spawn(async { take("test:cancel", CheckPriority::Highest).await });
         tokio::time::sleep(Duration::from_millis(20)).await;
         waiter.abort();
         let _ = waiter.await;
         drop(first);
-        let next = tokio::time::timeout(Duration::from_secs(2), acquire("test:cancel", CheckPriority::Low, 1000)).await;
+        let next = tokio::time::timeout(Duration::from_secs(2), take("test:cancel", CheckPriority::Low)).await;
         assert!(next.is_ok());
     }
 
     #[tokio::test]
     async fn different_websites_do_not_wait_for_each_other() {
-        let _a = acquire("test:site-a", CheckPriority::Normal, 1000).await;
-        let b = tokio::time::timeout(Duration::from_secs(2), acquire("test:site-b", CheckPriority::Normal, 1000)).await;
+        let _a = take("test:site-a", CheckPriority::Normal).await;
+        let b = tokio::time::timeout(Duration::from_secs(2), take("test:site-b", CheckPriority::Normal)).await;
         assert!(b.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_waiter_hears_who_has_the_lane_until_it_gets_it() {
+        let first = acquire("test:notify", CheckPriority::Normal, 1000, "first".to_string(), |_| {}).await;
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let h = heard.clone();
+        let waiter = tokio::spawn(async move {
+            acquire("test:notify", CheckPriority::Low, 1000, "second".to_string(), move |who| h.lock().unwrap().push(who)).await
+        });
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(*heard.lock().unwrap(), vec![Some("first".to_string())]);
+        drop(first);
+        let turn = waiter.await.unwrap();
+        assert_eq!(*heard.lock().unwrap(), vec![Some("first".to_string()), None]);
+        drop(turn);
     }
 }

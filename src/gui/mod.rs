@@ -1107,6 +1107,8 @@ pub struct App {
     statuses: HashMap<StreamerId, StreamerStatus>,
     /// Streamers a checker is on right now.
     checking: HashSet<StreamerId>,
+    /// The group that has the website's turn, for each priority check group that is waiting for it.
+    waiting: HashMap<(SiteId, CheckPriority), String>,
     restarts: HashMap<StreamerId, u32>,
     stalls: HashMap<StreamerId, u32>,
     warnings: HashMap<StreamerId, Warnings>,
@@ -1227,6 +1229,7 @@ impl App {
             tab: Tab::Livestreams,
             statuses: HashMap::new(),
             checking: HashSet::new(),
+            waiting: HashMap::new(),
             restarts: HashMap::new(),
             stalls: HashMap::new(),
             warnings: HashMap::new(),
@@ -2253,6 +2256,7 @@ impl App {
                 }
                 Event::Output { .. } => {}
                 Event::Checking(ids) => self.checking = ids.into_iter().collect(),
+                Event::Waiting(groups) => self.waiting = groups.into_iter().map(|g| ((g.site_id, g.priority), g.holder)).collect(),
                 Event::Log(line) => self.push_log(line),
             },
         }
@@ -2341,6 +2345,7 @@ impl App {
         }
         self.statuses.retain(|id, _| s.streamers.iter().any(|x| x.id == *id));
         self.checking.retain(|id| s.streamers.iter().any(|x| x.id == *id));
+        self.waiting.retain(|(site_id, _), _| s.sites.iter().any(|x| x.id == *site_id));
         if self.streamer_settings.is_some_and(|id| !s.streamers.iter().any(|x| x.id == id)) {
             self.streamer_settings = None;
         }

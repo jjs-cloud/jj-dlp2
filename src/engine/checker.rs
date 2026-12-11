@@ -1,7 +1,7 @@
 //! Per-site checker: runs yt-dlp for all of a site's URLs and detects live streams.
 
 use super::{broadcast, diagnose, exepath, hide_window, logfile, template, Internal};
-use crate::api::{now_secs, CheckOutput, CheckPriority, Quality, Site, StreamChecker, StreamerId};
+use crate::api::{now_secs, CheckGroup, CheckOutput, CheckPriority, Quality, Site, StreamChecker, StreamerId};
 use serde_json::Value;
 use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
@@ -19,7 +19,7 @@ const GALLERY_TIMEOUT: Duration = Duration::from_secs(120);
 pub struct SiteSnapshot {
     pub site: Site,
     pub urls: Vec<String>,
-    /// The priority whose streamers this worker checks together.
+    /// The priority of the priority check group whose streamers this worker checks together.
     pub priority: CheckPriority,
     /// True for the site's live lane, which checks live streamers at the live interval.
     pub live: bool,
@@ -36,14 +36,14 @@ impl SiteSnapshot {
 
     /// The slot this worker's checks report under.
     pub fn slot(&self) -> Slot {
-        if self.live { Slot::Live } else { Slot::Batch(self.priority) }
+        if self.live { Slot::Live } else { Slot::Group(self.priority) }
     }
 }
 
-/// Which check a progress report belongs to: a priority batch, the live lane or a one-streamer quick check.
+/// Which check a progress report belongs to: a priority check group, the live lane or a one-streamer quick check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Slot {
-    Batch(CheckPriority),
+    Group(CheckPriority),
     Live,
     Quick,
 }
@@ -115,7 +115,7 @@ async fn worker_loop(mut rx: watch::Receiver<SiteSnapshot>, internal: UnboundedS
         let snap = rx.borrow_and_update().clone();
         if !snap.urls.is_empty() && !snap.site.paused {
             // One check per website runs at a time; the snapshot is read again once the turn comes.
-            let turn = crate::checkqueue::acquire(&snap.site.queue_key(), snap.priority, snap.interval_secs()).await;
+            let turn = crate::checkqueue::acquire(&snap.site.queue_key(), snap.priority, snap.interval_secs(), group_of(&snap).to_string(), waiting_notice(&internal, &snap)).await;
             let snap = rx.borrow_and_update().clone();
             if !snap.urls.is_empty() && !snap.site.paused {
                 let started = now_secs();
@@ -134,6 +134,19 @@ async fn worker_loop(mut rx: watch::Receiver<SiteSnapshot>, internal: UnboundedS
             _ = tokio::time::sleep(wait) => {}
             changed = rx.changed() => if changed.is_err() { return; }
         }
+    }
+}
+
+/// The priority check group (or live lane) a worker's snapshot stands for.
+fn group_of(snap: &SiteSnapshot) -> CheckGroup {
+    if snap.live { CheckGroup::live(&snap.site.name) } else { CheckGroup::priority(&snap.site.name, snap.priority) }
+}
+
+/// Reports to the engine which group has the website's turn while the worker waits for it.
+fn waiting_notice(internal: &UnboundedSender<Internal>, snap: &SiteSnapshot) -> impl Fn(Option<String>) + Send + Sync + 'static {
+    let (internal, site_id, slot) = (internal.clone(), snap.site.id, snap.slot());
+    move |holder| {
+        let _ = internal.send(Internal::Waiting { site_id, slot, holder });
     }
 }
 

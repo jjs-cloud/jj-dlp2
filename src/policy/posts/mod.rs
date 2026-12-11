@@ -84,6 +84,8 @@ pub struct PostsStatus {
     pub checking: Vec<SiteId>,
     /// Accounts whose checker or lister is running right now.
     pub checking_accounts: Vec<(SiteId, String)>,
+    /// Accounts whose scheduled check waits for its website's turn: site, account and the group that has the turn.
+    pub waiting: Vec<(SiteId, String, String)>,
     /// Unix time of each active site's next check.
     pub next_checks: Vec<(SiteId, u64)>,
     pub errors: Vec<AccountError>,
@@ -112,6 +114,8 @@ pub(crate) enum PostsMsg {
     Checked(CycleReport),
     /// An account's checker or lister started (`on`) or finished.
     AccountChecking { site_id: SiteId, name: String, on: bool },
+    /// The group that has the website's turn while an account's scheduled check waits for it; `None` when it stops waiting.
+    Waiting { site_id: SiteId, name: String, holder: Option<String> },
     Downloaded(String, DownloadOutcome),
     Stream { id: String, result: Result<String, String> },
     Notified(Vec<String>),

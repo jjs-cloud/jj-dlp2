@@ -83,7 +83,7 @@ fn site_icon<'a>(site_key: &str) -> Option<Element<'a, Msg>> {
 }
 
 /// One entry of the sidebar lists; its border pulses with `pulse` (0..1) when that is set.
-fn nav_item<'a>(s: Skin, label: String, count: usize, selected: bool, pulse: Option<f32>, msg: PostsMsg) -> Element<'a, Msg> {
+fn nav_item<'a>(s: Skin, label: String, count: usize, selected: bool, pulse: Option<f32>, waiting: Option<f32>, msg: PostsMsg) -> Element<'a, Msg> {
     let count_color = if count > 0 && !selected { s.accent2 } else { s.muted };
     button(
         row![
@@ -96,7 +96,7 @@ fn nav_item<'a>(s: Skin, label: String, count: usize, selected: bool, pulse: Opt
     .on_press(send(msg))
     .padding([7.0, 10.0])
     .width(Length::Fill)
-    .style(skin::tile_pulse(s, selected, pulse))
+    .style(skin::waiting_btn(s, waiting, skin::tile_pulse(s, selected, pulse)))
     .into()
 }
 
@@ -132,15 +132,15 @@ impl App {
         let acct = p.account.as_ref().map(|(sid, n)| (*sid, n.as_str()));
         let mut nav = Column::new().spacing(4).push(self.section_title(s, "LIBRARY"));
         for sec in [Section::Unviewed, Section::Viewed, Section::Starred] {
-            nav = nav.push(nav_item(s, sec.label().to_string(), p.count(sec, acct), p.section == sec, None, PostsMsg::SetSection(sec)));
+            nav = nav.push(nav_item(s, sec.label().to_string(), p.count(sec, acct), p.section == sec, None, None, PostsMsg::SetSection(sec)));
         }
         let failed = p.count(Section::Failed, acct);
         if failed > 0 {
-            nav = nav.push(nav_item(s, "Failed".into(), failed, p.section == Section::Failed, None, PostsMsg::SetSection(Section::Failed)));
+            nav = nav.push(nav_item(s, "Failed".into(), failed, p.section == Section::Failed, None, None, PostsMsg::SetSection(Section::Failed)));
         }
         let counted = if matches!(p.section, Section::Viewed | Section::Starred) { p.section } else { Section::Unviewed };
         nav = nav.push(Space::new().height(8)).push(self.section_title(s, "ACCOUNTS"));
-        nav = nav.push(nav_item(s, "All accounts".into(), p.count(counted, None), acct.is_none(), None, PostsMsg::SetAccount(None)));
+        nav = nav.push(nav_item(s, "All accounts".into(), p.count(counted, None), acct.is_none(), None, None, PostsMsg::SetAccount(None)));
         for site in &p.cfg.sites {
             if !site.accounts.is_empty() {
                 let name = clip(&site.name, 16);
@@ -159,7 +159,8 @@ impl App {
                 let selected = p.account.as_ref().is_some_and(|(sid, n)| *sid == site.id && n.eq_ignore_ascii_case(&a.name));
                 let shown = p.count(counted, Some((site.id, a.name.as_str())));
                 let pulse = (self.outline_posts && p.checking_accounts.contains(&key)).then(|| self.pulse());
-                let tile = nav_item(s, label, shown, selected, pulse, PostsMsg::SetAccount(Some(key.clone())));
+                let waiting = p.waiting.contains_key(&key).then(|| self.pulse());
+                let tile = nav_item(s, label, shown, selected, pulse, waiting, PostsMsg::SetAccount(Some(key.clone())));
                 nav = nav.push(row![refresh_btn(s, key, a.enabled), tile].spacing(4).width(Length::Fill).align_y(Alignment::Center));
             }
         }
@@ -204,15 +205,21 @@ impl App {
                 let (sid, name) = (key.0, key.1.clone());
                 let choices = priority_choices(|p| site.interval_for(p));
                 let selected = choices.iter().find(|c| c.priority == a.priority).cloned();
-                column![
+                let mut priority = column![
                     muted(&s, "Check priority"),
-                    pick_list(choices, selected, move |c: PriorityChoice| send(PostsMsg::SetAccountPriority(sid, name.clone(), c.priority)))
-                        .padding(5)
-                        .text_size(13)
-                        .width(Length::Fill),
+                    pick_list(choices, selected, {
+                        let name = name.clone();
+                        move |c: PriorityChoice| send(PostsMsg::SetAccountPriority(sid, name.clone(), c.priority))
+                    })
+                    .padding(5)
+                    .text_size(13)
+                    .width(Length::Fill),
                 ]
-                .spacing(2)
-                .into()
+                .spacing(2);
+                if let Some(holder) = self.posts.waiting.get(&(sid, name)) {
+                    priority = priority.push(iced::widget::text(format!("warning: waiting on {holder}")).font(s.font).size(12).color(s.danger));
+                }
+                priority.into()
             }
             None => muted(&s, "This account no longer exists.").into(),
         };

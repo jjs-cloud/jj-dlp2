@@ -395,6 +395,15 @@ impl App {
         !st.enabled || st.options.pause_checking || self.settings.sites.iter().any(|x| x.id == st.site_id && x.paused)
     }
 
+    /// The group that has the website's turn while the streamer's priority check group waits for it; `None` for a live streamer.
+    fn waiting_on(&self, st: &Streamer) -> Option<&str> {
+        let live = self.statuses.get(&st.id).is_some_and(|x| x.live);
+        if live || st.options.pause_checking {
+            return None;
+        }
+        self.waiting.get(&(st.site_id, st.options.priority)).map(String::as_str)
+    }
+
     fn header(&self, s: Skin) -> Element<'_, Msg> {
         let live = self.statuses.values().filter(|x| x.live).count();
         let rec = self.processes.len();
@@ -937,6 +946,8 @@ impl App {
             || self.monitor_alert()
             || (self.outline_posts && self.tab == Tab::Posts && !p.checking_accounts.is_empty())
             || (self.outline_streamers && self.tab == Tab::Livestreams && !self.checking.is_empty())
+            || (self.tab == Tab::Livestreams && !self.waiting.is_empty())
+            || (self.tab == Tab::Posts && !p.waiting.is_empty())
             || (p.add_choice().is_some() && p.cfg.sites.iter().all(|x| x.accounts.is_empty()))
             || (self.tab == Tab::Livestreams && self.settings.streamers.is_empty())
     }
@@ -1667,7 +1678,7 @@ impl App {
                         .on_press(Msg::PriorityMenu(Some(id)))
                         .width(Length::Fixed(36.0))
                         .padding([5.0, 3.0])
-                        .style(skin::btn(s, BtnKind::Ghost))
+                        .style(skin::waiting_btn(s, self.waiting_on(st).map(|_| ph), skin::btn(s, BtnKind::Ghost)))
                 })
                 .push(
                     button(btn_label(&s, "Settings").size(12))
@@ -1729,7 +1740,11 @@ impl App {
                 .style(skin::btn(s, BtnKind::Ghost)),
         ]
         .align_y(Alignment::Center);
-        let card = container(column![header, options].spacing(12)).padding(18).width(Length::Fill).max_width(380.0).style(skin::card(s, None));
+        let mut body = Column::new().spacing(12).push(header);
+        if let Some(holder) = self.waiting_on(st) {
+            body = body.push(iced::widget::text(format!("warning: waiting on {holder}")).font(s.font).size(12).color(s.danger));
+        }
+        let card = container(body.push(options)).padding(18).width(Length::Fill).max_width(380.0).style(skin::card(s, None));
         let dim = |_: &iced::Theme| container::Style {
             background: Some(iced::Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.6))),
             ..Default::default()

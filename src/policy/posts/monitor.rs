@@ -4,7 +4,7 @@ use super::gallerydl;
 use super::runner::{self, CycleReport, DownloadOutcome, PhotoFile};
 use super::store;
 use super::{key_for_name, photo_id, photo_title, AccountError, LogTarget, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostsMsg, PostsStatus, Preset, SiteId};
-use crate::api::{now_secs, CheckPriority, GlobalNotify, Players, DEFAULT_NOTIFY_TIMEOUT_SECS};
+use crate::api::{now_secs, CheckGroup, CheckPriority, GlobalNotify, Players, DEFAULT_NOTIFY_TIMEOUT_SECS};
 use crate::filemgr::ops::{self, DeleteMode};
 use crate::filemgr::player;
 use crate::policy::{notify, uilog, PolicyEvent};
@@ -44,6 +44,10 @@ pub struct PostsMonitor {
     next_check: HashMap<AccountKey, Instant>,
     /// Accounts whose scheduled check is waiting for its website's turn or running.
     in_flight: HashSet<AccountKey>,
+    /// The group that has the website's turn, for each account whose scheduled check is waiting for it.
+    waiting: HashMap<AccountKey, String>,
+    /// Accounts whose scheduled check has finished once since they were added; others are not reported as waiting.
+    started: HashSet<AccountKey>,
     /// Accounts waiting for a single-account check, per site.
     account_queue: HashMap<SiteId, VecDeque<String>>,
     /// The account whose single-account check is running, per site.
@@ -76,6 +80,8 @@ impl PostsMonitor {
         PostsMonitor {
             next_check: cfg.sites.iter().flat_map(|s| s.accounts.iter().map(move |a| ((s.id, a.name.clone()), soon))).collect(),
             in_flight: HashSet::new(),
+            waiting: HashMap::new(),
+            started: HashSet::new(),
             account_queue: HashMap::new(),
             account_running: HashMap::new(),
             checking_accounts: HashSet::new(),
@@ -230,7 +236,9 @@ impl PostsMonitor {
         checking.dedup();
         let mut checking_accounts: Vec<AccountKey> = self.checking_accounts.iter().cloned().collect();
         checking_accounts.sort();
-        self.emit(PostsEvent::Status(PostsStatus { checking, checking_accounts, next_checks, errors }));
+        let mut waiting: Vec<(SiteId, String, String)> = self.waiting.iter().map(|((sid, n), holder)| (*sid, n.clone(), holder.clone())).collect();
+        waiting.sort();
+        self.emit(PostsEvent::Status(PostsStatus { checking, checking_accounts, waiting, next_checks, errors }));
     }
 
     /// Seconds until the first enabled account of the site is due; 0 when one is due now.
@@ -397,12 +405,17 @@ impl PostsMonitor {
         let Some(priority) = site.accounts.iter().find(|a| a.enabled && a.name == name).map(|a| a.priority) else { return };
         site.accounts.retain(|a| a.enabled && a.name == name);
         let (interval, queue_key) = (site.interval_for(priority), site.queue_key());
+        let group = CheckGroup::account(&site.name, priority, name).to_string();
+        let (notice_tx, notice_name) = (self.tx.clone(), name.to_string());
+        let on_wait = move |holder| {
+            let _ = notice_tx.send(PostsMsg::Waiting { site_id, name: notice_name.clone(), holder });
+        };
         self.in_flight.insert((site_id, name.to_string()));
         let known: HashSet<String> = self.posts.iter().map(|p| p.id.clone()).collect();
         let (no_video, tx) = (self.no_video.clone(), self.tx.clone());
         let refresh: HashSet<AccountKey> = self.refreshing.keys().cloned().collect();
         tokio::spawn(async move {
-            let turn = crate::checkqueue::acquire(&queue_key, priority, interval).await;
+            let turn = crate::checkqueue::acquire(&queue_key, priority, interval, group, on_wait).await;
             let mut report = runner::check_cycle(vec![site], known, no_video, refresh, &tx).await;
             report.site_ids.clear();
             let _ = tx.send(PostsMsg::Checked(report));
@@ -520,6 +533,16 @@ impl PostsMonitor {
                     self.emit_status();
                 }
             }
+            PostsMsg::Waiting { site_id, name, holder } => {
+                let key = (site_id, name);
+                let changed = match holder {
+                    Some(h) => self.in_flight.contains(&key) && self.started.contains(&key) && self.waiting.insert(key, h.clone()).as_ref() != Some(&h),
+                    None => self.waiting.remove(&key).is_some(),
+                };
+                if changed {
+                    self.emit_status();
+                }
+            }
             PostsMsg::Downloaded(id, outcome) => self.on_downloaded(&id, outcome),
             PostsMsg::Stream { id, result: Ok(url) } => self.open_stream(&id, &url),
             PostsMsg::Stream { result: Err(e), .. } => {
@@ -543,7 +566,12 @@ impl PostsMonitor {
         }
         for a in &report.accounts {
             let key = (a.site_id, a.name.clone());
-            if self.in_flight.remove(&key) || round {
+            self.waiting.remove(&key);
+            let scheduled = self.in_flight.remove(&key);
+            if scheduled {
+                self.started.insert(key.clone());
+            }
+            if scheduled || round {
                 self.reschedule(&key, now);
             }
             if !round && self.account_running.get(&a.site_id) == Some(&a.name) {
@@ -898,6 +926,8 @@ impl PostsMonitor {
         self.cfg.sites.retain(|s| s.id != site_id);
         self.next_check.retain(|(sid, _), _| *sid != site_id);
         self.in_flight.retain(|(sid, _)| *sid != site_id);
+        self.waiting.retain(|(sid, _), _| *sid != site_id);
+        self.started.retain(|(sid, _)| *sid != site_id);
         self.account_queue.remove(&site_id);
         self.account_running.remove(&site_id);
         self.checking_accounts.retain(|(sid, _)| *sid != site_id);
@@ -1047,6 +1077,8 @@ impl PostsMonitor {
         self.checking_accounts.remove(&(site_id, name.to_string()));
         self.next_check.remove(&(site_id, name.to_string()));
         self.in_flight.remove(&(site_id, name.to_string()));
+        self.waiting.remove(&(site_id, name.to_string()));
+        self.started.remove(&(site_id, name.to_string()));
         self.manual.remove(&(site_id, name.to_string()));
         if let Some(queue) = self.account_queue.get_mut(&site_id) {
             queue.retain(|n| n != name);
@@ -1597,5 +1629,29 @@ mod tests {
         assert_eq!(last_status(&mut rx).unwrap().checking_accounts, vec![(site_id, "alice".to_string())]);
         m.on_msg(PostsMsg::AccountChecking { site_id, name: "alice".into(), on: false });
         assert!(last_status(&mut rx).unwrap().checking_accounts.is_empty());
+    }
+
+    #[test]
+    fn waiting_messages_set_and_clear_the_waiting_status_of_a_started_scheduled_account() {
+        let _sb = Sandbox::new("posts-account-waiting");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, mut rx, site_id) = monitor_with_account();
+        let last_status = |rx: &mut UnboundedReceiver<PolicyEvent>| {
+            drain(rx).into_iter().rev().find_map(|e| if let PostsEvent::Status(st) = e { Some(st) } else { None })
+        };
+        let key = (site_id, "alice".to_string());
+        let _ = drain(&mut rx);
+        m.on_msg(PostsMsg::Waiting { site_id, name: "alice".into(), holder: Some("Twitch \u{2013} Highest".into()) });
+        assert!(m.waiting.is_empty());
+        m.in_flight.insert(key.clone());
+        m.on_msg(PostsMsg::Waiting { site_id, name: "alice".into(), holder: Some("Twitch \u{2013} Highest".into()) });
+        assert!(m.waiting.is_empty());
+        m.started.insert(key.clone());
+        m.on_msg(PostsMsg::Waiting { site_id, name: "alice".into(), holder: Some("Twitch \u{2013} Highest".into()) });
+        let waiting = last_status(&mut rx).unwrap().waiting;
+        assert_eq!(waiting, vec![(site_id, "alice".to_string(), "Twitch \u{2013} Highest".to_string())]);
+        m.on_msg(PostsMsg::Waiting { site_id, name: "alice".into(), holder: None });
+        assert!(last_status(&mut rx).unwrap().waiting.is_empty());
     }
 }
