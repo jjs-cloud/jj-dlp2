@@ -1647,7 +1647,7 @@ impl App {
                     self.files.on_enter();
                 }
                 if t == Tab::Log && self.log_tab == LogTab::Output {
-                    return self.logs_tick();
+                    return Task::batch([self.logs_tick(), self.logs_restore_scroll()]);
                 }
             }
             Msg::Files(m) => return self.files_update(m),
@@ -1689,7 +1689,7 @@ impl App {
             Msg::SetLogTab(w) => {
                 self.log_tab = w;
                 if w == LogTab::Output {
-                    return self.logs_tick();
+                    return Task::batch([self.logs_tick(), self.logs_restore_scroll()]);
                 }
             }
             Msg::ThemeChosen(k) => {

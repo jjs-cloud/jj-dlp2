@@ -7,11 +7,17 @@ use crate::filemgr::ops;
 use crate::policy::posts::{LogTarget, PostsCommand};
 use crate::policy::{PolicyCommand, logtail};
 use iced::Task;
+use iced::widget::scrollable::AbsoluteOffset;
 use iced::widget::text_editor::{Action, Content, Edit, Motion};
 use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 use std::sync::Arc;
+
+/// Scrollable id of the file list.
+pub fn list_scroll_id() -> iced::widget::Id {
+    iced::widget::Id::new("logs-list-scroll")
+}
 
 /// Lines loaded when a file is opened.
 const TAIL_LINES: usize = 500;
@@ -48,6 +54,8 @@ pub enum LogsMsg {
     Copy,
     RevealFolder,
     OpenUiLog,
+    ListScrolled(f32),
+    SetLogNew(bool),
     ToggleStreamer(StreamerId, LogKind, bool),
     ToggleChecker(SiteId, LogKind, bool),
     TogglePostChecker(SiteId, String, LogKind, bool),
@@ -62,6 +70,10 @@ pub struct LogsState {
     pub content: Content,
     pub follow: bool,
     pub wrap: bool,
+    /// Scroll offset of the file list.
+    list_y: f32,
+    /// The saved offset was just restored and no scroll has been reported since.
+    restoring: bool,
     /// The viewed file does not exist (yet).
     pub missing: bool,
     /// Lines that arrived while following was paused.
@@ -81,6 +93,8 @@ impl LogsState {
             content: Content::new(),
             follow: true,
             wrap: prefs::load_wrap_logs(),
+            list_y: 0.0,
+            restoring: false,
             missing: false,
             pending: Vec::new(),
             offset: None,
@@ -94,6 +108,15 @@ impl LogsState {
     /// Whether the file's name is in the logs folder.
     pub fn has_file(&self, path: &std::path::Path) -> bool {
         path.file_name().and_then(|n| n.to_str()).is_some_and(|n| self.existing.contains(n))
+    }
+
+    /// Stores a reported list offset, ignoring the zero a freshly shown list reports before the restore lands.
+    fn note_list_scroll(&mut self, y: f32) {
+        if self.restoring && y == 0.0 {
+            return;
+        }
+        self.restoring = false;
+        self.list_y = y;
     }
 
     fn start(&mut self, path: PathBuf, label: String) {
@@ -194,6 +217,15 @@ impl LogsState {
 }
 
 impl App {
+    /// Puts the file list back at its remembered scroll offset.
+    pub(super) fn logs_restore_scroll(&mut self) -> Task<Msg> {
+        if self.logs.list_y <= 0.0 {
+            return Task::none();
+        }
+        self.logs.restoring = true;
+        iced::widget::operation::scroll_to(list_scroll_id(), AbsoluteOffset { x: 0.0, y: self.logs.list_y })
+    }
+
     /// Refreshes the file list and the viewed file while the Output sub-tab is shown.
     pub(super) fn logs_tick(&mut self) -> Task<Msg> {
         let mut tasks = vec![self.logs_poll()];
@@ -268,6 +300,8 @@ impl App {
                 }
             }
             LogsMsg::OpenUiLog => ops::open_detached(crate::policy::uilog::path()),
+            LogsMsg::ListScrolled(y) => self.logs.note_list_scroll(y),
+            LogsMsg::SetLogNew(on) => self.client.send(PolicyCommand::SetLogNew(on)),
             LogsMsg::ToggleStreamer(id, kind, on) => self.toggle_streamer_log(id, kind, on),
             LogsMsg::ToggleChecker(id, kind, on) => self.toggle_checker_log(id, kind, on),
             LogsMsg::TogglePostChecker(site_id, name, kind, on) => self.set_post_log(site_id, LogTarget::Checker(name), kind, on),

@@ -961,6 +961,7 @@ mod e2e {
             web: Default::default(),
             startup_delay: Default::default(),
             players: Default::default(),
+            log_new: false,
             sites: vec![Site {
                 id: 1,
                 name: "Fake".into(),
@@ -1205,6 +1206,7 @@ mod e2e {
             web: Default::default(),
             startup_delay: Default::default(),
             players: Default::default(),
+            log_new: false,
             sites: vec![Site {
                 id: 1,
                 name: "Fake".into(),

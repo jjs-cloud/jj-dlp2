@@ -25,6 +25,7 @@ Minor changes:
 - Added the ability to set your default video player and default image viewer. You can also specify arguments. This is a global setting in Settings > General > PLAYERS, and a site-level setting in Settings > Livestreams, and in Settings > Posts. 
     - Example: To use mpv for TikTok Posts only, on monitor 1, without resuming playback, and without keeping the window open, set "mpv --screen=1 --no-resume-playback --keep-open=no {file}" in Settings > Posts > TikTok > Video player.
     - Another example: To use vlc for all video files globally, set "vlc {file}" in Settings > General > Video player. 
+- In Log > Output, added a toggle to automatically enable logging for newly added streamers and accounts.
 
 ## v2.0.4
 - Added this changelog

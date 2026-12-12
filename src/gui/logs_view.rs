@@ -1,6 +1,6 @@
 //! View of the Log tab's Output sub-tab.
 
-use super::logs::{LogKind, LogsMsg};
+use super::logs::{LogKind, LogsMsg, list_scroll_id};
 use super::skin::{self, BtnKind, Skin};
 use super::view::{btn_label, clip, muted, t};
 use super::{App, Msg};
@@ -48,7 +48,13 @@ impl App {
             container(muted(&s, "stderr")).width(COL_W).align_x(Horizontal::Center),
         ]
         .spacing(GAP);
-        container(column![self.section_title(s, "LOG FILES"), heads, scrollable(col).height(Length::Fill)].spacing(8))
+        let list = scrollable(col).id(list_scroll_id()).on_scroll(|v| Msg::Logs(LogsMsg::ListScrolled(v.absolute_offset().y))).height(Length::Fill);
+        let start_on = toggler(self.settings.log_new)
+            .label("Start with logging enabled for newly added accounts")
+            .on_toggle(|v| Msg::Logs(LogsMsg::SetLogNew(v)))
+            .text_size(12)
+            .width(Length::Fill);
+        container(column![self.section_title(s, "LOG FILES"), heads, list, start_on].spacing(8))
             .padding(10)
             .width(LIST_W)
             .height(Length::Fill)

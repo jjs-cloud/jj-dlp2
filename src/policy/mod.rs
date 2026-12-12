@@ -220,6 +220,8 @@ pub enum PolicyCommand {
     SetStartupDelay(StartupDelay),
     /// Saves the global video and image player commands.
     SetGlobalPlayers(Players),
+    /// Saves whether newly added streamers and accounts start with logging on.
+    SetLogNew(bool),
     /// Saves the web UI settings and restarts its server; a `None` or blank password keeps the saved one.
     SetWebConfig { enabled: bool, port: u16, user: String, new_password: Option<String> },
     /// Adds a line to the log on behalf of the web UI.
@@ -451,6 +453,7 @@ impl Policy {
         let mut posts = posts::PostsMonitor::new(events.clone(), posts_tx, settings.default_output_dir.clone());
         posts.set_global_notify(&settings.notifications);
         posts.set_global_players(&settings.players);
+        posts.set_log_new(settings.log_new);
         posts.time_first_checks(settings.startup_delay.posts);
         let (probe_tx, probe_rx) = mpsc::unbounded_channel();
         Self {
@@ -1838,7 +1841,7 @@ impl Policy {
             name,
             url,
             enabled: true,
-            options: StreamerOptions::default(),
+            options: StreamerOptions { log_stdout: self.settings.log_new, log_stderr: self.settings.log_new, ..StreamerOptions::default() },
             schedule_runs: Default::default(),
         });
         self.commit();
@@ -1990,6 +1993,11 @@ impl Policy {
             PolicyCommand::SetGlobalPlayers(p) => {
                 self.settings.players = Players { video: p.video.trim().to_string(), image: p.image.trim().to_string() };
                 self.posts.set_global_players(&self.settings.players);
+                self.commit();
+            }
+            PolicyCommand::SetLogNew(on) => {
+                self.settings.log_new = on;
+                self.posts.set_log_new(on);
                 self.commit();
             }
             PolicyCommand::OpenConfigDir => {
@@ -2243,6 +2251,7 @@ mod tests {
             web: Default::default(),
             startup_delay: Default::default(),
             players: Default::default(),
+            log_new: false,
             sites: vec![site(1, " /custom "), site(2, "  ")],
             streamers: Vec::new(),
         };
@@ -2398,7 +2407,7 @@ mod e2e {
     fn one_streamer(p: &mut Policy, options: StreamerOptions, enabled: bool) {
         let site = new_site(Preset::Blank).into_site(1);
         let streamer = Streamer { id: 2, site_id: 1, name: "n".into(), url: "u".into(), enabled, options, schedule_runs: Default::default() };
-        p.settings = Settings { next_id: 10, default_output_dir: "out".into(), max_recordings: None, notifications: Default::default(), web: Default::default(), startup_delay: Default::default(), players: Default::default(), sites: vec![site], streamers: vec![streamer] };
+        p.settings = Settings { next_id: 10, default_output_dir: "out".into(), max_recordings: None, notifications: Default::default(), web: Default::default(), startup_delay: Default::default(), players: Default::default(), log_new: false, sites: vec![site], streamers: vec![streamer] };
     }
 
     fn live_status(p: &mut Policy, recording: bool, checked: u64) {
@@ -2454,6 +2463,7 @@ mod e2e {
             web: Default::default(),
             startup_delay: Default::default(),
             players: Default::default(),
+            log_new: false,
             sites: vec![site],
             streamers: vec![mk(2, "hi"), mk(3, "lo")],
         };

@@ -76,6 +76,8 @@ struct Globals {
     video_player: String,
     #[serde(default)]
     image_player: String,
+    #[serde(default)]
+    log_new: bool,
 }
 
 fn default_web_port() -> u16 {
@@ -137,6 +139,7 @@ pub fn default_settings() -> Settings {
         web: WebConfig::default(),
         startup_delay: StartupDelay::default(),
         players: Players::default(),
+        log_new: false,
         sites: Vec::new(),
         streamers: Vec::new(),
     }
@@ -167,6 +170,7 @@ pub fn try_load() -> Result<Settings, String> {
         },
         startup_delay: StartupDelay { live: globals.delay_live_startup, posts: globals.delay_posts_startup },
         players: Players { video: globals.video_player, image: globals.image_player },
+        log_new: globals.log_new,
         sites,
         streamers,
     })
@@ -229,6 +233,7 @@ pub fn save(settings: &Settings) -> std::io::Result<()> {
         delay_posts_startup: settings.startup_delay.posts,
         video_player: settings.players.video.clone(),
         image_player: settings.players.image.clone(),
+        log_new: settings.log_new,
     };
     write_json(&settings_path(), &globals)?;
     write_json(&sites_path(), &settings.sites)?;

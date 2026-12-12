@@ -38,6 +38,8 @@ pub struct PostsMonitor {
     global_dir: String,
     global_notify: GlobalNotify,
     global_players: Players,
+    /// New accounts start with stdout and stderr logging on.
+    log_new: bool,
     /// Sites whose check-all-now round is running.
     checking: HashSet<SiteId>,
     /// When each account is next due; a missing account is due at once.
@@ -93,6 +95,7 @@ impl PostsMonitor {
             global_dir,
             global_notify: GlobalNotify::default(),
             global_players: Players::default(),
+            log_new: false,
             checking: HashSet::new(),
             errors: HashMap::new(),
             no_video: HashSet::new(),
@@ -128,6 +131,10 @@ impl PostsMonitor {
 
     pub fn set_global_players(&mut self, players: &Players) {
         self.global_players = players.clone();
+    }
+
+    pub fn set_log_new(&mut self, on: bool) {
+        self.log_new = on;
     }
 
     /// The player command for a post's file or stream: the site's, else the global one.
@@ -975,11 +982,12 @@ impl PostsMonitor {
             });
             return;
         }
-        let Some(account) = self.cfg.site(site_id).and_then(|s| s.account_from_input(input)) else {
+        let Some(mut account) = self.cfg.site(site_id).and_then(|s| s.account_from_input(input)) else {
             let msg = self.cfg.site(site_id).map_or(super::model::INVALID_ACCOUNT_INPUT, |s| s.input_error(input));
             self.notice(msg);
             return;
         };
+        (account.log_stdout, account.log_stderr) = (self.log_new, self.log_new);
         let name = account.name.clone();
         if let Some(site) = self.cfg.site_mut(site_id) {
             site.accounts.push(account);
@@ -1001,6 +1009,7 @@ impl PostsMonitor {
                 return;
             }
         };
+        let log_new = self.log_new;
         let Some(site) = self.cfg.site_mut(site_id) else { return };
         if let Some(acct) = site.accounts.iter_mut().find(|a| a.name.eq_ignore_ascii_case(user)) {
             acct.channel_id = Some(id);
@@ -1020,6 +1029,7 @@ impl PostsMonitor {
             return;
         };
         account.channel_id = Some(id);
+        (account.log_stdout, account.log_stderr) = (log_new, log_new);
         let name = account.name.clone();
         site.accounts.push(account);
         self.check_new_account(site_id, &name);
@@ -1531,6 +1541,23 @@ mod tests {
         let edited = PostSite { id: site_id, name: "Test".into(), paused: true, ..Default::default() };
         m.handle(PostsCommand::UpdateSite(edited));
         assert!(m.cfg.site(site_id).unwrap().log_download_stdout);
+    }
+
+    #[test]
+    fn new_accounts_start_with_logging_when_asked() {
+        let _sb = Sandbox::new("posts-log-new");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, mut rx) = monitor();
+        m.handle(PostsCommand::AddSite(paused_site("Test")));
+        let site_id = m.cfg.sites.last().unwrap().id;
+        m.handle(PostsCommand::AddAccount { site_id, input: "off".into() });
+        m.set_log_new(true);
+        m.handle(PostsCommand::AddAccount { site_id, input: "on".into() });
+        drain(&mut rx);
+        let accounts = &m.cfg.site(site_id).unwrap().accounts;
+        assert_eq!((accounts[0].log_stdout, accounts[0].log_stderr), (false, false));
+        assert_eq!((accounts[1].log_stdout, accounts[1].log_stderr), (true, true));
     }
 
     fn monitor_with_account() -> (PostsMonitor, UnboundedReceiver<PolicyEvent>, SiteId) {

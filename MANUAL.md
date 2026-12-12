@@ -82,7 +82,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Open logs folder button - Opens the folder that holds the log files, with the file that is open in the viewer selected, from the Output sub-tab (see [Output sub-tab](#output-sub-tab))
 - Posts logging - Optionally write the stdout and stderr of each Posts account's checker and of each Posts site's downloader to log files, turned on from the Output sub-tab (see [Output sub-tab](#output-sub-tab))
 - Failed commands - A checker or downloader command that times out or cannot be started is also written to its log files, with the reason (see [Log files](#log-files))
-- Output sub-tab - Lists the log files of every site and streamer, and of the checkers and downloaders of the Posts sites, with a switch to turn each one on or off and a viewer that shows the newest lines of a file and follows it as it grows (see [Output sub-tab](#output-sub-tab))
+- Output sub-tab - Lists the log files of every site and streamer, and of the checkers and downloaders of the Posts sites, with a switch to turn each one on or off, a switch to start new streamers and accounts with logging on, and a viewer that shows the newest lines of a file and follows it as it grows (see [Output sub-tab](#output-sub-tab))
 - Log tab history - Messages are also saved to `ui.log.txt` and shown again after jj-dlp restarts, with times in your local time (see [Log tab](#log-tab))
 - Open Log button - Opens `ui.log.txt` in your default app, from the top right of the Log tab (see [Log tab](#log-tab))
 - Crash log - A panic on any thread is written to `crash.log` with its location and a backtrace, and the next launch reports a previous session that did not exit cleanly. The watcher also writes how jj-dlp ended each time it was started again (see [Crash log](#crash-log) and [Watcher](#watcher))
@@ -2239,7 +2239,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - `--config-dir=<path>` - Uses `<path>` in place of the OS config folder (see [Command-line modes](#command-line-modes))
 - Open settings folder button - On the Settings tab, at the far right of the sub-tab row and shown on every sub-tab, opens the config folder
 - Files in the config folder
-    - `settings.json` - Holds the global output folder, the recording limit, the global notification settings, the global video and image player commands and the web UI settings (see [Web UI](#web-ui))
+    - `settings.json` - Holds the global output folder, the recording limit, the global notification settings, the global video and image player commands, the **Start with logging enabled for newly added accounts** setting and the web UI settings (see [Web UI](#web-ui))
     - `sites.json` - Holds the sites, including each site's **Stream ended after (minutes)** setting, restart warning settings, command output setting, interrupt and error warning switches, flash switches, interrupt and error patterns, site color, recording subfolder layout, recording file check times, split settings, upgrade quality setting, restart stalled recordings setting, quick check settings, live check interval, video and image player commands and notification settings. A field left blank is saved blank, and its default is applied when it is needed. Each site also has a `site_key` (see [Settings resets](#settings-resets))
     - `streamers.json` - Holds the streamers, including each streamer's log, subfolder, notification, split, auto-suffix, upgrade quality, quick check, check priority, recorder arguments, intro delay, schedule and always record options, and the time each schedule last switched the streamer on and off. The order of the streamers in the file is the priority order (see [Priority](#priority))
     - `state.json` - Holds the number used for the next site or streamer you add
@@ -2375,6 +2375,11 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Long streamer names are shortened
         - The list follows the sites and streamers you have added, so a streamer that is added or removed on the Livestreams tab appears or disappears here. A site with no streamers only has its **Checker** row. The Posts rows follow the Posts sites and accounts in the same way
         - With no sites and no Posts sites, a message asks you to add one
+        - The scroll position of the list is remembered. Switching to another tab or sub-tab and back returns the list to where it was
+        - **Start with logging enabled for newly added accounts** switch - Shown at the bottom of the list, below the scrolling part, so it stays in view. It applies to both the Livestreams tab and the Posts tab
+            - While it is on, every streamer and every Posts account that is added, for any site, starts with both its **stdout** and **stderr** switches on. While it is off, they start off
+            - It is off until you turn it on, and is saved as soon as you click it, in `settings.json`
+            - It only affects streamers and accounts added afterwards. It does not change the switches of the ones already in the list, and the **Checker** and **Downloader** rows of a site are not changed
     - Switches - The Posts switches are only on this sub-tab, and the Posts site settings have none. The checker and recorder switches are only on this sub-tab too, and the Site card and the streamer's settings have none
         - A switch is saved as soon as you click it, without **Save changes**
         - A Posts switch applies to the next check or download that starts, and does not change any other setting of the site
@@ -2402,4 +2407,4 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - With a file open, the file is selected in the folder on Windows and macOS, and on Linux the folder is opened
             - Available while no file is open
     - The open file stays selected when you switch to another tab
-- Settings - The **Wrap** switch is saved in `gui.json` (see [Settings](#settings))
+- Settings - The **Wrap** switch is saved in `gui.json`. The **Start with logging enabled for newly added accounts** switch is saved in `settings.json` (see [Settings](#settings))

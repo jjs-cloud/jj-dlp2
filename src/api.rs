@@ -739,6 +739,8 @@ pub struct Settings {
     pub startup_delay: StartupDelay,
     /// Global video and image player commands.
     pub players: Players,
+    /// Whether newly added streamers and accounts start with stdout and stderr logging on.
+    pub log_new: bool,
     pub sites: Vec<Site>,
     pub streamers: Vec<Streamer>,
 }
