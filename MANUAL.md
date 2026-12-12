@@ -463,6 +463,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - The Log tab gets one message when a problem appears or changes, and one when it clears
 - Recording problems
     - When a recorder exits unexpectedly, jj-dlp writes one message to the Log tab
+    - When processes of a recorder cannot be ended after its main process exited, jj-dlp writes one message after 60 seconds, and one when it stops waiting for them after 120 seconds (see [Process panel](#process-panel-1))
     - Pausing, removing, quitting, and a recorder that exits normally are not problems
     - `RESTARTED N×` - Counts how many times the recorder started again after an unexpected exit, and stays until it is cleared (see [Restart warnings](#restart-warnings))
     - `INTERRUPT N×` and `ERROR N×` - Count the lines of the recorder's output that match the site's patterns, and stay until they are cleared (see [Output warnings](#output-warnings))
@@ -1914,6 +1915,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - bootloader - Shown when yt-dlp is a PyInstaller binary, which launches a second copy of itself
     - yt-dlp - The real yt-dlp process (the deepest process with the same name as the one launched)
     - ffmpeg - Each ffmpeg child, anywhere in the tree
+    - other - Each remaining live process of the recorder's tree, whatever its name, so no process that keeps a card on the Processes tab is hidden
     - Latest output line - The latest line of yt-dlp output. The collapsed card shows it as a single line, cut off at the edge of the card. The expanded card shows it in its own **Last line** panel
 - Expanded card - The expanded view of a recorder card. The panels are shown in this order
     - **Output** panel - Shown while **Enable command output parsing** is on for the site and the recorder has printed at least one line (see [Output warnings](#output-warnings))
@@ -1929,6 +1931,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - The full command line
 - A card is removed only after the launched process and every child seen in its tree have exited
 - If stray children linger 20 seconds after the main process exits, they are killed
+- If processes of the tree are still running 60 seconds after the main process exited, the Log tab gets one message that names them, with their process numbers and states
+- If they are still running 120 seconds after the main process exited, jj-dlp stops waiting for them
+    - The Log tab gets one message, the card is removed, and the recording is treated as ended, so a stream that is still live is recorded again
+    - The processes that are still running stay on the list in `recorders.json` until they end, so they are stopped when jj-dlp starts again (see [Recorder cleanup](#recorder-cleanup))
 
 ## Stopping behaviour
 
@@ -2075,6 +2081,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Tracking - While recorders run, the processes of every recorder, including its yt-dlp and ffmpeg processes, are written to `recorders.json` in the settings folder (see [Settings](#settings))
     - The list is updated as processes start and stop, and is emptied when the last recorder has stopped
     - A recorder that crashed less than about a second after starting may not be on the list yet
+    - The processes of a recorder that jj-dlp stopped waiting for stay on the list for as long as they run (see [Process panel](#process-panel-1))
 - At launch - Before anything is checked or recorded, every process on the list that is still running is stopped
     - A process is only stopped when it is still the same process that was listed, so an unrelated program that has been given the same process number is never stopped
     - On Linux and macOS, the whole process group of a recorder is stopped

@@ -856,6 +856,8 @@ pub struct ProcessInfo {
     pub ytdlp: Option<ProcSample>,
     pub has_bootloader: bool,
     pub ffmpeg: Vec<ProcSample>,
+    /// Every other live process of the recorder's tree, whatever its name.
+    pub other: Vec<ProcSample>,
     pub last_line: String,
     pub cmdline: String,
 }

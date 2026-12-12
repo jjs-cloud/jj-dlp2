@@ -289,7 +289,7 @@ fn proc_totals(p: &ProcessInfo) -> (f32, u64) {
     if let Some(y) = ytdlp {
         add(y);
     }
-    for f in &p.ffmpeg {
+    for f in p.ffmpeg.iter().chain(&p.other) {
         add(f);
     }
     (cpu, mem)
@@ -1431,6 +1431,9 @@ impl App {
         }
         if p.ffmpeg.is_empty() && matches!(p.state, RecorderState::Running) {
             body = body.push(muted(&s, "ffmpeg: not running"));
+        }
+        for o in &p.other {
+            body = body.push(self.proc_row(s, "other", s.muted, o));
         }
         if matches!(p.state, RecorderState::Exited(_)) {
             body = body.push(muted(

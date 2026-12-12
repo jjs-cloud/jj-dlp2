@@ -401,6 +401,7 @@ mod tests {
                 .iter()
                 .map(|pid| ProcSample { pid: *pid, name: "ffmpeg".into(), cpu_percent: 0.0, mem_bytes: 0 })
                 .collect(),
+            other: Vec::new(),
             last_line: String::new(),
             cmdline: String::new(),
         }

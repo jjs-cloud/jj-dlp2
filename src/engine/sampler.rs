@@ -10,6 +10,10 @@ use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System}
 use tokio::sync::mpsc::UnboundedSender;
 
 const ORPHAN_GRACE: Duration = Duration::from_secs(20);
+/// How long after the main process exited a tree that has not cleared is logged, once.
+const STUCK_LOG_AFTER: Duration = Duration::from_secs(60);
+/// How long after the main process exited a tree that has not cleared stops being waited for.
+const ABANDON_AFTER: Duration = Duration::from_secs(120);
 /// Samples between updates for a recorder whose state has not changed.
 const IDLE_UPDATE_EVERY: u64 = 2;
 
@@ -29,18 +33,56 @@ fn any_tracked(tracked: &SharedTracked) -> bool {
     tracked.lock().unwrap().values().any(|t| !t.gone_sent)
 }
 
+/// What to do about a recorder whose main process exited but whose tree has not cleared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stuck {
+    Wait,
+    /// Log the processes still running, once.
+    Log,
+    /// Stop waiting and treat the recorder as gone.
+    Abandon,
+}
+
+/// Decides from the time since the main process exited; `logged` is true once the log line was sent.
+fn stuck_action(waited: Duration, logged: bool) -> Stuck {
+    if waited >= ABANDON_AFTER {
+        Stuck::Abandon
+    } else if waited >= STUCK_LOG_AFTER && !logged {
+        Stuck::Log
+    } else {
+        Stuck::Wait
+    }
+}
+
+/// The live processes as `name (pid N, status)`, for the log.
+fn describe_alive(fresh: &System, alive: &[Pid]) -> String {
+    let mut items: Vec<String> = alive
+        .iter()
+        .map(|pid| match fresh.process(*pid) {
+            Some(p) => format!("{} (pid {}, {:?})", p.name().to_string_lossy(), pid.as_u32(), p.status()),
+            None => format!("pid {}", pid.as_u32()),
+        })
+        .collect();
+    items.sort();
+    items.join(", ")
+}
+
 fn sampler_loop(tracked: SharedTracked, events: UnboundedSender<Event>, internal: UnboundedSender<Internal>) {
     let mut sys = System::new();
     let mut primed = false;
     let mut tick: u64 = 0;
     let mut last_state: HashMap<RecorderId, RecorderState> = HashMap::new();
+    // Recorders whose stuck tree was already logged.
+    let mut stuck_logged: HashSet<RecorderId> = HashSet::new();
+    // Processes of recorders that were given up on, kept on the list for cleanup at the next launch while they run.
+    let mut leftovers: HashMap<RecorderId, Vec<(u32, u64)>> = HashMap::new();
     loop {
         std::thread::sleep(Duration::from_secs(1));
         if events.is_closed() {
             return;
         }
         tick += 1;
-        if !any_tracked(&tracked) {
+        if !any_tracked(&tracked) && leftovers.is_empty() {
             pidfile::update(std::iter::empty());
             primed = false;
             continue;
@@ -54,8 +96,15 @@ fn sampler_loop(tracked: SharedTracked, events: UnboundedSender<Event>, internal
         }
         let fresh = fresh_system();
         let children = children_map(&fresh);
+        leftovers.retain(|_, seen| {
+            seen.retain(|(pid, start)| {
+                fresh.process(Pid::from_u32(*pid)).is_some_and(|p| p.status() != ProcessStatus::Zombie && p.start_time() == *start)
+            });
+            !seen.is_empty()
+        });
         let mut map = tracked.lock().unwrap();
         last_state.retain(|id, _| map.contains_key(id));
+        stuck_logged.retain(|id| map.contains_key(id));
         for (&id, t) in map.iter_mut() {
             if t.gone_sent {
                 continue;
@@ -67,6 +116,7 @@ fn sampler_loop(tracked: SharedTracked, events: UnboundedSender<Event>, internal
                     .map(|p| p.name().to_string_lossy().to_lowercase());
             }
             let (root, ytdlp, has_bootloader, ffmpeg) = classify(&fresh, &sys, &alive, t.root_pid, t.root_name.as_deref());
+            let other = unclassified(&fresh, &sys, &alive, [root.as_ref(), ytdlp.as_ref()].into_iter().flatten().chain(&ffmpeg));
 
             if t.root_exit.is_some() && alive.is_empty() {
                 t.gone_sent = true;
@@ -79,6 +129,31 @@ fn sampler_loop(tracked: SharedTracked, events: UnboundedSender<Event>, internal
                         if let Some(p) = fresh.process(*pid) {
                             p.kill();
                         }
+                    }
+                }
+                let waited = at.elapsed();
+                match stuck_action(waited, stuck_logged.contains(&id)) {
+                    Stuck::Wait => {}
+                    Stuck::Log => {
+                        stuck_logged.insert(id);
+                        let _ = internal.send(Internal::Log(format!(
+                            "{}: the recorder's main process exited {}s ago, but these processes are still running and could not be ended: {}",
+                            t.streamer_name,
+                            waited.as_secs(),
+                            describe_alive(&fresh, &alive)
+                        )));
+                    }
+                    Stuck::Abandon => {
+                        let _ = internal.send(Internal::Log(format!(
+                            "{}: no longer waiting for the recorder's processes to end; the recording is treated as ended: {}",
+                            t.streamer_name,
+                            describe_alive(&fresh, &alive)
+                        )));
+                        let left: Vec<(u32, u64)> = t.seen.iter().copied().filter(|(pid, _)| alive.iter().any(|a| a.as_u32() == *pid)).collect();
+                        leftovers.insert(id, left);
+                        t.gone_sent = true;
+                        let _ = internal.send(Internal::RecorderGone(id));
+                        continue;
                     }
                 }
             }
@@ -104,11 +179,14 @@ fn sampler_loop(tracked: SharedTracked, events: UnboundedSender<Event>, internal
                 ytdlp,
                 has_bootloader,
                 ffmpeg,
+                other,
                 last_line: t.last_line.clone(),
                 cmdline: t.cmdline.clone(),
             }));
         }
-        pidfile::update(map.values().filter(|t| !t.gone_sent).flat_map(|t| t.seen.iter().copied()));
+        pidfile::update(
+            map.values().filter(|t| !t.gone_sent).flat_map(|t| t.seen.iter().copied()).chain(leftovers.values().flatten().copied()),
+        );
     }
 }
 
@@ -219,6 +297,15 @@ fn depth(sys: &System, pid: Pid, root: Pid) -> usize {
     d
 }
 
+/// Samples of the live processes that are not among `shown`, so no process of the tree is hidden.
+fn unclassified<'a>(fresh: &System, sys: &System, alive: &[Pid], shown: impl Iterator<Item = &'a ProcSample>) -> Vec<ProcSample> {
+    let shown: HashSet<u32> = shown.map(|s| s.pid).collect();
+    let mut out: Vec<ProcSample> =
+        alive.iter().filter(|p| !shown.contains(&p.as_u32())).filter_map(|p| sample(fresh, sys, *p)).collect();
+    out.sort_by_key(|s| s.pid);
+    out
+}
+
 /// Picks the real yt-dlp (the deepest process sharing the spawned process's name), the
 /// bootloader above it, and any ffmpeg processes.
 fn classify(
@@ -249,4 +336,18 @@ fn classify(
         .collect();
     ffmpeg.sort_by_key(|s| s.pid);
     (root_sample, ytdlp, has_bootloader, ffmpeg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tree_that_does_not_clear_is_logged_once_and_then_given_up_on() {
+        assert_eq!(stuck_action(Duration::from_secs(59), false), Stuck::Wait);
+        assert_eq!(stuck_action(STUCK_LOG_AFTER, false), Stuck::Log);
+        assert_eq!(stuck_action(Duration::from_secs(90), true), Stuck::Wait);
+        assert_eq!(stuck_action(ABANDON_AFTER, true), Stuck::Abandon);
+        assert_eq!(stuck_action(ABANDON_AFTER, false), Stuck::Abandon);
+    }
 }
