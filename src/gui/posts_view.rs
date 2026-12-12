@@ -652,14 +652,36 @@ impl App {
         ]
         .spacing(6);
 
+        let device_field: Element<'a, Msg> = column![
+            muted(&s, "TikTok device_id"),
+            text_input("", if d.tiktok { d.device_id.as_str() } else { "" })
+                .on_input_maybe(d.tiktok.then(|| edit(SiteField::DeviceId)))
+                .padding(5)
+                .size(13)
+                .width(190.0)
+                .style(skin::input_required(s, d.bad_device_id())),
+        ]
+        .spacing(2)
+        .into();
+        let randomize: Element<'a, Msg> = column![
+            muted(&s, " "),
+            button(btn_label(&s, "Randomize").size(12))
+                .on_press_maybe(d.tiktok.then(|| send(PostsMsg::Site(id, SiteField::RandomizeDeviceId))))
+                .padding([6.0, 12.0])
+                .style(skin::btn(s, BtnKind::Ghost)),
+        ]
+        .spacing(2)
+        .into();
         let toggles = Row::new()
             .spacing(16)
             .push(toggle_when("Fast check latest post", d.gallery_fast, SiteField::GalleryFast, gallery))
-            .push(toggle("Use TikTok Photos scraper", d.tiktok_photos, SiteField::TiktokPhotos))
             .push(toggle("Download new posts automatically", d.auto_download, SiteField::AutoDownload))
             .push(toggle("Download existing posts when an account is first checked", d.backfill, SiteField::Backfill))
             .push(toggle("Mark a post viewed when it is opened", d.mark_on_open, SiteField::MarkOnOpen))
             .push(toggle("Open m3u8 instead of site", d.open_m3u8, SiteField::OpenM3u8))
+            .push(toggle("Use TikTok Photos scraper", d.tiktok_photos, SiteField::TiktokPhotos))
+            .push(device_field)
+            .push(randomize)
             .wrap()
             .vertical_spacing(6);
 
@@ -739,14 +761,14 @@ impl App {
             stream,
             players,
             args(
-                "yt-dlp listing arguments ({url} = profile URL)",
+                "yt-dlp listing arguments ({url} = profile URL, {secUid} = account id, {deviceID} = TikTok device_id, {pluginDIR} = plugin folder)",
                 posts::DEFAULT_CHECKER_ARGS,
                 &d.checker,
                 SiteField::Checker,
                 !ytdlp_unused,
             ),
             args(
-                "yt-dlp download arguments ({url} = post URL, {dir} = download folder)",
+                "yt-dlp download arguments ({url} = post URL, {dir} = download folder, {deviceID} = TikTok device_id)",
                 posts::DEFAULT_DOWNLOAD_ARGS,
                 &d.download,
                 SiteField::Download,

@@ -1194,6 +1194,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - A template for a site's recorded streams (VODs) is offered with the others. It fills in a profile URL template that points to the account's recorded streams, and uses their stream link instead of the post's page (see [Open m3u8 instead of site](#open-m3u8-instead-of-site))
 																																											  
         - A template for a site that needs your login adds `--cookies-from-browser firefox` to its **yt-dlp listing arguments** and **yt-dlp download arguments**, so Firefox must have a profile (see [Requirements](#requirements))
+        - The **TikTok** template lists an account with the TikTok feed plugin (`--plugin-dirs "{pluginDIR}"` and `jjtiktokfeed:{secUid}` in its **yt-dlp listing arguments**), and has `--extractor-args "tiktok:device_id={deviceID}"` in its listing and download arguments (see [TikTok feed plugin](#tiktok-feed-plugin))
         - The **Twitter/X** template uses the **gallery-dl** post lister, checks every 900 seconds, and has `--cookies-from-browser firefox` in its checker and downloader arguments. **Photo Downloader** and **Video Downloader** are **Direct**, with a wait of 15 seconds plus up to 10 seconds between downloads (see [Post lister](#post-lister))
         - The **Instagram Posts** template, shown below **Twitter/X**, uses the profile URL template `https://www.instagram.com/{username}/`, uses **Check every** values of 3600, 21600, 43200, 86400 and 172800 seconds (**Highest** to **Lowest**), and uses gallery-dl to list posts, with `--cookies-from-browser firefox` in its arguments. Its listing arguments list the newest 12 posts of the profile (`--post-range 1-12`, which is one feed page) and leave out pinned posts, and **Fast check latest post** is off. **Photo Downloader** and **Video Downloader** are both **Direct**, with a wait of 45 seconds plus up to 30 seconds between downloads (see [Post lister](#post-lister))
         - The **Snapchat** template, shown below **Instagram Posts**, uses the profile URL template `https://www.snapchat.com/@{username}`, checks every 900 seconds, and uses gallery-dl to list the account's live story with `--verbose --cookies-from-browser firefox --dump-json --extractors "{gallery_dl_dir}/gallery-dl-custom" --filter "highlight is False" {url}`. **Photo Downloader** and **Video Downloader** are both **Direct**, so each snap is saved straight from its link, with a wait of 15 seconds plus up to 10 seconds between downloads (see [Post lister](#post-lister))
@@ -1224,11 +1225,13 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 																																											
 																																																																																			
         - Pause checking - Stops the site from being checked. Shown at the bottom left of the card, on the same row as the **Save changes** button
-        - Use TikTok Photos scraper - Saves the pictures of TikTok photo posts from the post's page, with one card for each picture. The TikTok template has it on. (see [TikTok photos scraper](#tiktok-photos-scraper))
         - Download new posts automatically - Downloads new posts as soon as they are found
         - Download existing posts when an account is first checked - Also downloads the posts an account already has when it is first checked
         - Mark a post viewed when it is opened - Dims a post when it is opened and moves it to the viewed posts when the list or the tab is switched (see [Posts](#posts))
         - Open m3u8 instead of site - Plays a post that is not downloaded from its stream link, instead of opening its page (see [Open m3u8 instead of site](#open-m3u8-instead-of-site))
+        - Use TikTok Photos scraper - Saves the pictures of TikTok photo posts from the post's page, with one card for each picture. The TikTok template has it on. Shown right of **Open m3u8 instead of site** (see [TikTok photos scraper](#tiktok-photos-scraper))
+        - TikTok device_id - The device ID that `{deviceID}` stands for in the site's arguments. Shown right of **Use TikTok Photos scraper**. Every TikTok check and download of the site presents this ID, so TikTok sees one device. It is editable on the TikTok site only, and is shown blank and greyed out on every other site. Save changes is unavailable while it is blank or has anything but digits (see [TikTok feed plugin](#tiktok-feed-plugin))
+        - Randomize button - Shown right of **TikTok device_id**. Puts a new random ID in the box, which is used once the site is saved. It is greyed out on every other site. Use it when yt-dlp reports `Try again with a different device_id`. **Defaults** keeps the current ID
         - Size limit for auto-downloads (MB, blank = none) - Skips an automatic download that is larger than this many megabytes. Shown to the left of **Time limit for auto-downloads**. Save changes is unavailable until it is blank or a whole number of at least 1 (see [Auto-download limits](#auto-download-limits))
         - Time limit for auto-downloads (seconds, blank = none) - Cancels an automatic download that takes longer than this many seconds. Shown to the right of **Size limit for auto-downloads**. Save changes is unavailable until it is blank or a whole number of at least 1
         - The two limits are shown in one row with **m3u8 arguments**, and the three fields are the same width
@@ -1236,10 +1239,13 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Video player - The command that opens this site's downloaded videos and plays its stream links, as a full path or a name on your `PATH`, followed by any arguments. Leave blank to use the global **Video player**, and the hint shows it (or `System Default Player` while that is blank). Shown in a row of its own, with **Image viewer** beside it. The label of the box is `Video player (example: C:\Program Files\mpv\mpv.exe --screen=1 {file})` (see [Player commands](#player-commands))
         - Image viewer - The command that opens this site's downloaded photos. Leave blank to use the global **Image viewer**, and the hint shows it (or `System Default Player` while that is blank). The label of the box is `Image viewer (example: C:\Program Files\IrfanView\i_view64.exe {file})`
         - yt-dlp listing arguments - The yt-dlp arguments or options to pass when checking an account for new posts. Leave blank to use the fallback shown as hint text. The box is 1 row tall
+            - `{url}` is the account's profile URL, or a post's URL when a post is looked up. The URL is added at the end when the arguments have neither `{url}` nor `{secUid}`
+            - `{secUid}` is the account's TikTok ID, or `@username` while the ID is not known yet. `{deviceID}` is the site's **TikTok device_id**. `{pluginDIR}` is the folder `bin/plugins` beside the app, which holds the TikTok feed plugin (see [TikTok feed plugin](#tiktok-feed-plugin))
             - **Copy** button - Shown to the right of the box. Copies the hint while the box is blank, and otherwise the text that is in the box. It stays available while the box is greyed out
             - With the **gallery-dl** post lister on an X site, the arguments are used on the address of each X post with a video that gallery-dl finds (see [Post lister](#post-lister))
             - Greyed out while **gallery-dl** is the post lister and **Video Downloader** is not **yt-dlp**
         - yt-dlp download arguments - The yt-dlp arguments or options to pass when downloading a post. Leave blank to use the fallback shown as hint text. The box is 1 row tall
+            - `{url}` is the post's URL, `{dir}` is the download folder, and `{deviceID}` is the site's **TikTok device_id**
             - **Copy** button - Shown to the right of the box. Copies the hint while the box is blank, and otherwise the text that is in the box. It stays available while the box is greyed out
             - jj-dlp adds its own `--print-to-file` options to the end of the command, so it can find the file that was saved and read the time and length of the post (see [Posts](#posts))
             - A TikTok photo post is not downloaded with these arguments while the **Use TikTok Photos scraper** switch is on (see [TikTok photos scraper](#tiktok-photos-scraper))
@@ -1360,6 +1366,20 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Every post that was checked failed for a reason other than having no video
     - The Log tab gets one message when a problem appears or changes (see [Log tab](#log-tab))
 
+### TikTok feed plugin
+
+- TikTok feed plugin - The yt-dlp plugin in `bin/plugins/jj-tiktok-feed` that the TikTok template uses to list an account's newest posts
+    - It makes one request to TikTok for each check, instead of a profile page request followed by a feed request, and never pages back. It prints the newest posts, limited by `--playlist-end`, in the same form as yt-dlp's own TikTok listing
+    - It is loaded with `--plugin-dirs "{pluginDIR}"`. The `bin/plugins` folder is searched beside the app and in the folders above it
+    - It is listed with `jjtiktokfeed:{secUid}`. The account's ID is used, so no profile page is read. While the ID is not known yet, `@username` is used, and the plugin first finds the ID with yt-dlp's own TikTok user lookup (see [TikTok Account ID lookup](#tiktok-account-id-lookup))
+- Device ID - Every check and download of the site presents the site's **TikTok device_id**, so TikTok sees one device instead of a new one for each command. Each site has its own ID. A site that has none when it is loaded gets a random one, which is saved with the site
+- Problems - Shown as an account error, in the same way as other check problems (see [Posts](#posts))
+    - `The TikTok feed plugin was not loaded. Make sure the folder bin/plugins/jj-tiktok-feed is next to the app.` - yt-dlp did not know the plugin, because its folder is missing. Put the folder back
+    - A message that starts with `JJFEED_` comes from the plugin itself, for example `JJFEED_HTTP_403` when TikTok refused the request, `JJFEED_EMPTY_BODY` or `JJFEED_BAD_JSON` when TikTok sent no feed, and `JJFEED_API_<code>` when TikTok's feed answered with an error code
+    - The plugin writes one line starting with `[jj-tiktokfeed]` to yt-dlp's error output after every check, with the HTTP status, the size of the answer, the number of posts and how long the request took. It is in the account's log while its stderr log is on
+- Updating - A new version of the app resets the TikTok site's listing and download arguments to the template values once, which also replaces any change you made to them (see [Settings](#settings))
+- A custom site can use `{secUid}`, `{deviceID}` and `{pluginDIR}` in its arguments, but its device ID cannot be edited, because the field is for the TikTok site only
+
 ### TikTok photos scraper
 
 - TikTok photos scraper - Saves the pictures of a TikTok photo post, which yt-dlp does not download (yt-dlp only saves the post's sound)
@@ -1392,10 +1412,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - When the lookup works, the account is added with its ID stored, and starts being checked right away
     - When the account already exists, the ID is stored on it, it is turned on again and its error is cleared, and no second account is added
     - When the lookup fails, nothing is added, the status message says `Account ID resolution failed. Check that the video URL is public and try again.` and the reason is written to the Log tab (see [Log tab](#log-tab))
-    - The lookup uses the user agent from the site's **yt-dlp listing arguments** when one is set, and none otherwise
-- Checking - A check that fails because the account cannot be found from its profile address is handled in one of two ways
-    - With an ID stored, the check is run again with the ID, and the account is checked as normal
-    - Without one, the account shows an error that asks for the URL of any video from the account. Enter that URL in the add bar to fix it. The account is kept, and its posts are not removed
+    - The lookup uses the user agent from the site's **yt-dlp listing arguments** when one is set, and none otherwise, and presents the site's **TikTok device_id**
+- Checking - The TikTok template lists an account with its stored ID, so the profile page is not read (see [TikTok feed plugin](#tiktok-feed-plugin))
+    - Without an ID, the check looks the account up by its username first. When TikTok will not give the ID out, the account shows an error that asks for the URL of any video from the account. Enter that URL in the add bar to fix it. The account is kept, and its posts are not removed
+    - A site with its own arguments that list a profile URL still handles a failed lookup the old way: with an ID stored, the check is run again as `tiktokuser:ID`
 - Automatic ID - Every successful check stores the ID found in the results, so a later failure is handled without any action
 - The ID is saved with the account in `posts.json` (see [Settings](#settings))
 

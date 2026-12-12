@@ -180,9 +180,12 @@ async fn run_as(row: Option<(crate::rates::Check, crate::rates::Tool)>, exe: &st
 }
 
 /// Looks up the channel ID of the TikTok account that posted the video at `url`.
-pub async fn resolve_channel_id(exe: String, user_agent: Option<String>, url: String) -> Result<String, String> {
+pub async fn resolve_channel_id(exe: String, user_agent: Option<String>, device_id: String, url: String) -> Result<String, String> {
     let mut args = vec!["--no-warnings".to_string()];
     args.extend(user_agent.into_iter().flat_map(|ua| ["--user-agent".to_string(), ua]));
+    if device_id_ok(&device_id) {
+        args.extend(["--extractor-args".to_string(), format!("tiktok:device_id={}", device_id.trim())]);
+    }
     args.extend(["--no-playlist", "--print", "channel_id"].map(String::from));
     args.push(url);
     let log = CmdLog::new(false, false, |_| PathBuf::new());
@@ -231,12 +234,15 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
         PostLister::Off => {}
     }
     let log = checker_log(site, acct);
-    let mut out = match run_as(Some((crate::rates::Check::Normal, crate::rates::Tool::YtDlp)), site.exe_or_default(), &checker_cmd(site, &acct.url), LIST_TIMEOUT, &log).await {
+    let mut out = match run_as(Some((crate::rates::Check::Normal, crate::rates::Tool::YtDlp)), site.exe_or_default(), &account_checker_cmd(site, acct), LIST_TIMEOUT, &log).await {
         Ok(o) => o,
         Err(e) => return fail(e),
     };
     let mut stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     let mut entries: Vec<Entry> = stdout.lines().filter_map(parse_entry).collect();
+    if entries.is_empty() && plugin_missing(&String::from_utf8_lossy(&out.stderr)) {
+        return fail(PLUGIN_MISSING.into());
+    }
     if entries.is_empty() && String::from_utf8_lossy(&out.stderr).contains(ID_ERROR_MARKER) {
         let Some(id) = acct.channel_id.as_deref() else { return fail(ID_RESOLUTION_FAILED.into()) };
         out = match run_as(Some((crate::rates::Check::Normal, crate::rates::Tool::YtDlp)), site.exe_or_default(), &checker_cmd(site, &format!("tiktokuser:{id}")), LIST_TIMEOUT, &log).await {
@@ -489,7 +495,7 @@ async fn make_post(site: &PostSite, acct: &Account, mut entry: Entry) -> (Post, 
 
 /// Full metadata of one post, or `None` when yt-dlp could not read it.
 async fn fetch_info(site: &PostSite, url: &str, log: &CmdLog) -> Option<Entry> {
-    let out = run(site.exe_or_default(), &checker_cmd(site, url), INFO_TIMEOUT, log).await.ok()?;
+    let out = run(site.exe_or_default(), &info_cmd(site, url), INFO_TIMEOUT, log).await.ok()?;
     String::from_utf8_lossy(&out.stdout).lines().find_map(parse_entry)
 }
 

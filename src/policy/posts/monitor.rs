@@ -966,11 +966,11 @@ impl PostsMonitor {
 
     fn add_account(&mut self, site_id: SiteId, input: &str) {
         if let Some((user, profile)) = super::model::tiktok_video_owner(input) {
-            let Some((exe, ua)) = self.cfg.site(site_id).map(|s| (s.exe_or_default().to_string(), super::model::checker_user_agent(s))) else { return };
+            let Some((exe, ua, device)) = self.cfg.site(site_id).map(|s| (s.exe_or_default().to_string(), super::model::checker_user_agent(s), s.device_id.clone())) else { return };
             self.notice(format!("Resolving @{user}…"));
             let (tx, video) = (self.tx.clone(), input.trim().to_string());
             tokio::spawn(async move {
-                let result = runner::resolve_channel_id(exe, ua, video).await;
+                let result = runner::resolve_channel_id(exe, ua, device, video).await;
                 let _ = tx.send(PostsMsg::ChannelResolved { site_id, user, profile, result });
             });
             return;

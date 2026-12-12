@@ -1,8 +1,8 @@
 //! Posts monitor front end: the library view, filters and site drafts; the monitor itself runs in the policy layer.
 
 use super::{prefs, App, Msg};
-use crate::api::{now_secs, CheckEvery, CheckPriority};
-use crate::policy::posts::{PhotoDownloader, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, VideoDownloader, MIN_INTERVAL_SECS};
+use crate::api::{now_secs, CheckEvery, CheckPriority, SiteKey};
+use crate::policy::posts::{device_id_ok, new_device_id, PhotoDownloader, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, VideoDownloader, MIN_INTERVAL_SECS};
 use crate::policy::posts::{DEFAULT_DOWNLOAD_JITTER_SECS, DEFAULT_DOWNLOAD_WAIT_SECS};
 use crate::policy::PolicyCommand;
 use iced::widget::text_editor::{Action, Content, Edit};
@@ -107,6 +107,10 @@ pub struct SiteDraft {
     pub gallery_fast_args: String,
     pub gallery_download_args: String,
     pub tiktok_photos: bool,
+    /// The site's TikTok device id; only edited, and only shown, for the TikTok site.
+    pub device_id: String,
+    /// True for the built-in TikTok site, the only one that uses the device id.
+    pub tiktok: bool,
     pub paused: bool,
     pub auto_download: bool,
     pub backfill: bool,
@@ -145,6 +149,8 @@ impl SiteDraft {
             gallery_fast_args: site.gallery_dl_fast_args.clone(),
             gallery_download_args: site.gallery_dl_download_args.clone(),
             tiktok_photos: site.use_tiktok_photos,
+            device_id: site.device_id.clone(),
+            tiktok: site.key() == Some(SiteKey::Tiktok),
             paused: site.paused,
             auto_download: site.auto_download,
             backfill: site.backfill,
@@ -175,7 +181,7 @@ impl SiteDraft {
             "" => Some(default),
             t => t.parse::<u64>().ok().filter(|n| *n <= MAX_DOWNLOAD_WAIT_SECS),
         };
-        if self.name.trim().is_empty() || self.url_template.trim().is_empty() || self.bad_download_wait() || self.bad_gallery_args() || self.bad_gallery_fast_args() || self.bad_gallery_download_args() {
+        if self.name.trim().is_empty() || self.url_template.trim().is_empty() || self.bad_download_wait() || self.bad_gallery_args() || self.bad_gallery_fast_args() || self.bad_gallery_download_args() || self.bad_device_id() {
             return None;
         }
         let mut check_every = CheckEvery::default();
@@ -204,6 +210,7 @@ impl SiteDraft {
             gallery_dl_fast_args: self.gallery_fast_args.clone(),
             gallery_dl_download_args: self.gallery_download_args.clone(),
             use_tiktok_photos: self.tiktok_photos,
+            device_id: self.device_id.trim().to_string(),
             paused: self.paused,
             auto_download: self.auto_download,
             backfill: self.backfill,
@@ -233,6 +240,11 @@ impl SiteDraft {
     /// True while the wait or the jitter is filled in with something that is not a number of seconds.
     pub fn bad_download_wait(&self) -> bool {
         self.gallery_on() && [&self.download_wait, &self.download_jitter].iter().any(|t| !t.trim().is_empty() && t.trim().parse::<u64>().map_or(true, |n| n > MAX_DOWNLOAD_WAIT_SECS))
+    }
+
+    /// True while the TikTok site's device id is blank or not made of digits only.
+    pub fn bad_device_id(&self) -> bool {
+        self.tiktok && !device_id_ok(&self.device_id)
     }
 
     /// True while gallery-dl lists and its listing arguments are filled in without `{url}`.
@@ -520,6 +532,8 @@ pub enum SiteField {
     GalleryFastArgs(String),
     GalleryDownloadArgs(String),
     TiktokPhotos(bool),
+    DeviceId(String),
+    RandomizeDeviceId,
     Paused(bool),
     AutoDownload(bool),
     Backfill(bool),
@@ -686,7 +700,12 @@ impl App {
             }
             PostsMsg::DefaultsSite(id) => {
                 let name = self.posts.drafts.get(&id).map(|d| d.name.clone()).unwrap_or_default();
-                self.posts.drafts.insert(id, SiteDraft::from_defaults(&name));
+                let device_id = self.posts.drafts.get(&id).map(|d| d.device_id.clone());
+                let mut draft = SiteDraft::from_defaults(&name);
+                if let Some(device_id) = device_id {
+                    draft.device_id = device_id;
+                }
+                self.posts.drafts.insert(id, draft);
             }
             PostsMsg::DiscardSite => {
                 self.posts.drafts.remove(&NEW_SITE);
@@ -776,6 +795,16 @@ impl App {
             SiteField::GalleryFastArgs(v) => d.gallery_fast_args = v,
             SiteField::GalleryDownloadArgs(v) => d.gallery_download_args = v,
             SiteField::TiktokPhotos(v) => d.tiktok_photos = v,
+            SiteField::DeviceId(v) => {
+                if d.tiktok {
+                    d.device_id = v;
+                }
+            }
+            SiteField::RandomizeDeviceId => {
+                if d.tiktok {
+                    d.device_id = new_device_id();
+                }
+            }
             SiteField::Paused(v) => d.paused = v,
             SiteField::AutoDownload(v) => d.auto_download = v,
             SiteField::Backfill(v) => d.backfill = v,
