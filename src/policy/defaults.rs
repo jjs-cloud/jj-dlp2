@@ -48,6 +48,11 @@ impl Preset {
         }
     }
 
+    /// True when this preset is switched off in `disabled_sites.json` and left out of the site dropdown.
+    pub fn is_disabled(self) -> bool {
+        self.site_key().is_some_and(crate::disabled::live)
+    }
+
     /// The preset a stored key belongs to, else blank.
     pub fn from_key(key: SiteKey) -> Preset {
         Preset::NAMED.into_iter().find(|p| p.site_key() == Some(key)).unwrap_or(Preset::Blank)

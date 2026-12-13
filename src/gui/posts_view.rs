@@ -315,7 +315,7 @@ impl App {
         let pulsing = selected.is_some() && p.cfg.sites.iter().all(|x| x.accounts.is_empty());
         let (calm, pulse) = (skin::input(s), skin::input_pulse(s, self.pulse()));
         let hint = if selected.as_ref().is_some_and(|c| c.name.trim().eq_ignore_ascii_case(Preset::Instagram.label())) {
-            "WARNING: Instagram is VERY strict with banning/rate limiting. No more than 5 accounts is recommended."
+            "Instagram is temporarily disabled."
         } else {
             "Username"
         };

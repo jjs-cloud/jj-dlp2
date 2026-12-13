@@ -219,6 +219,9 @@ pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_vi
 
 async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>, no_video: &HashSet<String>, refresh: bool) -> AccountReport {
     let fail = |e: String| AccountReport { error: Some(e), ..AccountReport::blank(site, acct) };
+    if site.is_disabled() {
+        return fail(format!("{} is disabled in disabled_sites.json", site.name));
+    }
     match site.post_lister {
         PostLister::GalleryDl => {
             return match gallerydl::source_of(&acct.url) {
@@ -873,6 +876,9 @@ fn expired_or(site: &PostSite, error: String) -> String {
 
 async fn download_post(site: PostSite, post: Post, global_dir: String, max_mb: Option<u64>, max_secs: Option<u64>) -> DownloadOutcome {
     let folder = site.output_folder(&global_dir);
+    if site.is_disabled() {
+        return DownloadOutcome { file: Err(format!("{} is disabled in disabled_sites.json", site.name)), has_thumb: post.has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new() };
+    }
     if site.paces_downloads() && link_expired(&post) {
         return DownloadOutcome { file: Err(LINK_EXPIRED.into()), has_thumb: post.has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new() };
     }

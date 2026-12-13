@@ -471,6 +471,11 @@ impl Site {
         SiteKey::from_slug(&self.site_key)
     }
 
+    /// True when this is a built-in site switched off in `disabled_sites.json`.
+    pub fn is_disabled(&self) -> bool {
+        self.key().is_some_and(crate::disabled::live)
+    }
+
     pub fn exe_or_default(&self) -> &str {
         or_default(&self.exe_path, DEFAULT_EXE)
     }
@@ -743,6 +748,22 @@ pub struct Settings {
     pub log_new: bool,
     pub sites: Vec<Site>,
     pub streamers: Vec<Streamer>,
+}
+
+impl Settings {
+    /// Removes the switched-off livestream sites and their streamers.
+    pub fn strip_disabled(&mut self) {
+        self.sites.retain(|s| !s.is_disabled());
+        let sites = &self.sites;
+        self.streamers.retain(|st| sites.iter().any(|s| s.id == st.site_id));
+    }
+
+    /// A copy without the switched-off livestream sites and their streamers.
+    pub fn without_disabled(&self) -> Settings {
+        let mut s = self.clone();
+        s.strip_disabled();
+        s
+    }
 }
 
 /// Who decides when the engine starts recording.

@@ -283,6 +283,8 @@ pub struct PostsState {
     pub cfg: PostsConfig,
     /// The library as last reported by the policy layer.
     pub posts: Vec<Post>,
+    /// Sites switched off and kept out of the lists above.
+    hidden: HashSet<SiteId>,
     pub section: Section,
     pub account: Option<AccountKey>,
     pub search: String,
@@ -314,6 +316,7 @@ impl PostsState {
         PostsState {
             cfg: PostsConfig::default(),
             posts: Vec::new(),
+            hidden: HashSet::new(),
             section: Section::Unviewed,
             account: None,
             search: String::new(),
@@ -386,7 +389,7 @@ impl PostsState {
     /// The dropdown entries: each named preset (its site once created), then custom sites.
     pub fn add_options(&self) -> Vec<AddOption> {
         let mut out: Vec<AddOption> = Vec::new();
-        for preset in Preset::NAMED {
+        for preset in Preset::NAMED.into_iter().filter(|p| !p.is_disabled()) {
             let name = preset.label();
             let found = self.cfg.sites.iter().find(|s| s.name.trim().eq_ignore_ascii_case(name));
             out.push(match found {
@@ -466,16 +469,20 @@ impl PostsState {
     fn apply(&mut self, ev: PostsEvent) {
         self.unviewed.set(None);
         match ev {
-            PostsEvent::Config(cfg) => {
+            PostsEvent::Config(mut cfg) => {
+                self.hidden = cfg.sites.iter().filter(|s| s.is_disabled()).map(|s| s.id).collect();
+                cfg.sites.retain(|s| !s.is_disabled());
+                let hidden = &self.hidden;
+                self.posts.retain(|p| !hidden.contains(&p.site_id));
                 for site in &cfg.sites {
                     self.drafts.entry(site.id).or_insert_with(|| SiteDraft::from_site(site));
                 }
                 self.drafts.retain(|id, _| *id == NEW_SITE || cfg.site(*id).is_some());
                 self.cfg = cfg;
             }
-            PostsEvent::Library(posts) => self.posts = posts,
+            PostsEvent::Library(posts) => self.posts = posts.into_iter().filter(|p| !self.hidden.contains(&p.site_id)).collect(),
             PostsEvent::Changed(changed) => {
-                for post in changed {
+                for post in changed.into_iter().filter(|p| !self.hidden.contains(&p.site_id)) {
                     match self.posts.iter_mut().find(|p| p.id == post.id) {
                         Some(slot) => *slot = post,
                         None => self.posts.push(post),
@@ -488,7 +495,7 @@ impl PostsState {
                 self.checking_accounts = st.checking_accounts.into_iter().collect();
                 self.waiting = st.waiting.into_iter().map(|(sid, name, holder)| ((sid, name), holder)).collect();
                 self.next_checks = st.next_checks.into_iter().collect();
-                self.errors = st.errors.into_iter().map(|e| ((e.site_id, e.name), e.message)).collect();
+                self.errors = st.errors.into_iter().filter(|e| !self.hidden.contains(&e.site_id)).map(|e| ((e.site_id, e.name), e.message)).collect();
             }
             PostsEvent::Notice(msg) => self.say(msg),
             PostsEvent::SiteAdded { id, name } => {

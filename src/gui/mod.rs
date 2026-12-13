@@ -1477,7 +1477,7 @@ impl App {
     /// The add-streamer dropdown entries: each named preset (its site once created), then custom sites.
     pub(crate) fn site_options(&self) -> Vec<SiteOption> {
         let mut out: Vec<SiteOption> = Vec::new();
-        for preset in Preset::NAMED {
+        for preset in Preset::NAMED.into_iter().filter(|p| !p.is_disabled()) {
             let name = new_site(preset).name;
             let found = self.settings.sites.iter().find(|s| s.name.eq_ignore_ascii_case(&name));
             out.push(match found {

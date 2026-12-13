@@ -166,7 +166,11 @@ impl Engine {
         let (internal_tx, internal_rx) = mpsc::unbounded_channel();
         Self {
             control,
-            settings: settings::load(),
+            settings: {
+                let mut s = settings::load();
+                s.strip_disabled();
+                s
+            },
             events,
             internal_tx,
             internal_rx: Some(internal_rx),
@@ -291,7 +295,10 @@ impl Engine {
     /// Applies the config files: stops recorders for removed or disabled streamers and resyncs checkers.
     fn reload(&mut self) {
         let new = match settings::try_load() {
-            Ok(s) => s,
+            Ok(mut s) => {
+                s.strip_disabled();
+                s
+            }
             Err(e) => {
                 self.log(format!("reload failed, keeping current settings: {e}"));
                 return;

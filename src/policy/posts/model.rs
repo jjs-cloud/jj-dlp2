@@ -177,6 +177,11 @@ impl Preset {
         }
     }
 
+    /// True when this preset is switched off in `disabled_sites.json` and left out of the site dropdown.
+    pub fn is_disabled(self) -> bool {
+        self.site_key().is_some_and(crate::disabled::posts)
+    }
+
     /// The preset whose label is `name`, else blank.
     pub fn from_name(name: &str) -> Preset {
         Preset::NAMED.into_iter().find(|p| p.label().eq_ignore_ascii_case(name.trim())).unwrap_or(Preset::Blank)
@@ -520,6 +525,11 @@ impl PostSite {
     /// The built-in site this is, if any.
     pub fn key(&self) -> Option<SiteKey> {
         SiteKey::from_slug(&self.site_key)
+    }
+
+    /// True when this is a built-in site switched off in `disabled_sites.json`.
+    pub fn is_disabled(&self) -> bool {
+        self.key().is_some_and(crate::disabled::posts)
     }
 
     pub fn exe_or_default(&self) -> &str {

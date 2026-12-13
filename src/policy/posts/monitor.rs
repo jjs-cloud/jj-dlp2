@@ -221,9 +221,9 @@ impl PostsMonitor {
         }
     }
 
-    /// True when a site has accounts to check and is not paused.
+    /// True when a site has accounts to check and is neither paused nor switched off.
     fn active(site: &PostSite) -> bool {
-        site.has_enabled_accounts() && !site.paused
+        site.has_enabled_accounts() && !site.paused && !site.is_disabled()
     }
 
     fn emit_status(&self) {
@@ -441,7 +441,7 @@ impl PostsMonitor {
     /// Queues a user-requested check of one enabled account, unless it is already being covered.
     fn check_account_now(&mut self, site_id: SiteId, name: &str) {
         let key = (site_id, name.to_string());
-        let eligible = self.cfg.site(site_id).is_some_and(|s| s.accounts.iter().any(|a| a.enabled && a.name == name));
+        let eligible = self.cfg.site(site_id).is_some_and(|s| !s.is_disabled() && s.accounts.iter().any(|a| a.enabled && a.name == name));
         if !eligible || self.checking.contains(&site_id) || self.checking_accounts.contains(&key) {
             return;
         }
@@ -471,7 +471,7 @@ impl PostsMonitor {
     /// Runs a check of one enabled account on an active site; false when there is nothing to check.
     fn begin_account_check(&mut self, site_id: SiteId, name: &str) -> bool {
         let manual = self.manual.remove(&(site_id, name.to_string()));
-        let Some(mut site) = self.cfg.site(site_id).filter(|s| manual || Self::active(s)).cloned() else { return false };
+        let Some(mut site) = self.cfg.site(site_id).filter(|s| !s.is_disabled() && (manual || Self::active(s))).cloned() else { return false };
         site.accounts.retain(|a| a.enabled && a.name == name);
         if site.accounts.is_empty() {
             return false;
@@ -493,6 +493,9 @@ impl PostsMonitor {
     fn next_queued(&self, now: Instant) -> Option<String> {
         let busy: HashSet<SiteId> = self.posts.iter().filter(|p| p.state == PostState::Downloading).map(|p| p.site_id).collect();
         let ready = |p: &Post| -> bool {
+            if self.cfg.site(p.site_id).is_some_and(PostSite::is_disabled) {
+                return false;
+            }
             let Some(site) = self.cfg.site(p.site_id).filter(|s| s.paces_downloads()) else { return true };
             !busy.contains(&site.id) && !self.held(p, now) && self.gates.get(&site.id).is_none_or(|(t, _)| now >= *t)
         };
@@ -1041,6 +1044,9 @@ impl PostsMonitor {
 
     /// Adds an account to the preset's site, creating the site first when it is missing.
     fn add_account_to_preset(&mut self, preset: Preset, input: &str) {
+        if preset.is_disabled() {
+            return;
+        }
         let template = PostSite::from_preset(preset);
         let existing = self.cfg.sites.iter().find(|s| !template.site_key.is_empty() && s.site_key == template.site_key).map(|s| s.id);
         let id = match existing {

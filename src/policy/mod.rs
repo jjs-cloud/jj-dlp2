@@ -1641,7 +1641,7 @@ impl Policy {
     }
 
     fn emit_settings(&self) {
-        self.emit(PolicyEvent::Settings(self.settings.clone()));
+        self.emit(PolicyEvent::Settings(self.settings.without_disabled()));
     }
 
     fn emit_update_config(&self) {
@@ -1900,7 +1900,7 @@ impl Policy {
                 self.add_streamer(site_id, name, username);
             }
             PolicyCommand::AddStreamerToPreset { preset, name, username } => {
-                if username.trim().trim_start_matches('@').is_empty() {
+                if preset.is_disabled() || username.trim().trim_start_matches('@').is_empty() {
                     return;
                 }
                 let template = new_site(preset);

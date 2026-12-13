@@ -5,6 +5,7 @@ mod changelog;
 mod checkqueue;
 mod crash;
 mod delay;
+mod disabled;
 mod engine;
 mod experimental;
 mod filemgr;
@@ -51,6 +52,7 @@ fn main() {
         settings::set_config_dir(std::path::absolute(&dir).unwrap_or(dir));
     }
     crash::install();
+    disabled::init();
     if let Some(i) = args.iter().position(|a| a.starts_with("--backend=")) {
         let value = args.remove(i).trim_start_matches("--backend=").to_string();
         // Safe here: nothing else has started, so no other thread reads the environment yet.
