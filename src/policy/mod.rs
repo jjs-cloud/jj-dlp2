@@ -1274,12 +1274,15 @@ impl Policy {
         outpath::recorder_override(streamer.options.recorder_or_site(site), &dirs, &outpath::sidecar_path(streamer.id), part)
     }
 
-    /// Gives the engine each streamer's part 1 recorder arguments.
+    /// Gives the engine each active streamer's part 1 recorder arguments, skipping disabled sites.
     fn sync_overrides(&mut self) {
         outpath::ensure_sidecar_dir();
         self.override_part.clear();
         for streamer in &self.settings.streamers {
             let Some(site) = self.settings.sites.iter().find(|s| s.id == streamer.site_id) else { continue };
+            if site.is_disabled() {
+                continue;
+            }
             let args = self.override_args(streamer, site, 1);
             self.engine.send(Command::SetRecorderOverride { streamer_id: streamer.id, args });
         }
@@ -1292,6 +1295,9 @@ impl Policy {
         }
         let Some(streamer) = self.settings.streamers.iter().find(|s| s.id == id) else { return };
         let Some(site) = self.settings.sites.iter().find(|s| s.id == streamer.site_id) else { return };
+        if site.is_disabled() {
+            return;
+        }
         let args = self.override_args(streamer, site, part);
         self.engine.send(Command::SetRecorderOverride { streamer_id: id, args });
         self.override_part.insert(id, part);
@@ -1777,6 +1783,10 @@ impl Policy {
         let now = chrono::Local::now().naive_local();
         let mut changed = Vec::new();
         for i in 0..self.settings.streamers.len() {
+            let site_id = self.settings.streamers[i].site_id;
+            if self.settings.sites.iter().any(|s| s.id == site_id && s.is_disabled()) {
+                continue;
+            }
             let st = &mut self.settings.streamers[i];
             let Some(due) = schedule::due(&st.options.schedule, &st.schedule_runs, now) else {
                 continue;
