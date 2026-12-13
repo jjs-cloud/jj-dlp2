@@ -2,7 +2,8 @@
 
 use super::{prefs, App, Msg};
 use crate::api::{now_secs, CheckEvery, CheckPriority, SiteKey};
-use crate::policy::posts::{device_id_ok, new_device_id, PhotoDownloader, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, VideoDownloader, MIN_INTERVAL_SECS};
+use crate::policy::posts::{device_id_ok, new_device_id, parse_checks, Account, PhotoDownloader, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, VideoDownloader, MAX_GAP_SECS, MIN_INTERVAL_SECS};
+use crate::policy::posts::DEFAULT_TIKWM_GAP_SECS;
 use crate::policy::posts::{DEFAULT_DOWNLOAD_JITTER_SECS, DEFAULT_DOWNLOAD_WAIT_SECS};
 use crate::policy::PolicyCommand;
 use iced::widget::text_editor::{Action, Content, Edit};
@@ -83,6 +84,32 @@ fn lacks_url(args: &str) -> bool {
     !args.trim().is_empty() && !args.contains("{url}")
 }
 
+/// Unsaved edits to one account's settings popup.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AccountDraft {
+    pub priority: CheckPriority,
+    /// Resolves the account's TikTok videos with tikwm; `None` follows the site.
+    pub tikwm: Option<bool>,
+}
+
+impl AccountDraft {
+    pub fn from_account(acct: &Account) -> Self {
+        AccountDraft { priority: acct.priority, tikwm: acct.tikwm }
+    }
+
+    /// The settings a new account starts with.
+    pub fn defaults() -> Self {
+        AccountDraft { priority: CheckPriority::default(), tikwm: None }
+    }
+}
+
+/// One edit of an account's draft.
+#[derive(Debug, Clone)]
+pub enum AccountField {
+    Priority(CheckPriority),
+    Tikwm(Option<bool>),
+}
+
 /// Unsaved edits to one site's settings card.
 pub struct SiteDraft {
     pub name: String,
@@ -111,6 +138,12 @@ pub struct SiteDraft {
     pub device_id: String,
     /// True for the built-in TikTok site, the only one that uses the device id.
     pub tiktok: bool,
+    pub tikwm: bool,
+    pub tikwm_fallback: bool,
+    /// Seconds after the submit at which tikwm is asked for the result, comma separated; blank uses the default.
+    pub tikwm_checks: String,
+    /// Seconds between two requests to tikwm; blank uses the default.
+    pub tikwm_gap: String,
     pub paused: bool,
     pub auto_download: bool,
     pub backfill: bool,
@@ -151,6 +184,10 @@ impl SiteDraft {
             tiktok_photos: site.use_tiktok_photos,
             device_id: site.device_id.clone(),
             tiktok: site.key() == Some(SiteKey::Tiktok),
+            tikwm: site.use_tikwm,
+            tikwm_fallback: site.tikwm_fallback,
+            tikwm_checks: site.tikwm_checks.clone(),
+            tikwm_gap: site.tikwm_gap_secs.to_string(),
             paused: site.paused,
             auto_download: site.auto_download,
             backfill: site.backfill,
@@ -181,7 +218,7 @@ impl SiteDraft {
             "" => Some(default),
             t => t.parse::<u64>().ok().filter(|n| *n <= MAX_DOWNLOAD_WAIT_SECS),
         };
-        if self.name.trim().is_empty() || self.url_template.trim().is_empty() || self.bad_download_wait() || self.bad_gallery_args() || self.bad_gallery_fast_args() || self.bad_gallery_download_args() || self.bad_device_id() {
+        if self.name.trim().is_empty() || self.url_template.trim().is_empty() || self.bad_download_wait() || self.bad_gallery_args() || self.bad_gallery_fast_args() || self.bad_gallery_download_args() || self.bad_device_id() || self.bad_tikwm_checks() || self.bad_tikwm_gap() {
             return None;
         }
         let mut check_every = CheckEvery::default();
@@ -211,6 +248,10 @@ impl SiteDraft {
             gallery_dl_download_args: self.gallery_download_args.clone(),
             use_tiktok_photos: self.tiktok_photos,
             device_id: self.device_id.trim().to_string(),
+            use_tikwm: self.tikwm,
+            tikwm_fallback: self.tikwm_fallback,
+            tikwm_checks: self.tikwm_checks.trim().to_string(),
+            tikwm_gap_secs: self.tikwm_gap.trim().parse().unwrap_or(DEFAULT_TIKWM_GAP_SECS),
             paused: self.paused,
             auto_download: self.auto_download,
             backfill: self.backfill,
@@ -245,6 +286,17 @@ impl SiteDraft {
     /// True while the TikTok site's device id is blank or not made of digits only.
     pub fn bad_device_id(&self) -> bool {
         self.tiktok && !device_id_ok(&self.device_id)
+    }
+
+    /// True while the tikwm check times are filled in but are not increasing whole seconds.
+    pub fn bad_tikwm_checks(&self) -> bool {
+        !self.tikwm_checks.trim().is_empty() && parse_checks(&self.tikwm_checks).is_err()
+    }
+
+    /// True while the tikwm request gap is filled in with something that is not a number of seconds.
+    pub fn bad_tikwm_gap(&self) -> bool {
+        let t = self.tikwm_gap.trim();
+        !t.is_empty() && t.parse::<u64>().map_or(true, |n| n > MAX_GAP_SECS)
     }
 
     /// True while gallery-dl lists and its listing arguments are filled in without `{url}`.
@@ -297,6 +349,8 @@ pub struct PostsState {
     pub confirm_remove: Option<SiteId>,
     /// The account whose settings popup is open.
     pub account_settings: Option<AccountKey>,
+    /// Unsaved edits of the account settings popup, kept per account.
+    pub account_drafts: HashMap<AccountKey, AccountDraft>,
     pub errors: HashMap<AccountKey, String>,
     pub checking: HashSet<SiteId>,
     pub checking_accounts: HashSet<AccountKey>,
@@ -327,6 +381,7 @@ impl PostsState {
             settings_site: None,
             confirm_remove: None,
             account_settings: None,
+            account_drafts: HashMap::new(),
             errors: HashMap::new(),
             checking: HashSet::new(),
             checking_accounts: HashSet::new(),
@@ -478,6 +533,7 @@ impl PostsState {
                     self.drafts.entry(site.id).or_insert_with(|| SiteDraft::from_site(site));
                 }
                 self.drafts.retain(|id, _| *id == NEW_SITE || cfg.site(*id).is_some());
+                self.account_drafts.retain(|(sid, name), _| cfg.site(*sid).is_some_and(|s| s.accounts.iter().any(|a| a.name == *name)));
                 self.cfg = cfg;
             }
             PostsEvent::Library(posts) => self.posts = posts.into_iter().filter(|p| !self.hidden.contains(&p.site_id)).collect(),
@@ -541,6 +597,10 @@ pub enum SiteField {
     TiktokPhotos(bool),
     DeviceId(String),
     RandomizeDeviceId,
+    UseTikwm(bool),
+    TikwmFallback(bool),
+    TikwmChecks(String),
+    TikwmGap(String),
     Paused(bool),
     AutoDownload(bool),
     Backfill(bool),
@@ -569,6 +629,8 @@ pub enum PostsMsg {
     ToggleViewed(String),
     ToggleStar(String),
     Download(String),
+    /// Downloads a TikTok video in high quality from tikwm, replacing a saved file.
+    DownloadHq(String),
     CancelDownload(String),
     Reveal(String),
     Delete(String),
@@ -590,7 +652,11 @@ pub enum PostsMsg {
     CheckAccount(SiteId, String),
     /// Opens (`Some`) or closes (`None`) an account's settings popup.
     AccountSettings(Option<AccountKey>),
-    SetAccountPriority(SiteId, String, CheckPriority),
+    /// Edits the unsaved settings of an account.
+    AccountEdit(SiteId, String, AccountField),
+    SaveAccount(SiteId, String),
+    RevertAccount(SiteId, String),
+    DefaultsAccount(SiteId, String),
     PickAddSite(AddTarget),
     AddName(String),
     AddAccount,
@@ -665,6 +731,7 @@ impl App {
                 self.posts_send(PostsCommand::SetStarred { id, starred: !starred });
             }
             PostsMsg::Download(id) => self.posts_send(PostsCommand::Download(id)),
+            PostsMsg::DownloadHq(id) => self.posts_send(PostsCommand::DownloadHq(id)),
             PostsMsg::CancelDownload(id) => self.posts_send(PostsCommand::CancelDownload(id)),
             PostsMsg::Reveal(id) => self.posts_send(PostsCommand::Reveal(id)),
             PostsMsg::Delete(id) => self.posts_send(PostsCommand::Delete(id)),
@@ -740,8 +807,37 @@ impl App {
                 self.posts_send(PostsCommand::RemoveAccount { site_id: id, name });
             }
             PostsMsg::CheckAccount(id, name) => self.posts_send(PostsCommand::CheckAccount { site_id: id, name }),
-            PostsMsg::AccountSettings(key) => self.posts.account_settings = key,
-            PostsMsg::SetAccountPriority(id, name, priority) => self.posts_send(PostsCommand::SetAccountPriority { site_id: id, name, priority }),
+            PostsMsg::AccountSettings(key) => {
+                if let Some((sid, name)) = &key {
+                    let saved = self.posts.cfg.site(*sid).and_then(|s| s.accounts.iter().find(|a| a.name == *name)).map(AccountDraft::from_account);
+                    if let Some(draft) = saved {
+                        self.posts.account_drafts.entry((*sid, name.clone())).or_insert(draft);
+                    }
+                }
+                self.posts.account_settings = key;
+            }
+            PostsMsg::AccountEdit(id, name, field) => {
+                if let Some(d) = self.posts.account_drafts.get_mut(&(id, name)) {
+                    match field {
+                        AccountField::Priority(p) => d.priority = p,
+                        AccountField::Tikwm(v) => d.tikwm = v,
+                    }
+                }
+            }
+            PostsMsg::SaveAccount(id, name) => {
+                if let Some(d) = self.posts.account_drafts.get(&(id, name.clone())).cloned() {
+                    self.posts_send(PostsCommand::SetAccountSettings { site_id: id, name, priority: d.priority, tikwm: d.tikwm });
+                }
+            }
+            PostsMsg::RevertAccount(id, name) => {
+                let saved = self.posts.cfg.site(id).and_then(|s| s.accounts.iter().find(|a| a.name == name)).map(AccountDraft::from_account);
+                if let Some(draft) = saved {
+                    self.posts.account_drafts.insert((id, name), draft);
+                }
+            }
+            PostsMsg::DefaultsAccount(id, name) => {
+                self.posts.account_drafts.insert((id, name), AccountDraft::defaults());
+            }
             PostsMsg::PickAddSite(target) => self.posts.add_site = Some(target),
             PostsMsg::AddName(v) => self.posts.add_name = v,
             PostsMsg::AddAccount => self.posts_add_account(),
@@ -812,6 +908,10 @@ impl App {
                     d.device_id = new_device_id();
                 }
             }
+            SiteField::UseTikwm(v) => d.tikwm = v,
+            SiteField::TikwmFallback(v) => d.tikwm_fallback = v,
+            SiteField::TikwmChecks(v) => d.tikwm_checks = v,
+            SiteField::TikwmGap(v) => d.tikwm_gap = v,
             SiteField::Paused(v) => d.paused = v,
             SiteField::AutoDownload(v) => d.auto_download = v,
             SiteField::Backfill(v) => d.backfill = v,

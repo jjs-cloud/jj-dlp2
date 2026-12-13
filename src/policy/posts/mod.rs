@@ -6,11 +6,13 @@ mod monitor;
 mod runner;
 mod store;
 mod tiktokphoto;
+mod tikwm;
 mod xprofile;
 
 pub use model::*;
 pub use monitor::PostsMonitor;
 pub use store::{load_problem, read_config_quiet, write_config_now};
+pub use tikwm::{parse_checks, MAX_GAP_SECS};
 
 use crate::api::CheckPriority;
 use runner::{CycleReport, DownloadOutcome};
@@ -35,6 +37,8 @@ pub enum PostsCommand {
     Dismiss(String),
     /// Queues a post that is not downloaded, or retries a failed one.
     Download(String),
+    /// Downloads a TikTok video in high quality from tikwm, replacing a saved file.
+    DownloadHq(String),
     /// Stops a queued or running download.
     CancelDownload(String),
     SetViewed { ids: Vec<String>, viewed: bool },
@@ -52,8 +56,8 @@ pub enum PostsCommand {
     RemoveAccount { site_id: SiteId, name: String },
     /// Checks one account now, even when its site is paused.
     CheckAccount { site_id: SiteId, name: String },
-    /// Sets how often an account is checked.
-    SetAccountPriority { site_id: SiteId, name: String, priority: CheckPriority },
+    /// Sets how often an account is checked and whether tikwm resolves its videos.
+    SetAccountSettings { site_id: SiteId, name: String, priority: CheckPriority, tikwm: Option<bool> },
     /// Opens a site's download folder, creating it when missing.
     OpenOutputDir(SiteId),
     /// Turns the stdout or stderr log of an account's checker or a site's downloader on or off.

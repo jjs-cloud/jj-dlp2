@@ -66,6 +66,12 @@ const TIKTOK_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnin
 /// Failed downloads are retried until they have failed this many times.
 pub const MAX_ATTEMPTS: u8 = 3;
 
+/// Default seconds, counted from the submit, at which tikwm is asked whether its task is done.
+pub const DEFAULT_TIKWM_CHECKS: &str = "10, 60";
+
+/// Default seconds between two requests to tikwm.
+pub const DEFAULT_TIKWM_GAP_SECS: u64 = 3;
+
 pub type SiteId = u64;
 
 /// What lists the posts of a profile.
@@ -230,6 +236,9 @@ pub struct Account {
     /// How often this account is checked; the site sets the seconds for each level.
     #[serde(default)]
     pub priority: CheckPriority,
+    /// Resolves this account's TikTok videos with tikwm; `None` follows the site.
+    #[serde(default)]
+    pub tikwm: Option<bool>,
 }
 
 /// Shown when TikTok will not resolve a username and no channel ID is stored.
@@ -331,6 +340,14 @@ pub struct PostSite {
     /// The TikTok device id that `{deviceID}` stands for; a random one is made when a saved site has none.
     #[serde(default = "new_device_id")]
     pub device_id: String,
+    /// Gets TikTok videos from tikwm.com in high quality instead of from yt-dlp.
+    pub use_tikwm: bool,
+    /// Saves a post with yt-dlp when an automatic tikwm download fails.
+    pub tikwm_fallback: bool,
+    /// Seconds after the submit at which tikwm is asked for the result, comma separated; blank uses `DEFAULT_TIKWM_CHECKS`.
+    pub tikwm_checks: String,
+    /// Seconds between two requests to tikwm.
+    pub tikwm_gap_secs: u64,
     /// Blank uses `DEFAULT_DOWNLOAD_ARGS`.
     pub download_args: String,
     /// Profile URL pattern; `{username}` is replaced with the name typed when adding an account.
@@ -387,6 +404,10 @@ impl Default for PostSite {
             gallery_dl_download_args: String::new(),
             use_tiktok_photos: false,
             device_id: new_device_id(),
+            use_tikwm: false,
+            tikwm_fallback: false,
+            tikwm_checks: String::new(),
+            tikwm_gap_secs: DEFAULT_TIKWM_GAP_SECS,
             download_args: String::new(),
             url_template: String::new(),
             output_dir: String::new(),
@@ -562,6 +583,23 @@ impl PostSite {
         if t.is_empty() { DEFAULT_GALLERY_DL_DOWNLOAD_ARGS } else { t }
     }
 
+    /// The check times for tikwm, `DEFAULT_TIKWM_CHECKS` when blank or invalid.
+    pub fn tikwm_check_times(&self) -> Vec<u64> {
+        super::tikwm::parse_checks(&self.tikwm_checks).unwrap_or_else(|_| super::tikwm::default_checks())
+    }
+
+    /// True when tikwm resolves this post: the one-off request, else the account's choice, else the site's.
+    pub fn resolves_with_tikwm(&self, post: &Post) -> bool {
+        if post.photo || !super::tiktokphoto::is_tiktok_url(&post.url) {
+            return false;
+        }
+        if post.hq_want {
+            return true;
+        }
+        let account = self.accounts.iter().find(|a| a.name == post.account).and_then(|a| a.tikwm);
+        account.unwrap_or(self.use_tikwm)
+    }
+
     /// True when the site's downloads go through one site-wide paced queue.
     pub fn paces_downloads(&self) -> bool {
         self.post_lister == PostLister::GalleryDl
@@ -628,7 +666,7 @@ impl PostSite {
     pub fn account_from_input(&self, input: &str) -> Option<Account> {
         let (name, url) = self.parse_input(input)?;
         let dup = self.accounts.iter().any(|a| a.name.eq_ignore_ascii_case(&name) || a.url == url);
-        (!dup).then_some(Account { name, url, enabled: true, baselined: false, log_stdout: false, log_stderr: false, channel_id: None, latest_id: None, priority: CheckPriority::Normal })
+        (!dup).then_some(Account { name, url, enabled: true, baselined: false, log_stdout: false, log_stderr: false, channel_id: None, latest_id: None, priority: CheckPriority::Normal, tikwm: None })
     }
 
     /// The notice for input `account_from_input` rejected: already added, or not a valid username or URL.
@@ -760,6 +798,12 @@ pub struct Post {
     /// True once an expired link sent the card's account for a fresh listing.
     #[serde(skip_serializing_if = "is_false")]
     pub relisted: bool,
+    /// True when the saved file came from tikwm in high quality.
+    #[serde(skip_serializing_if = "is_false")]
+    pub hq: bool,
+    /// True while a high-quality download was asked for and has not finished.
+    #[serde(skip_serializing_if = "is_false")]
+    pub hq_want: bool,
     /// Unix time the card's download starts, set only on the next card of a paced site.
     #[serde(skip)]
     pub wait_until: Option<u64>,
@@ -1243,6 +1287,60 @@ mod tests {
         assert!(PostSite::from_preset(Preset::Tiktok).use_tiktok_photos);
         assert!(!PostSite::from_preset(Preset::TwitterX).use_tiktok_photos);
         assert!(!PostSite::default().use_tiktok_photos);
+    }
+
+    fn tikwm_post(account: &str) -> Post {
+        Post { id: "77".into(), account: account.into(), url: "https://www.tiktok.com/@a/video/77".into(), ..Default::default() }
+    }
+
+    fn tikwm_site(on: bool, account: Option<bool>) -> PostSite {
+        let acct = Account { name: "a".into(), url: "https://www.tiktok.com/@a".into(), enabled: true, baselined: true, log_stdout: false, log_stderr: false, channel_id: None, latest_id: None, priority: CheckPriority::Normal, tikwm: account };
+        PostSite { use_tikwm: on, accounts: vec![acct], ..Default::default() }
+    }
+
+    #[test]
+    fn tikwm_is_off_by_default_and_follows_the_site() {
+        assert!(!PostSite::default().use_tikwm && !PostSite::default().tikwm_fallback);
+        assert!(!PostSite::from_preset(Preset::Tiktok).use_tikwm);
+        assert!(tikwm_site(true, None).resolves_with_tikwm(&tikwm_post("a")));
+        assert!(!tikwm_site(false, None).resolves_with_tikwm(&tikwm_post("a")));
+    }
+
+    #[test]
+    fn an_accounts_tikwm_choice_overrides_the_site() {
+        assert!(!tikwm_site(true, Some(false)).resolves_with_tikwm(&tikwm_post("a")));
+        assert!(tikwm_site(false, Some(true)).resolves_with_tikwm(&tikwm_post("a")));
+        assert!(tikwm_site(true, None).resolves_with_tikwm(&tikwm_post("other")));
+    }
+
+    #[test]
+    fn a_one_off_request_overrides_the_site_and_the_account() {
+        let mut post = tikwm_post("a");
+        post.hq_want = true;
+        assert!(tikwm_site(false, Some(false)).resolves_with_tikwm(&post));
+    }
+
+    #[test]
+    fn tikwm_only_resolves_tiktok_videos() {
+        let mut photo = tikwm_post("a");
+        photo.photo = true;
+        photo.hq_want = true;
+        assert!(!tikwm_site(true, Some(true)).resolves_with_tikwm(&photo));
+        let mut other = tikwm_post("a");
+        other.url = "https://www.instagram.com/p/77/".into();
+        assert!(!tikwm_site(true, Some(true)).resolves_with_tikwm(&other));
+    }
+
+    #[test]
+    fn a_site_saved_before_tikwm_loads_with_its_defaults() {
+        let site: PostSite = serde_json::from_str(r#"{"id": 3, "name": "TikTok"}"#).unwrap();
+        assert!(!site.use_tikwm && !site.tikwm_fallback);
+        assert_eq!(site.tikwm_gap_secs, DEFAULT_TIKWM_GAP_SECS);
+        assert_eq!(site.tikwm_check_times(), vec![10, 60]);
+        let acct: Account = serde_json::from_str(r#"{"name": "a", "url": "u", "enabled": true, "baselined": true}"#).unwrap();
+        assert_eq!(acct.tikwm, None);
+        let post: Post = serde_json::from_str(r#"{"id": "1"}"#).unwrap();
+        assert!(!post.hq && !post.hq_want);
     }
 
     #[test]

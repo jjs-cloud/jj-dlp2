@@ -1,6 +1,6 @@
 //! Views of the Posts monitor and its settings.
 
-use super::posts::{AccountKey, AddOption, AddTarget, PostsMsg, Section, SiteDraft, SiteField, NEW_SITE};
+use super::posts::{AccountDraft, AccountField, AccountKey, AddOption, AddTarget, PostsMsg, Section, SiteDraft, SiteField, NEW_SITE};
 use super::prefs;
 use super::skin::{self, BtnKind, Skin};
 use super::view::{btn_label, chip, clip, fmt_ago, muted, t, warn_text};
@@ -22,6 +22,24 @@ const CHROME_W: f32 = 36.0 + 12.0 + 26.0;
 
 fn send(m: PostsMsg) -> Msg {
     Msg::Posts(m)
+}
+
+/// A small button of the account settings popup; disabled without a message.
+fn popup_button<'a>(s: Skin, label: &'static str, msg: Option<PostsMsg>, kind: BtnKind) -> Element<'a, Msg> {
+    button(btn_label(&s, label).size(13)).on_press_maybe(msg.map(send)).padding([5.0, 12.0]).style(skin::btn(s, kind)).into()
+}
+
+/// One entry of an account's tikwm dropdown: on, off, or `None` to follow the site.
+#[derive(Clone, PartialEq)]
+struct TikwmChoice {
+    value: Option<bool>,
+    label: String,
+}
+
+impl std::fmt::Display for TikwmChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
 }
 
 /// `m:ss` or `h:mm:ss` for a clip length.
@@ -203,23 +221,53 @@ impl App {
         let body: Element<'_, Msg> = match found {
             Some((site, a)) => {
                 let (sid, name) = (key.0, key.1.clone());
+                let saved = AccountDraft::from_account(a);
+                let d = self.posts.account_drafts.get(key).cloned().unwrap_or_else(|| saved.clone());
+                let dirty = d != saved;
                 let choices = priority_choices(|p| site.interval_for(p));
-                let selected = choices.iter().find(|c| c.priority == a.priority).cloned();
+                let selected = choices.iter().find(|c| c.priority == d.priority).cloned();
                 let mut priority = column![
                     muted(&s, "Check priority"),
                     pick_list(choices, selected, {
                         let name = name.clone();
-                        move |c: PriorityChoice| send(PostsMsg::SetAccountPriority(sid, name.clone(), c.priority))
+                        move |c: PriorityChoice| send(PostsMsg::AccountEdit(sid, name.clone(), AccountField::Priority(c.priority)))
                     })
                     .padding(5)
                     .text_size(13)
                     .width(Length::Fill),
                 ]
                 .spacing(2);
-                if let Some(holder) = self.posts.waiting.get(&(sid, name)) {
+                if let Some(holder) = self.posts.waiting.get(&(sid, name.clone())) {
                     priority = priority.push(iced::widget::text(format!("warning: waiting on {holder}")).font(s.font).size(12).color(s.danger));
                 }
-                priority.into()
+                let on_off = |on: bool| if on { "On" } else { "Off" };
+                let tikwm_choices = vec![
+                    TikwmChoice { value: None, label: format!("Inherit ({})", on_off(site.use_tikwm)) },
+                    TikwmChoice { value: Some(true), label: "On".to_string() },
+                    TikwmChoice { value: Some(false), label: "Off".to_string() },
+                ];
+                let tikwm_selected = tikwm_choices.iter().find(|c| c.value == d.tikwm).cloned();
+                let tikwm = column![
+                    muted(&s, "Resolve TikTok videos with tikwm (HQ)"),
+                    pick_list(tikwm_choices, tikwm_selected, {
+                        let name = name.clone();
+                        move |c: TikwmChoice| send(PostsMsg::AccountEdit(sid, name.clone(), AccountField::Tikwm(c.value)))
+                    })
+                    .padding(5)
+                    .text_size(13)
+                    .width(Length::Fill),
+                ]
+                .spacing(2);
+                let mut actions: Row<'_, Msg> = Row::new().spacing(8).align_y(Alignment::Center);
+                if dirty {
+                    actions = actions.push(chip(s, "unsaved changes", s.warn));
+                }
+                actions = actions
+                    .push(Space::new().width(Length::Fill))
+                    .push(popup_button(s, "Save changes", dirty.then(|| PostsMsg::SaveAccount(sid, name.clone())), BtnKind::Primary))
+                    .push(popup_button(s, "Revert", dirty.then(|| PostsMsg::RevertAccount(sid, name.clone())), BtnKind::Ghost))
+                    .push(popup_button(s, "Defaults", Some(PostsMsg::DefaultsAccount(sid, name.clone())), BtnKind::Ghost));
+                column![priority, tikwm, actions].spacing(10).into()
             }
             None => muted(&s, "This account no longer exists.").into(),
         };
@@ -434,6 +482,26 @@ impl App {
                     .style(skin::link_btn(s)),
             )
             .push(muted(&s, ago).size(11));
+        let meta = (if post.photo || !post.url.to_ascii_lowercase().contains("tiktok.com") {
+            meta
+        } else {
+            let lit = post.hq || post.hq_want;
+            let free = !lit && matches!(post.state, PostState::Remote | PostState::Failed | PostState::Ready | PostState::Queued);
+            let grey = s.muted;
+            meta.push(Space::new().width(Length::Fill)).push(
+                button(iced::widget::text("HQ").font(s.font).size(13))
+                    .on_press_maybe(free.then(|| send(PostsMsg::DownloadHq(post.id.clone()))))
+                    .padding(0)
+                    .style(move |_, status| button::Style {
+                        background: None,
+                        text_color: if lit || status == button::Status::Hovered { Color::WHITE } else { grey },
+                        border: Border::default(),
+                        shadow: iced::Shadow::default(),
+                        snap: false,
+                    }),
+            )
+        })
+        .width(Length::Fill);
         let caption = if post.title.is_empty() { "(no caption)".to_string() } else { clip(&post.title, 70) };
         let title = container(t(&s, caption).size(12)).height(32).clip(true);
 
@@ -679,9 +747,40 @@ impl App {
             .push(toggle("Download existing posts when an account is first checked", d.backfill, SiteField::Backfill))
             .push(toggle("Mark a post viewed when it is opened", d.mark_on_open, SiteField::MarkOnOpen))
             .push(toggle("Open m3u8 instead of site", d.open_m3u8, SiteField::OpenM3u8))
+            .wrap()
+            .vertical_spacing(6);
+
+        let tikwm_checks: Element<'a, Msg> = column![
+            muted(&s, "tikwm check times (seconds)"),
+            text_input(posts::DEFAULT_TIKWM_CHECKS, &d.tikwm_checks)
+                .on_input(edit(SiteField::TikwmChecks))
+                .padding(5)
+                .size(13)
+                .width(130.0)
+                .style(skin::input_required(s, d.bad_tikwm_checks())),
+        ]
+        .spacing(2)
+        .into();
+        let tikwm_gap: Element<'a, Msg> = column![
+            muted(&s, "Seconds between tikwm requests"),
+            text_input(&posts::DEFAULT_TIKWM_GAP_SECS.to_string(), &d.tikwm_gap)
+                .on_input(edit(SiteField::TikwmGap))
+                .padding(5)
+                .size(13)
+                .width(110.0)
+                .style(skin::input_required(s, d.bad_tikwm_gap())),
+        ]
+        .spacing(2)
+        .into();
+        let tiktok_row = Row::new()
+            .spacing(16)
             .push(toggle("Use TikTok Photos scraper", d.tiktok_photos, SiteField::TiktokPhotos))
             .push(device_field)
             .push(randomize)
+            .push(toggle("Resolve TikTok videos with tikwm (HQ)", d.tikwm, SiteField::UseTikwm))
+            .push(toggle("Fall back to yt-dlp if tikwm fails", d.tikwm_fallback, SiteField::TikwmFallback))
+            .push(tikwm_checks)
+            .push(tikwm_gap)
             .wrap()
             .vertical_spacing(6);
 
@@ -758,6 +857,7 @@ impl App {
             folder,
             gallery_col,
             toggles,
+            tiktok_row,
             stream,
             players,
             args(

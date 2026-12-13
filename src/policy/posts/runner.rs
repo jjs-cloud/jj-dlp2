@@ -5,6 +5,7 @@ use super::PostsMsg;
 use super::gallerydl::{self, GalleryPost, Source};
 use super::store::{sidecar_path, thumbs_dir};
 use super::tiktokphoto::{self, ImageError, PageKind};
+use super::tikwm;
 use super::xprofile;
 use crate::api::now_secs;
 use crate::engine::exepath;
@@ -27,7 +28,7 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(1800);
 const TIMEOUT_PREFIX: &str = "yt-dlp timed out";
 /// The error of a download whose direct link has expired, which sends its account for a fresh listing.
 pub const LINK_EXPIRED: &str = "The download link has expired";
-/// Log notes from resolving executables, waiting for the monitor to log them.
+/// Log notes from resolving executables and falling back from tikwm, waiting for the monitor to log them.
 static NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The site a running check belongs to, read by the rates tracker.
@@ -112,6 +113,8 @@ pub struct DownloadOutcome {
     pub duration: Option<u64>,
     /// Every saved photo of a photo post, first one first; empty for other posts.
     pub photos: Vec<PhotoFile>,
+    /// True when the file came from tikwm in high quality.
+    pub hq: bool,
 }
 
 /// Resolves an executable path and queues its note for the Log tab.
@@ -696,7 +699,7 @@ async fn save_photo_post(site: &PostSite, post: &Post, folder: &Path, urls: Vec<
         return None;
     }
     let user_agent = site.user_agent();
-    let fail = |msg: String, skipped: bool| DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped, posted_at: None, duration: None, photos: Vec::new() };
+    let fail = |msg: String, skipped: bool| DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped, posted_at: None, duration: None, photos: Vec::new(), hq: false };
     let limit = max_secs.map_or(DOWNLOAD_TIMEOUT, Duration::from_secs);
     let cap = max_mb.map_or(PHOTO_MAX_BYTES, |mb| mb.saturating_mul(1024 * 1024));
     let images = match tokio::time::timeout(limit, fetch_images(urls, user_agent, referer, cap)).await {
@@ -716,7 +719,7 @@ async fn save_photo_post(site: &PostSite, post: &Post, folder: &Path, urls: Vec<
     };
     let first = photos.first()?;
     let (file, has_thumb) = (first.file.clone(), first.has_thumb || post.has_thumb);
-    Some(DownloadOutcome { file: Ok(file), has_thumb, skipped: false, posted_at: None, duration: None, photos })
+    Some(DownloadOutcome { file: Ok(file), has_thumb, skipped: false, posted_at: None, duration: None, photos, hq: false })
 }
 
 /// True for a file name with an image extension.
@@ -762,29 +765,56 @@ async fn file_thumbnail(path: &Path, id: &str) -> bool {
 /// Downloads the video of a snap into `folder`; `None` when the post has no video link.
 async fn save_video_post(site: &PostSite, post: &Post, folder: &Path, max_mb: Option<u64>, max_secs: Option<u64>) -> Option<DownloadOutcome> {
     let url = post.video_url.clone()?;
-    let fail = |msg: String, skipped: bool| DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped, posted_at: None, duration: None, photos: Vec::new() };
+    Some(save_video(site, post, folder, url, max_mb, max_secs).await)
+}
+
+/// Downloads the video at `url` into `folder` as `account_date_id.mp4`.
+async fn save_video(site: &PostSite, post: &Post, folder: &Path, url: String, max_mb: Option<u64>, max_secs: Option<u64>) -> DownloadOutcome {
+    let fail = |msg: String, skipped: bool| DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped, posted_at: None, duration: None, photos: Vec::new(), hq: false };
     let limit = max_secs.map_or(DOWNLOAD_TIMEOUT, Duration::from_secs);
     let cap = max_mb.map_or(VIDEO_MAX_BYTES, |mb| mb.saturating_mul(1024 * 1024));
     let dest = folder.join(format!("{}_{}_{}.mp4", safe_name(&post.account), date_stamp(post.sort_time()), safe_name(&post.id)));
     let dir = folder.to_path_buf();
     if let Ok(Err(e)) = tokio::task::spawn_blocking(move || std::fs::create_dir_all(dir)).await {
-        return Some(fail(format!("could not create the download folder: {e}"), false));
+        return fail(format!("could not create the download folder: {e}"), false);
     }
     match tokio::time::timeout(limit, tiktokphoto::fetch_video(url, site.user_agent(), dest.clone(), cap, limit)).await {
         Ok(Ok(())) => {}
-        Ok(Err(ImageError::TooLarge)) if max_mb.is_some() => return Some(fail("Over the size limit for auto-downloads".into(), true)),
-        Ok(Err(ImageError::TooLarge)) => return Some(fail("The video is larger than 2 GB".into(), false)),
-        Ok(Err(ImageError::Failed(e))) => return Some(fail(expired_or(site, e), false)),
-        Err(_) if max_secs.is_some() => return Some(fail("Over the time limit for auto-downloads".into(), true)),
-        Err(_) => return Some(fail(format!("{TIMEOUT_PREFIX} after {}s", limit.as_secs()), false)),
+        Ok(Err(ImageError::TooLarge)) if max_mb.is_some() => return fail("Over the size limit for auto-downloads".into(), true),
+        Ok(Err(ImageError::TooLarge)) => return fail("The video is larger than 2 GB".into(), false),
+        Ok(Err(ImageError::Failed(e))) => return fail(expired_or(site, e), false),
+        Err(_) if max_secs.is_some() => return fail("Over the time limit for auto-downloads".into(), true),
+        Err(_) => return fail(format!("{TIMEOUT_PREFIX} after {}s", limit.as_secs()), false),
     }
     let has_thumb = post.has_thumb || frame_thumbnail(&dest, &post.id).await;
-    Some(DownloadOutcome { file: Ok(dest.to_string_lossy().into_owned()), has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new() })
+    DownloadOutcome { file: Ok(dest.to_string_lossy().into_owned()), has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq: false }
+}
+
+/// Downloads a TikTok video in high quality through tikwm; waiting for tikwm does not count against the time limit.
+async fn download_tikwm(site: &PostSite, post: &Post, folder: &Path, max_mb: Option<u64>, max_secs: Option<u64>) -> DownloadOutcome {
+    let gap = Duration::from_secs(site.tikwm_gap_secs);
+    match tikwm::resolve(&post.id, &site.tikwm_check_times(), gap).await {
+        Ok(link) => {
+            let saved = save_video(site, post, folder, link, max_mb, max_secs).await;
+            DownloadOutcome { hq: saved.file.is_ok(), ..saved }
+        }
+        Err(e) => {
+            download_log(site).failure("tikwm", &[post.url.clone()], &e);
+            DownloadOutcome { file: Err(e), has_thumb: post.has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq: false }
+        }
+    }
+}
+
+/// Queues a line for the Log tab.
+fn note(line: String) {
+    if let Ok(mut notes) = NOTES.lock() {
+        notes.push(line);
+    }
 }
 
 /// Downloads a post with gallery-dl: one video stays one card, anything else becomes one card per file.
 async fn download_gallery(site: &PostSite, post: &Post, folder: &Path, max_mb: Option<u64>, max_secs: Option<u64>) -> DownloadOutcome {
-    let fail = |msg: String, skipped: bool| DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped, posted_at: None, duration: None, photos: Vec::new() };
+    let fail = |msg: String, skipped: bool| DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped, posted_at: None, duration: None, photos: Vec::new(), hq: false };
     let stem = format!("{}_{}_{}", safe_name(&post.account), date_stamp(post.sort_time()), safe_name(&post.id));
     let prep = folder.to_path_buf();
     let _ = tokio::task::spawn_blocking(move || std::fs::create_dir_all(prep)).await;
@@ -827,7 +857,7 @@ async fn download_gallery(site: &PostSite, post: &Post, folder: &Path, max_mb: O
     if let [only] = files.as_slice() {
         if !is_image_file(only) {
             let has_thumb = post.has_thumb || frame_thumbnail(only, &post.id).await;
-            return DownloadOutcome { file: Ok(only.to_string_lossy().into_owned()), has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new() };
+            return DownloadOutcome { file: Ok(only.to_string_lossy().into_owned()), has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq: false };
         }
     }
     let mut photos = Vec::new();
@@ -835,7 +865,7 @@ async fn download_gallery(site: &PostSite, post: &Post, folder: &Path, max_mb: O
         photos.push(PhotoFile { file: file.to_string_lossy().into_owned(), has_thumb: file_thumbnail(file, &photo_id(&post.id, i + 1)).await });
     }
     let first = &photos[0];
-    DownloadOutcome { file: Ok(first.file.clone()), has_thumb: first.has_thumb || post.has_thumb, skipped: false, posted_at: None, duration: None, photos }
+    DownloadOutcome { file: Ok(first.file.clone()), has_thumb: first.has_thumb || post.has_thumb, skipped: false, posted_at: None, duration: None, photos, hq: false }
 }
 
 /// Downloads one post, then makes sure it has a thumbnail.
@@ -877,10 +907,10 @@ fn expired_or(site: &PostSite, error: String) -> String {
 async fn download_post(site: PostSite, post: Post, global_dir: String, max_mb: Option<u64>, max_secs: Option<u64>) -> DownloadOutcome {
     let folder = site.output_folder(&global_dir);
     if site.is_disabled() {
-        return DownloadOutcome { file: Err(format!("{} is disabled in disabled_sites.json", site.name)), has_thumb: post.has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new() };
+        return DownloadOutcome { file: Err(format!("{} is disabled in disabled_sites.json", site.name)), has_thumb: post.has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq: false };
     }
     if site.paces_downloads() && link_expired(&post) {
-        return DownloadOutcome { file: Err(LINK_EXPIRED.into()), has_thumb: post.has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new() };
+        return DownloadOutcome { file: Err(LINK_EXPIRED.into()), has_thumb: post.has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq: false };
     }
     if gallery_route(&site, &post) {
         return download_gallery(&site, &post, &folder, max_mb, max_secs).await;
@@ -895,6 +925,16 @@ async fn download_post(site: PostSite, post: Post, global_dir: String, max_mb: O
         }
     } else if let Some(outcome) = save_video_post(&site, &post, &folder, max_mb, max_secs).await {
         return outcome;
+    }
+    if site.resolves_with_tikwm(&post) {
+        let outcome = download_tikwm(&site, &post, &folder, max_mb, max_secs).await;
+        let falls_back = site.tikwm_fallback && !post.hq_want && outcome.file.is_err() && !outcome.skipped;
+        if !falls_back {
+            return outcome;
+        }
+        if let Err(e) = &outcome.file {
+            note(format!("Posts: {e}; downloading {} with yt-dlp instead", post.id));
+        }
     }
     let sidecar = sidecar_path(&post.id);
     let (prep_folder, prep_sidecar) = (folder.clone(), sidecar.clone());
@@ -914,12 +954,12 @@ async fn download_post(site: PostSite, post: Post, global_dir: String, max_mb: O
             let (dir, id) = (folder.clone(), post.id.clone());
             let _ = tokio::task::spawn_blocking(move || remove_partials(&dir, &id, 3)).await;
             let msg = "Over the time limit for auto-downloads".to_string();
-            return DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped: true, posted_at: None, duration: None, photos: Vec::new() };
+            return DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped: true, posted_at: None, duration: None, photos: Vec::new(), hq: false };
         }
         Err(e) => {
             let (dir, id) = (folder.clone(), post.id.clone());
             let _ = tokio::task::spawn_blocking(move || remove_partials(&dir, &id, 3)).await;
-            return DownloadOutcome { file: Err(e), has_thumb: post.has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new() };
+            return DownloadOutcome { file: Err(e), has_thumb: post.has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq: false };
         }
     };
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -938,7 +978,7 @@ async fn download_post(site: PostSite, post: Post, global_dir: String, max_mb: O
     })
     .await;
     let Ok((reported, path, stdout)) = found else {
-        return DownloadOutcome { file: Err("could not look for the downloaded file".into()), has_thumb: post.has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new() };
+        return DownloadOutcome { file: Err("could not look for the downloaded file".into()), has_thumb: post.has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq: false };
     };
     let (posted_at, duration) = reported.as_deref().map_or((None, None), parse_meta);
     let Some(path) = path else {
@@ -951,10 +991,10 @@ async fn download_post(site: PostSite, post: Post, global_dir: String, max_mb: O
         } else {
             error_line(&stderr).unwrap_or_else(|| format!("yt-dlp exited with {} and no finished file", out.status))
         };
-        return DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped, posted_at: None, duration: None, photos: Vec::new() };
+        return DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped, posted_at: None, duration: None, photos: Vec::new(), hq: false };
     };
     let has_thumb = post.has_thumb || frame_thumbnail(&path, &post.id).await;
-    DownloadOutcome { file: Ok(path.to_string_lossy().into_owned()), has_thumb, skipped: false, posted_at, duration, photos: Vec::new() }
+    DownloadOutcome { file: Ok(path.to_string_lossy().into_owned()), has_thumb, skipped: false, posted_at, duration, photos: Vec::new(), hq: false }
 }
 
 /// The stream playlist URL yt-dlp reports for a post.

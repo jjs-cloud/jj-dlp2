@@ -375,7 +375,9 @@ impl PostsMonitor {
         let site = self.post(id).and_then(|p| self.cfg.site(p.site_id)).cloned();
         let Some(post) = self.post_mut(id).filter(|p| matches!(p.state, PostState::Queued | PostState::Downloading)) else { return };
         let was_running = post.state == PostState::Downloading;
-        post.state = PostState::Remote;
+        let replacing = post.hq_want && post.file.is_some();
+        post.state = if replacing { PostState::Ready } else { PostState::Remote };
+        post.hq_want = false;
         post.attempts = 0;
         post.manual = false;
         post.error.clear();
@@ -385,7 +387,7 @@ impl PostsMonitor {
             if let Some(h) = self.cancels.remove(id) {
                 h.abort();
             }
-            if let Some(site) = site {
+            if let Some(site) = site.filter(|_| !replacing) {
                 tokio::spawn(runner::discard_partials(site.output_folder(&self.global_dir), id.to_string()));
             }
         }
@@ -696,10 +698,14 @@ impl PostsMonitor {
             self.gates.insert(*site_id, (Instant::now() + *wait, now_secs() + wait.as_secs()));
         }
         let mut log = None;
+        let mut notice = None;
         let mut relist: Option<AccountKey> = None;
+        let mut replaced: Option<String> = None;
         if let Some(p) = self.post_mut(id) {
             p.has_thumb = out.has_thumb;
             p.manual = false;
+            let replacing = p.hq_want && p.file.is_some();
+            p.hq_want = false;
             if p.state != PostState::Removed {
                 match out.file {
                     Err(e) if e == runner::LINK_EXPIRED && !p.relisted && paced.is_some() => {
@@ -709,6 +715,13 @@ impl PostsMonitor {
                         p.error_at = None;
                         relist = Some((p.site_id, p.account.clone()));
                         log = Some(format!("Posts: the link of {} expired, listing @{} again", p.id, p.account));
+                    }
+                    Err(e) if replacing => {
+                        p.state = PostState::Ready;
+                        p.error.clear();
+                        p.error_at = None;
+                        log = Some(format!("Posts: high-quality download of {} failed: {e}", p.id));
+                        notice = Some(format!("High-quality download failed: {e}"));
                     }
                     Err(e) if out.skipped => {
                         p.state = PostState::Remote;
@@ -720,7 +733,11 @@ impl PostsMonitor {
                         p.posted_at = p.posted_at.or(out.posted_at);
                         p.duration = p.duration.or(out.duration);
                         p.state = PostState::Ready;
+                        if out.hq {
+                            replaced = p.file.take().filter(|old| *old != path);
+                        }
                         p.file = Some(path);
+                        p.hq = out.hq;
                         p.error.clear();
                         p.error_at = None;
                     }
@@ -742,12 +759,18 @@ impl PostsMonitor {
                 self.queue_account_check(key.0, &key.1);
             }
         }
+        if let Some(old) = replaced {
+            let _ = ops::delete(Path::new(&old), DeleteMode::Permanent);
+        }
         let mut changed = vec![id.to_string()];
         changed.extend(self.split_photos(id, &out.photos));
         self.save_lib();
         self.emit_changed(&changed);
         if let Some(l) = log {
             self.log(l);
+        }
+        if let Some(n) = notice {
+            self.notice(n);
         }
     }
 
@@ -800,7 +823,7 @@ impl PostsMonitor {
                 }
                 self.emit_status();
             }
-            PostsCommand::SetAccountPriority { site_id, name, priority } => self.set_account_priority(site_id, &name, priority),
+            PostsCommand::SetAccountSettings { site_id, name, priority, tikwm } => self.set_account_settings(site_id, &name, priority, tikwm),
             PostsCommand::SetPaused(paused) => {
                 for site in &mut self.cfg.sites {
                     site.paused = paused;
@@ -855,6 +878,21 @@ impl PostsMonitor {
                     p.manual = true;
                     p.error.clear();
                     p.error_at = None;
+                }
+                self.save_lib();
+                self.emit_changed(&[id]);
+            }
+            PostsCommand::DownloadHq(id) => {
+                let wanted = |p: &Post| !p.photo && !p.hq && super::tiktokphoto::is_tiktok_url(&p.url) && matches!(p.state, PostState::Remote | PostState::Failed | PostState::Ready | PostState::Queued);
+                if let Some(p) = self.post_mut(&id).filter(|p| wanted(&**p)) {
+                    if p.state != PostState::Queued {
+                        p.state = PostState::Queued;
+                        p.attempts = 0;
+                        p.error.clear();
+                        p.error_at = None;
+                    }
+                    p.manual = true;
+                    p.hq_want = true;
                 }
                 self.save_lib();
                 self.emit_changed(&[id]);
@@ -1066,15 +1104,19 @@ impl PostsMonitor {
     }
 
     /// Sets an account's priority; its next check is pulled in when the new interval is shorter.
-    fn set_account_priority(&mut self, site_id: SiteId, name: &str, priority: CheckPriority) {
+    fn set_account_settings(&mut self, site_id: SiteId, name: &str, priority: CheckPriority, tikwm: Option<bool>) {
         let Some(acct) = self.cfg.site_mut(site_id).and_then(|s| s.accounts.iter_mut().find(|a| a.name == name)) else { return };
-        if acct.priority == priority {
+        if acct.priority == priority && acct.tikwm == tikwm {
             return;
         }
+        let priority_changed = acct.priority != priority;
         acct.priority = priority;
-        let latest = self.cfg.site(site_id).map(|s| Instant::now() + Duration::from_secs(s.interval_for(priority)));
-        if let (Some(latest), Some(t)) = (latest, self.next_check.get_mut(&(site_id, name.to_string()))) {
-            *t = (*t).min(latest);
+        acct.tikwm = tikwm;
+        if priority_changed {
+            let latest = self.cfg.site(site_id).map(|s| Instant::now() + Duration::from_secs(s.interval_for(priority)));
+            if let (Some(latest), Some(t)) = (latest, self.next_check.get_mut(&(site_id, name.to_string()))) {
+                *t = (*t).min(latest);
+            }
         }
         self.save_cfg();
         self.emit_config();
@@ -1432,7 +1474,7 @@ mod tests {
         card.state = PostState::Downloading;
         m.posts = vec![card];
         m.cancels.insert("p".into(), tokio::spawn(async {}).abort_handle());
-        let out = || DownloadOutcome { file: Err(runner::LINK_EXPIRED.into()), has_thumb: false, skipped: false, posted_at: None, duration: None, photos: Vec::new() };
+        let out = || DownloadOutcome { file: Err(runner::LINK_EXPIRED.into()), has_thumb: false, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq: false };
         m.on_downloaded("p", out());
         let p = m.post("p").unwrap();
         assert!((p.state, p.relisted) == (PostState::Queued, true));
@@ -1447,6 +1489,141 @@ mod tests {
         m.on_downloaded("p", out());
         assert_eq!(m.post("p").unwrap().state, PostState::Failed);
         assert!(m.refreshing.is_empty());
+    }
+
+    fn tiktok_card(site_id: SiteId, id: &str, file: &Path) -> Post {
+        Post {
+            id: id.into(),
+            site_id,
+            account: "alice".into(),
+            url: format!("https://www.tiktok.com/@alice/video/{id}"),
+            state: PostState::Downloading,
+            file: Some(file.to_string_lossy().into_owned()),
+            hq_want: true,
+            manual: true,
+            ..Default::default()
+        }
+    }
+
+    fn hq_outcome(file: Result<String, String>, hq: bool) -> DownloadOutcome {
+        DownloadOutcome { file, has_thumb: false, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq }
+    }
+
+    #[test]
+    fn a_high_quality_request_keeps_the_saved_file_and_marks_the_post() {
+        let _sb = Sandbox::new("posts-hq-request");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx, site_id) = monitor_with_account();
+        let mut card = tiktok_card(site_id, "7", Path::new("old.mp4"));
+        (card.state, card.hq_want, card.manual) = (PostState::Ready, false, false);
+        m.posts = vec![card];
+        m.handle(PostsCommand::DownloadHq("7".into()));
+        let p = m.post("7").unwrap();
+        assert!(p.hq_want && p.manual);
+        assert_eq!(p.file.as_deref(), Some("old.mp4"));
+        assert!(matches!(p.state, PostState::Queued | PostState::Downloading));
+    }
+
+    #[test]
+    fn a_high_quality_request_is_ignored_for_hq_photo_and_other_site_posts() {
+        let _sb = Sandbox::new("posts-hq-ignored");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx, site_id) = monitor_with_account();
+        let base = |id: &str| Post { state: PostState::Ready, hq_want: false, manual: false, ..tiktok_card(site_id, id, Path::new("a.mp4")) };
+        let mut hq = base("1");
+        hq.hq = true;
+        let mut photo = base("2");
+        photo.photo = true;
+        let mut other = base("3");
+        other.url = "https://www.instagram.com/p/3/".into();
+        m.posts = vec![hq, photo, other];
+        for id in ["1", "2", "3"] {
+            m.handle(PostsCommand::DownloadHq(id.into()));
+            let p = m.post(id).unwrap();
+            assert!(!p.hq_want && p.state == PostState::Ready, "post {id}");
+        }
+    }
+
+    #[test]
+    fn a_high_quality_file_replaces_the_saved_one() {
+        let _sb = Sandbox::new("posts-hq-replace");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx, site_id) = monitor_with_account();
+        let dir = std::env::temp_dir().join(format!("jjdlp-hq-replace-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (old, new) = (dir.join("old_720.mp4"), dir.join("new.mp4"));
+        std::fs::write(&old, b"sd").unwrap();
+        std::fs::write(&new, b"hq").unwrap();
+        m.posts = vec![tiktok_card(site_id, "7", &old)];
+        m.cancels.insert("7".into(), tokio::spawn(async {}).abort_handle());
+        m.on_downloaded("7", hq_outcome(Ok(new.to_string_lossy().into_owned()), true));
+        let p = m.post("7").unwrap();
+        assert!(p.hq && !p.hq_want && p.state == PostState::Ready);
+        assert_eq!(p.file.as_deref(), new.to_str());
+        assert!(!old.exists() && new.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_failed_high_quality_download_keeps_the_saved_file() {
+        let _sb = Sandbox::new("posts-hq-failed");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx, site_id) = monitor_with_account();
+        m.posts = vec![tiktok_card(site_id, "7", Path::new("old.mp4"))];
+        m.cancels.insert("7".into(), tokio::spawn(async {}).abort_handle());
+        m.on_downloaded("7", hq_outcome(Err("tikwm could not make the video".into()), false));
+        let p = m.post("7").unwrap();
+        assert!(!p.hq && !p.hq_want && p.state == PostState::Ready);
+        assert_eq!(p.file.as_deref(), Some("old.mp4"));
+        assert!(p.error.is_empty());
+    }
+
+    #[test]
+    fn a_failed_high_quality_download_of_an_unsaved_post_fails_it() {
+        let _sb = Sandbox::new("posts-hq-failed-new");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx, site_id) = monitor_with_account();
+        let mut card = tiktok_card(site_id, "7", Path::new("x.mp4"));
+        card.file = None;
+        m.posts = vec![card];
+        m.cancels.insert("7".into(), tokio::spawn(async {}).abort_handle());
+        m.on_downloaded("7", hq_outcome(Err("tikwm did not finish within 60s".into()), false));
+        let p = m.post("7").unwrap();
+        assert!(!p.hq && !p.hq_want && p.state == PostState::Failed);
+        assert_eq!(p.error, "tikwm did not finish within 60s");
+    }
+
+    #[test]
+    fn cancelling_a_high_quality_replacement_restores_the_saved_post() {
+        let _sb = Sandbox::new("posts-hq-cancel");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx, site_id) = monitor_with_account();
+        let mut card = tiktok_card(site_id, "7", Path::new("old.mp4"));
+        card.state = PostState::Queued;
+        m.posts = vec![card];
+        m.cancel_download("7");
+        let p = m.post("7").unwrap();
+        assert!(p.state == PostState::Ready && !p.hq_want && !p.manual);
+        assert_eq!(p.file.as_deref(), Some("old.mp4"));
+    }
+
+    #[test]
+    fn account_settings_save_the_priority_and_the_tikwm_choice() {
+        let _sb = Sandbox::new("posts-account-settings");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx, site_id) = monitor_with_account();
+        m.handle(PostsCommand::SetAccountSettings { site_id, name: "alice".into(), priority: CheckPriority::Normal, tikwm: Some(true) });
+        let acct = &m.cfg.site(site_id).unwrap().accounts[0];
+        assert_eq!((acct.priority, acct.tikwm), (CheckPriority::Normal, Some(true)));
+        m.handle(PostsCommand::SetAccountSettings { site_id, name: "alice".into(), priority: CheckPriority::Normal, tikwm: None });
+        assert_eq!(m.cfg.site(site_id).unwrap().accounts[0].tikwm, None);
     }
 
     #[test]
@@ -1582,7 +1759,7 @@ mod tests {
         let (mut m, _rx, site_id) = monitor_with_account();
         let key = (site_id, "alice".to_string());
         m.next_check.insert(key.clone(), Instant::now() + Duration::from_secs(100_000));
-        m.handle(PostsCommand::SetAccountPriority { site_id, name: "alice".into(), priority: CheckPriority::Highest });
+        m.handle(PostsCommand::SetAccountSettings { site_id, name: "alice".into(), priority: CheckPriority::Highest, tikwm: None });
         assert_eq!(m.cfg.site(site_id).unwrap().accounts[0].priority, CheckPriority::Highest);
         assert!(m.next_check[&key] <= Instant::now() + Duration::from_secs(60));
     }
