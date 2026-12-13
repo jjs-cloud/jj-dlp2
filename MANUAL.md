@@ -1171,7 +1171,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - When no finished file is found, the post is `Failed` and its unfinished files, including leftovers of a failed merge, are deleted from the download folder, so **Save** starts clean
     - The Log tab gets one message for each download that fails (see [Log tab](#log-tab))
 - Thumbnails - Saved when a post is found, from the preview image the post has, at a smaller size
-    - When a post's list entry has no preview image or no caption, jj-dlp asks yt-dlp for the post's details with one extra call, and one message is written to the Log tab for each post (see [Log tab](#log-tab))
+    - When a post's list entry has no preview image or no caption, and the site does not download new posts automatically and has no wait between downloads, jj-dlp asks yt-dlp for the post's details with one extra call, and one message is written to the Log tab for each post (see [Log tab](#log-tab)). Sites that download automatically or have a wait between downloads never make the extra call; a post without a preview image shows `No preview` until its file is downloaded
     - When a post has no usable preview image, a frame of the video is saved with ffmpeg once it has been downloaded (see [Requirements](#requirements))
     - The thumbnail of a photo is made from the photo itself once it has been downloaded
     - A thumbnail is removed when its account is removed. Deleting a post's file keeps it, except for a photo, whose card is removed
@@ -2343,7 +2343,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - test notifications sent from the Notifications page
 - new posts that are found on an account
 - posts whose download fails
-- posts whose thumbnail or caption is missing, so an extra yt-dlp call is made
+- posts whose thumbnail or caption is missing on a site that does not download automatically, so an extra yt-dlp call is made
 - posts whose automatic download is skipped for being over the size limit or the time limit
 - accounts whose check fails or changes
 - accounts whose ID lookup from a video URL fails

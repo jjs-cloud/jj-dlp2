@@ -562,14 +562,14 @@ impl PostSite {
         if t.is_empty() { DEFAULT_GALLERY_DL_DOWNLOAD_ARGS } else { t }
     }
 
-    /// True when gallery-dl lists the profiles and also downloads photos or videos.
-    pub fn gallery_dl_downloads(&self) -> bool {
-        self.post_lister == PostLister::GalleryDl && (self.photo_downloader == PhotoDownloader::GalleryDl || self.video_downloader == VideoDownloader::GalleryDl)
-    }
-
     /// True when the site's downloads go through one site-wide paced queue.
     pub fn paces_downloads(&self) -> bool {
         self.post_lister == PostLister::GalleryDl
+    }
+
+    /// True when a listed post with a missing thumbnail or caption gets one extra yt-dlp call (manual, unpaced sites only).
+    pub fn looks_up_missing_details(&self) -> bool {
+        !self.auto_download && !self.paces_downloads()
     }
 
     /// Seconds to wait before the next download: the wait plus a random share of the jitter.
@@ -1196,6 +1196,18 @@ mod tests {
     }
 
     #[test]
+    fn the_extra_call_runs_only_for_manual_unpaced_sites() {
+        let mut site = tiktok();
+        site.auto_download = false;
+        assert!(site.looks_up_missing_details());
+        site.auto_download = true;
+        assert!(!site.looks_up_missing_details());
+        let mut paced = PostSite::from_preset(Preset::Instagram);
+        paced.auto_download = false;
+        assert!(!paced.looks_up_missing_details());
+    }
+
+    #[test]
     fn named_presets_are_every_preset_but_blank() {
         let names: Vec<&str> = Preset::NAMED.into_iter().map(Preset::label).collect();
         assert_eq!(names, ["TikTok", "Youtube Shorts", "Youtube Videos", "Twitch Vods", "Twitter/X", "Instagram Posts", "Snapchat"]);
@@ -1323,13 +1335,12 @@ mod tests {
         assert_eq!((site.name.as_str(), site.site_key.as_str()), ("Instagram Posts", "instagram"));
         assert_eq!(site.check_every, CheckEvery { highest: Some(3600), high: Some(21600), normal: Some(43200), low: Some(86400), lowest: Some(172800) });
         assert!(!site.gallery_dl_fast);
-        assert!(!site.gallery_dl_downloads() && site.paces_downloads());
+        assert!(site.paces_downloads());
         assert_eq!((site.photo_downloader, site.video_downloader), (PhotoDownloader::Direct, VideoDownloader::Direct));
         assert_eq!((site.download_wait_secs, site.download_jitter_secs), (45, 30));
         assert_eq!(site.gallery_dl_download_or_default(), DEFAULT_GALLERY_DL_DOWNLOAD_ARGS);
         assert_eq!(site.account_from_input("@IceyWifey444").unwrap().url, "https://www.instagram.com/iceywifey444/");
         assert_eq!(site.account_from_input("https://www.instagram.com/ash/posts/").unwrap().name, "ash");
-        assert!(!PostSite::default().gallery_dl_downloads());
     }
 
     #[test]
@@ -1337,7 +1348,7 @@ mod tests {
         let site = PostSite::from_preset(Preset::Snapchat);
         assert_eq!((site.name.as_str(), site.site_key.as_str(), site.interval_for(CheckPriority::Normal)), ("Snapchat", "snapchat", 900));
         assert_eq!((site.post_lister, site.photo_downloader, site.video_downloader), (PostLister::GalleryDl, PhotoDownloader::Direct, VideoDownloader::Direct));
-        assert!(!site.gallery_dl_downloads() && !site.gallery_dl_fast);
+        assert!(!site.gallery_dl_fast);
         assert_eq!(site.account_from_input("@Charli").unwrap().url, "https://www.snapchat.com/@charli");
         assert_eq!(site.account_from_input("https://www.snapchat.com/@carlyjoy.b").unwrap().name, "carlyjoy.b");
         let args = gallery_cmd(&site, "https://www.snapchat.com/@charli/");

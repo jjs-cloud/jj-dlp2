@@ -457,7 +457,7 @@ async fn check_x_videos(site: &PostSite, acct: &Account, user: &str, ids: Vec<St
 /// Builds a post from a listed entry, filling missing details and fetching its thumbnail; also returns a log line when it needed an extra yt-dlp call.
 async fn make_post(site: &PostSite, acct: &Account, mut entry: Entry) -> (Post, Option<String>) {
     let mut lookup = None;
-    if (entry.thumb_url.is_none() || entry.title.is_empty()) && !site.gallery_dl_downloads() && entry.num == 0 {
+    if (entry.thumb_url.is_none() || entry.title.is_empty()) && site.looks_up_missing_details() && entry.num == 0 {
         let missing = match (entry.thumb_url.is_none(), entry.title.is_empty()) {
             (true, true) => "thumbnail and title",
             (true, false) => "thumbnail",
