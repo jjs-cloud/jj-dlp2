@@ -237,7 +237,7 @@ pub struct Account {
 pub const INVALID_ACCOUNT_INPUT: &str = "Enter a new username or profile URL";
 
 /// The error shown when yt-dlp does not know the feed plugin's URL, so the plugin was not loaded.
-pub const PLUGIN_MISSING: &str = "The TikTok feed plugin was not loaded. Make sure the folder yt-dlp-custom/jj-tiktok-feed is next to the yt-dlp executable.";
+pub const PLUGIN_MISSING: &str = "The TikTok feed plugin was not loaded. Make sure the folder yt-dlp-custom/jj-tiktok-feed is next to the bundled yt-dlp executable.";
 
 /// True when yt-dlp's error output shows that the feed plugin was not loaded: its URL is unknown, or its folder does not exist.
 pub fn plugin_missing(stderr: &str) -> bool {
@@ -887,7 +887,6 @@ struct Wild<'a> {
     dir: &'a str,
     sec_uid: &'a str,
     device_id: &'a str,
-    exe: &'a str,
 }
 
 /// Replaces `{url}` and `{dir}` in each argument; the URL is appended if `{url}` is absent.
@@ -899,7 +898,7 @@ fn expand(template: &str, url: &str, dir: &str) -> Vec<String> {
 fn expand_tokens(tokens: Vec<String>, w: &Wild) -> Vec<String> {
     let has = |key: &str| tokens.iter().any(|t| t.contains(key));
     let append_url = !has("{url}") && !has("{secUid}");
-    let yt_dlp_dir = if has("{yt_dlp_dir}") { exe_dir(w.exe) } else { String::new() };
+    let yt_dlp_dir = if has("{yt_dlp_dir}") { crate::engine::exepath::bundled_dir("yt-dlp") } else { String::new() };
     let mut args: Vec<String> = tokens
         .iter()
         .map(|t| t.replace("{url}", w.url).replace("{dir}", w.dir).replace("{secUid}", w.sec_uid).replace("{deviceID}", w.device_id).replace("{yt_dlp_dir}", &yt_dlp_dir))
@@ -912,46 +911,37 @@ fn expand_tokens(tokens: Vec<String>, w: &Wild) -> Vec<String> {
 
 /// Checker arguments for a profile or single post URL.
 pub fn checker_cmd(site: &PostSite, url: &str) -> Vec<String> {
-    expand_tokens(tokenize(site.checker_or_default()), &Wild { url, device_id: &site.device_id, exe: site.exe_or_default(), ..Default::default() })
+    expand_tokens(tokenize(site.checker_or_default()), &Wild { url, device_id: &site.device_id, ..Default::default() })
 }
 
 /// Checker arguments for one account; `{secUid}` is its TikTok id, or `@name` when the id is not known yet.
 pub fn account_checker_cmd(site: &PostSite, acct: &Account) -> Vec<String> {
     let sec_uid = acct.channel_id.as_deref().map(str::trim).filter(|id| !id.is_empty()).map_or_else(|| format!("@{}", acct.name), str::to_string);
-    expand_tokens(tokenize(site.checker_or_default()), &Wild { url: &acct.url, sec_uid: &sec_uid, device_id: &site.device_id, exe: site.exe_or_default(), ..Default::default() })
+    expand_tokens(tokenize(site.checker_or_default()), &Wild { url: &acct.url, sec_uid: &sec_uid, device_id: &site.device_id, ..Default::default() })
 }
 
 /// Arguments that read the metadata of one post: the checker arguments, with the post URL where they have a `{secUid}` feed URL.
 pub fn info_cmd(site: &PostSite, url: &str) -> Vec<String> {
     let tokens = tokenize(site.checker_or_default()).into_iter().map(|t| if t.contains("{secUid}") { "{url}".to_string() } else { t }).collect();
-    expand_tokens(tokens, &Wild { url, device_id: &site.device_id, exe: site.exe_or_default(), ..Default::default() })
+    expand_tokens(tokens, &Wild { url, device_id: &site.device_id, ..Default::default() })
 }
 
-/// The folder of the resolved executable; `.` when it has none.
-fn exe_dir(exe: &str) -> String {
-    let resolved = crate::engine::exepath::resolve(exe).exe;
-    match Path::new(&resolved).parent() {
-        Some(dir) if !dir.as_os_str().is_empty() => dir.to_string_lossy().into_owned(),
-        _ => ".".to_string(),
-    }
-}
-
-/// Replaces `{url}` with the account's profile URL and `{gallery_dl_dir}` with the folder of the gallery-dl executable.
-fn expand_gallery(template: &str, url: &str, exe: &str) -> Vec<String> {
+/// Replaces `{url}` with the account's profile URL and `{gallery_dl_dir}` with the folder of the bundled gallery-dl executable.
+fn expand_gallery(template: &str, url: &str) -> Vec<String> {
     let profile = super::gallerydl::profile_url(url);
-    let dir = if template.contains("{gallery_dl_dir}") { exe_dir(exe) } else { String::new() };
+    let dir = if template.contains("{gallery_dl_dir}") { crate::engine::exepath::bundled_dir("gallery-dl") } else { String::new() };
     tokenize(template).into_iter().map(|t| t.replace("{url}", &profile).replace("{gallery_dl_dir}", &dir)).collect()
 }
 
 /// gallery-dl arguments that list the posts of a profile URL.
 pub fn gallery_cmd(site: &PostSite, url: &str) -> Vec<String> {
-    expand_gallery(site.gallery_dl_args_or_default(), url, site.gallery_dl_exe_or_default())
+    expand_gallery(site.gallery_dl_args_or_default(), url)
 }
 
 /// gallery-dl arguments of the fast check; `None` while it is off or has no arguments.
 pub fn gallery_fast_cmd(site: &PostSite, url: &str) -> Option<Vec<String>> {
     let args = site.gallery_dl_fast_args.trim();
-    (site.gallery_dl_fast && !args.is_empty()).then(|| expand_gallery(args, url, site.gallery_dl_exe_or_default()))
+    (site.gallery_dl_fast && !args.is_empty()).then(|| expand_gallery(args, url))
 }
 
 /// gallery-dl arguments that download one post into `dir` as `{stem}_N.ext`, capped at `max_mb`.
@@ -973,7 +963,7 @@ pub fn checker_user_agent(site: &PostSite) -> Option<String> {
 
 /// Download arguments for one post into `dir`, plus options that write the final file path and the post time and duration to `sidecar` and cap the size at `max_mb`.
 pub fn download_cmd(site: &PostSite, url: &str, dir: &str, sidecar: &Path, max_mb: Option<u64>) -> Vec<String> {
-    let mut args = expand_tokens(tokenize(site.download_or_default()), &Wild { url, dir, device_id: &site.device_id, exe: site.exe_or_default(), ..Default::default() });
+    let mut args = expand_tokens(tokenize(site.download_or_default()), &Wild { url, dir, device_id: &site.device_id, ..Default::default() });
     if let Some(mb) = max_mb {
         args.extend(["--max-filesize".to_string(), format!("{mb}M")]);
     }
@@ -1361,13 +1351,18 @@ mod tests {
     }
 
     #[test]
-    fn gallery_dl_dir_token_is_the_executable_folder() {
+    fn dir_tokens_follow_the_bundled_executables_not_the_configured_paths() {
         let mut site = PostSite::from_preset(Preset::Snapchat);
+        let bundled = format!("{}/gallery-dl-custom", crate::engine::exepath::bundled_dir("gallery-dl"));
+        assert!(gallery_cmd(&site, "https://www.snapchat.com/@charli").contains(&bundled));
         site.gallery_dl_exe = "/opt/gdl/gallery-dl".into();
-        let args = gallery_cmd(&site, "https://www.snapchat.com/@charli");
-        assert!(args.contains(&"/opt/gdl/gallery-dl-custom".to_string()));
-        site.gallery_dl_exe = "gallery-dl".into();
-        assert!(gallery_cmd(&site, "https://www.snapchat.com/@charli").contains(&"./gallery-dl-custom".to_string()));
+        assert!(gallery_cmd(&site, "https://www.snapchat.com/@charli").contains(&bundled));
+        let mut tiktok = PostSite::from_preset(Preset::Tiktok);
+        let acct = tiktok.account_from_input("emiru").unwrap();
+        let plugin = format!("{}/yt-dlp-custom", crate::engine::exepath::bundled_dir("yt-dlp"));
+        assert!(account_checker_cmd(&tiktok, &acct).contains(&plugin));
+        tiktok.exe_path = "/opt/ytdlp/yt-dlp".into();
+        assert!(account_checker_cmd(&tiktok, &acct).contains(&plugin));
     }
 
     #[test]

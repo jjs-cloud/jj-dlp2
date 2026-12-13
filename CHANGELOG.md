@@ -2,7 +2,6 @@
 Major changes:
 - Livestreams are now checked every 3 minutes by default. You can adjust this per-streamer in the streamer settings.
 - Posts are now checked every 15 minutes by default. You can adjust this per-account in the account settings. 
-- Added "Instagram Posts" to the Posts tab
 - Added "Snapchat" to the Posts tab
 - Added "Twitter/X" to the Livestreams tab
 - Added a Web UI to control jj-dlp from another device on your local network.

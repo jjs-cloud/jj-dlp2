@@ -38,7 +38,7 @@ const EXE_NAME: &str = "jj-dlp.exe";
 #[cfg(not(windows))]
 const EXE_NAME: &str = "jj-dlp";
 
-/// Windows and Linux installs use the bundled yt-dlp `bin` folder; macOS uses yt-dlp from PATH.
+/// Windows and Linux installs need the bundled `bin` folder; macOS only gets its plugin folders from it.
 const SHIPS_BIN: bool = cfg!(any(windows, target_os = "linux"));
 
 /// Updater settings stored in update.json.
@@ -345,12 +345,12 @@ pub fn take_last_error() -> Option<String> {
     Some(text)
 }
 
-/// Replaces the running exe, then copies the bundled `bin` folder next to it where one ships.
+/// Replaces the running exe, then copies the archive's `bin` folder next to it where one ships.
 fn install_now(staged: &Staged, exe: &Path) -> Result<(), String> {
     check_installable(exe)?;
     retry(|| self_replace::self_replace(staged.root.join(EXE_NAME)))?;
     let src_bin = staged.root.join("bin");
-    if SHIPS_BIN && src_bin.is_dir() {
+    if src_bin.is_dir() {
         let dest = exe.parent().unwrap_or(Path::new(".")).join("bin");
         retry(|| copy_dir(&src_bin, &dest))?;
     }

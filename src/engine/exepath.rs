@@ -11,8 +11,8 @@ pub struct Resolved {
     pub note: Option<String>,
 }
 
-/// Resolves a relative path containing a separator; other values are returned unchanged.
-pub fn resolve(raw: &str) -> Resolved {
+/// The folders searched for `bin`: the app's folder, its parents and the working folder.
+fn bases() -> Vec<PathBuf> {
     let mut bases: Vec<PathBuf> = Vec::new();
     if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
         bases.extend(dir.ancestors().take(MAX_PARENTS + 1).map(Path::to_path_buf));
@@ -20,7 +20,24 @@ pub fn resolve(raw: &str) -> Resolved {
     if let Ok(cwd) = std::env::current_dir() {
         bases.push(cwd);
     }
-    resolve_in(raw, &bases)
+    bases
+}
+
+/// Resolves a relative path containing a separator; other values are returned unchanged.
+pub fn resolve(raw: &str) -> Resolved {
+    resolve_in(raw, &bases())
+}
+
+/// The bundled `bin/<tool>/<os>` folder of this platform (`windows`, `linux` or `macos`).
+pub fn bundled_dir(tool: &str) -> String {
+    bundled_dir_in(tool, &bases())
+}
+
+fn bundled_dir_in(tool: &str, bases: &[PathBuf]) -> String {
+    let os = if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux" };
+    let rel: PathBuf = ["bin", tool, os].iter().collect();
+    let found = bases.iter().map(|b| b.join(&rel)).find(|p| p.is_dir());
+    found.unwrap_or(rel).to_string_lossy().into_owned()
 }
 
 fn resolve_in(raw: &str, bases: &[PathBuf]) -> Resolved {
@@ -81,6 +98,18 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
         let r = resolve_in(r"bin\yt-dlp/windows/yt-dlp.exe", &[a.clone(), b.clone()]);
         assert_eq!(PathBuf::from(r.exe), file);
+        let _ = std::fs::remove_dir_all(a);
+        let _ = std::fs::remove_dir_all(b);
+    }
+
+    #[test]
+    fn bundled_dir_is_found_in_a_later_base_or_stays_relative() {
+        let (a, b) = (temp("bd-a"), temp("bd-b"));
+        let os = if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux" };
+        let dir = b.join("bin").join("yt-dlp").join(os);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(PathBuf::from(bundled_dir_in("yt-dlp", &[a.clone(), b.clone()])), dir);
+        assert_eq!(PathBuf::from(bundled_dir_in("yt-dlp", &[a.clone()])), PathBuf::from("bin").join("yt-dlp").join(os));
         let _ = std::fs::remove_dir_all(a);
         let _ = std::fs::remove_dir_all(b);
     }
