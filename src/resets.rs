@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 19;
+pub const CONFIG_REV: u32 = 20;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -118,9 +118,11 @@ pub const RESETS: &[Reset] = &[
     // Turns Quick check on for every Livestreams site, and sets the Twitter/X site's live check interval to 900 seconds (the template value).
     Reset::always(18, Key::Live(LiveField::QuickCheck)),
     Reset::always(18, Key::Live(LiveField::CheckEveryLive)).site(SiteKey::TwitterX),
-    // Sets the TikTok posts site's checker and downloader arguments to the template values (feed plugin, {secUid}, {pluginDIR} and {deviceID}).
+    // Sets the TikTok posts site's checker and downloader arguments to the template values (feed plugin, {secUid} and {deviceID}).
     Reset::always(19, Key::Posts(PostsField::CheckerArgs)).site(SiteKey::Tiktok),
     Reset::always(19, Key::Posts(PostsField::DownloadArgs)).site(SiteKey::Tiktok),
+    // Sets the TikTok posts site's checker arguments to the template value (plugin folder is now {yt_dlp_dir}/yt-dlp-custom).
+    Reset::always(20, Key::Posts(PostsField::CheckerArgs)).site(SiteKey::Tiktok),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -899,9 +901,24 @@ mod tests {
         let want = posts::PostSite::from_preset(posts::Preset::Tiktok);
         assert_eq!(cfg.sites[0].checker_args, want.checker_args);
         assert_eq!(cfg.sites[0].download_args, want.download_args);
-        assert!(want.checker_args.contains("jjtiktokfeed:{secUid}") && want.checker_args.contains("{pluginDIR}") && want.checker_args.contains("{deviceID}"));
+        assert!(want.checker_args.contains("jjtiktokfeed:{secUid}") && want.checker_args.contains("{yt_dlp_dir}/yt-dlp-custom") && want.checker_args.contains("{deviceID}"));
         assert_eq!(cfg.sites[0].device_id, "7300000000000000123");
         assert_eq!(cfg.sites[1].checker_args, "--mine {url}");
+    }
+
+    #[test]
+    fn rev_20_sets_the_tiktok_checker_arguments_only() {
+        let mut tiktok = post_site("TikTok");
+        tiktok.site_key = SiteKey::Tiktok.slug().into();
+        tiktok.checker_args = "--old --old-plugin".into();
+        tiktok.download_args = "--keep {url}".into();
+        let mut cfg = PostsConfig { sites: vec![tiktok] };
+        let rev20: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 20).collect();
+        assert_eq!(rev20.len(), 1);
+        reset_posts(&mut cfg, &rev20);
+        let want = posts::PostSite::from_preset(posts::Preset::Tiktok);
+        assert_eq!(cfg.sites[0].checker_args, want.checker_args);
+        assert_eq!(cfg.sites[0].download_args, "--keep {url}");
     }
 
     #[test]

@@ -761,7 +761,7 @@ impl App {
             stream,
             players,
             args(
-                "yt-dlp listing arguments ({url} = profile URL, {secUid} = account id, {deviceID} = TikTok device_id, {pluginDIR} = plugin folder)",
+                "yt-dlp listing arguments ({url} = profile URL, {secUid} = account id, {deviceID} = TikTok device_id, {yt_dlp_dir} = yt-dlp folder)",
                 posts::DEFAULT_CHECKER_ARGS,
                 &d.checker,
                 SiteField::Checker,

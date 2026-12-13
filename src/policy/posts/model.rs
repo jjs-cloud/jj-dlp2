@@ -61,7 +61,7 @@ const TWITTER_X_URL_TEMPLATE: &str = "https://x.com/{username}";
 const INSTAGRAM_URL_TEMPLATE: &str = "https://www.instagram.com/{username}/";
 const SNAPCHAT_URL_TEMPLATE: &str = "https://www.snapchat.com/@{username}";
 const TIKTOK_URL_TEMPLATE: &str = "https://www.tiktok.com/@{username}";
-const TIKTOK_CHECKER_ARGS: &str = r#"--verbose --print-traffic --cookies-from-browser firefox --no-warnings --ignore-errors --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0" --plugin-dirs "{pluginDIR}" --extractor-args "tiktok:device_id={deviceID}" --flat-playlist --dump-json --playlist-end 5 jjtiktokfeed:{secUid}"#;
+const TIKTOK_CHECKER_ARGS: &str = r#"--verbose --print-traffic --cookies-from-browser firefox --no-warnings --ignore-errors --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0" --plugin-dirs "{yt_dlp_dir}/yt-dlp-custom" --extractor-args "tiktok:device_id={deviceID}" --flat-playlist --dump-json --playlist-end 5 jjtiktokfeed:{secUid}"#;
 const TIKTOK_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --user-agent "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0" --extractor-args "tiktok:device_id={deviceID}" --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s_%(resolution)s.%(ext)s" {url}"#;
 /// Failed downloads are retried until they have failed this many times.
 pub const MAX_ATTEMPTS: u8 = 3;
@@ -237,7 +237,7 @@ pub struct Account {
 pub const INVALID_ACCOUNT_INPUT: &str = "Enter a new username or profile URL";
 
 /// The error shown when yt-dlp does not know the feed plugin's URL, so the plugin was not loaded.
-pub const PLUGIN_MISSING: &str = "The TikTok feed plugin was not loaded. Make sure the folder bin/plugins/jj-tiktok-feed is next to the app.";
+pub const PLUGIN_MISSING: &str = "The TikTok feed plugin was not loaded. Make sure the folder yt-dlp-custom/jj-tiktok-feed is next to the yt-dlp executable.";
 
 /// True when yt-dlp's error output shows that the feed plugin was not loaded: its URL is unknown, or its folder does not exist.
 pub fn plugin_missing(stderr: &str) -> bool {
@@ -887,6 +887,7 @@ struct Wild<'a> {
     dir: &'a str,
     sec_uid: &'a str,
     device_id: &'a str,
+    exe: &'a str,
 }
 
 /// Replaces `{url}` and `{dir}` in each argument; the URL is appended if `{url}` is absent.
@@ -894,14 +895,14 @@ fn expand(template: &str, url: &str, dir: &str) -> Vec<String> {
     expand_tokens(tokenize(template), &Wild { url, dir, ..Default::default() })
 }
 
-/// Replaces `{url}`, `{dir}`, `{secUid}`, `{deviceID}` and `{pluginDIR}` in each argument; the URL is appended if there is no `{url}` or `{secUid}`.
+/// Replaces `{url}`, `{dir}`, `{secUid}`, `{deviceID}` and `{yt_dlp_dir}` in each argument; the URL is appended if there is no `{url}` or `{secUid}`.
 fn expand_tokens(tokens: Vec<String>, w: &Wild) -> Vec<String> {
     let has = |key: &str| tokens.iter().any(|t| t.contains(key));
     let append_url = !has("{url}") && !has("{secUid}");
-    let plugin_dir = if has("{pluginDIR}") { plugin_dir_text() } else { String::new() };
+    let yt_dlp_dir = if has("{yt_dlp_dir}") { exe_dir(w.exe) } else { String::new() };
     let mut args: Vec<String> = tokens
         .iter()
-        .map(|t| t.replace("{url}", w.url).replace("{dir}", w.dir).replace("{secUid}", w.sec_uid).replace("{deviceID}", w.device_id).replace("{pluginDIR}", &plugin_dir))
+        .map(|t| t.replace("{url}", w.url).replace("{dir}", w.dir).replace("{secUid}", w.sec_uid).replace("{deviceID}", w.device_id).replace("{yt_dlp_dir}", &yt_dlp_dir))
         .collect();
     if append_url {
         args.push(w.url.to_string());
@@ -909,48 +910,25 @@ fn expand_tokens(tokens: Vec<String>, w: &Wild) -> Vec<String> {
     args
 }
 
-/// The `bin/plugins` folder that holds the TikTok feed plugin, searched beside the app and in the folders above it.
-pub fn plugin_dir() -> Option<PathBuf> {
-    let mut bases: Vec<PathBuf> = Vec::new();
-    if let Some(dir) = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
-        bases.extend(dir.ancestors().take(4).map(Path::to_path_buf));
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        bases.push(cwd);
-    }
-    plugin_dir_in(&bases)
-}
-
-/// The first `bin/plugins` folder under `bases` that holds the feed plugin.
-fn plugin_dir_in(bases: &[PathBuf]) -> Option<PathBuf> {
-    let plugin = Path::new("jj-tiktok-feed").join("yt_dlp_plugins").join("extractor").join("jj_tiktok_feed.py");
-    bases.iter().map(|b| b.join("bin").join("plugins")).find(|p| p.join(&plugin).is_file())
-}
-
-/// What `{pluginDIR}` stands for; a folder that does not exist when the plugin is missing, so yt-dlp fails with a clear error.
-fn plugin_dir_text() -> String {
-    plugin_dir().unwrap_or_else(|| PathBuf::from("bin").join("plugins")).to_string_lossy().into_owned()
-}
-
 /// Checker arguments for a profile or single post URL.
 pub fn checker_cmd(site: &PostSite, url: &str) -> Vec<String> {
-    expand_tokens(tokenize(site.checker_or_default()), &Wild { url, device_id: &site.device_id, ..Default::default() })
+    expand_tokens(tokenize(site.checker_or_default()), &Wild { url, device_id: &site.device_id, exe: site.exe_or_default(), ..Default::default() })
 }
 
 /// Checker arguments for one account; `{secUid}` is its TikTok id, or `@name` when the id is not known yet.
 pub fn account_checker_cmd(site: &PostSite, acct: &Account) -> Vec<String> {
     let sec_uid = acct.channel_id.as_deref().map(str::trim).filter(|id| !id.is_empty()).map_or_else(|| format!("@{}", acct.name), str::to_string);
-    expand_tokens(tokenize(site.checker_or_default()), &Wild { url: &acct.url, sec_uid: &sec_uid, device_id: &site.device_id, ..Default::default() })
+    expand_tokens(tokenize(site.checker_or_default()), &Wild { url: &acct.url, sec_uid: &sec_uid, device_id: &site.device_id, exe: site.exe_or_default(), ..Default::default() })
 }
 
 /// Arguments that read the metadata of one post: the checker arguments, with the post URL where they have a `{secUid}` feed URL.
 pub fn info_cmd(site: &PostSite, url: &str) -> Vec<String> {
     let tokens = tokenize(site.checker_or_default()).into_iter().map(|t| if t.contains("{secUid}") { "{url}".to_string() } else { t }).collect();
-    expand_tokens(tokens, &Wild { url, device_id: &site.device_id, ..Default::default() })
+    expand_tokens(tokens, &Wild { url, device_id: &site.device_id, exe: site.exe_or_default(), ..Default::default() })
 }
 
-/// The folder of the resolved gallery-dl executable; `.` when it has none.
-fn gallery_dl_dir(exe: &str) -> String {
+/// The folder of the resolved executable; `.` when it has none.
+fn exe_dir(exe: &str) -> String {
     let resolved = crate::engine::exepath::resolve(exe).exe;
     match Path::new(&resolved).parent() {
         Some(dir) if !dir.as_os_str().is_empty() => dir.to_string_lossy().into_owned(),
@@ -961,7 +939,7 @@ fn gallery_dl_dir(exe: &str) -> String {
 /// Replaces `{url}` with the account's profile URL and `{gallery_dl_dir}` with the folder of the gallery-dl executable.
 fn expand_gallery(template: &str, url: &str, exe: &str) -> Vec<String> {
     let profile = super::gallerydl::profile_url(url);
-    let dir = if template.contains("{gallery_dl_dir}") { gallery_dl_dir(exe) } else { String::new() };
+    let dir = if template.contains("{gallery_dl_dir}") { exe_dir(exe) } else { String::new() };
     tokenize(template).into_iter().map(|t| t.replace("{url}", &profile).replace("{gallery_dl_dir}", &dir)).collect()
 }
 
@@ -995,7 +973,7 @@ pub fn checker_user_agent(site: &PostSite) -> Option<String> {
 
 /// Download arguments for one post into `dir`, plus options that write the final file path and the post time and duration to `sidecar` and cap the size at `max_mb`.
 pub fn download_cmd(site: &PostSite, url: &str, dir: &str, sidecar: &Path, max_mb: Option<u64>) -> Vec<String> {
-    let mut args = expand_tokens(tokenize(site.download_or_default()), &Wild { url, dir, device_id: &site.device_id, ..Default::default() });
+    let mut args = expand_tokens(tokenize(site.download_or_default()), &Wild { url, dir, device_id: &site.device_id, exe: site.exe_or_default(), ..Default::default() });
     if let Some(mb) = max_mb {
         args.extend(["--max-filesize".to_string(), format!("{mb}M")]);
     }
@@ -1153,7 +1131,7 @@ mod tests {
         assert_eq!(args.last().unwrap(), &format!("jjtiktokfeed:MS4wLjABAAAA{}", "a".repeat(64)));
         assert!(args.windows(2).any(|w| w[0] == "--extractor-args" && w[1] == format!("tiktok:device_id={}", site.device_id)));
         let dir = args.iter().position(|a| a == "--plugin-dirs").map(|i| args[i + 1].clone()).unwrap();
-        assert!(dir.ends_with("plugins") && !dir.contains("{pluginDIR}"));
+        assert!(dir.ends_with("/yt-dlp-custom") && !dir.contains('{'));
         assert!(!args.iter().any(|a| a.contains("tiktok.com")), "the profile URL must not be appended: {args:?}");
     }
 
@@ -1190,7 +1168,7 @@ mod tests {
     #[test]
     fn a_missing_plugin_is_recognised_in_yt_dlp_errors() {
         assert!(plugin_missing("ERROR: Unable to handle request: Unsupported url scheme: \"jjtiktokfeed\" (requests, urllib)"));
-        assert!(plugin_missing("ValueError: Invalid plugin directory: bin/plugins"));
+        assert!(plugin_missing("ValueError: Invalid plugin directory: yt-dlp-custom"));
         assert!(plugin_missing("ERROR: Unsupported URL: jjtiktokfeed:@a"));
         assert!(!plugin_missing("ERROR: Unable to extract secondary user ID"));
     }
@@ -1214,18 +1192,6 @@ mod tests {
         own["device_id"] = "7300000000000000123".into();
         let kept: PostSite = serde_json::from_value(own).unwrap();
         assert_eq!(kept.device_id, "7300000000000000123");
-    }
-
-    #[test]
-    fn the_plugin_folder_is_found_under_bin_plugins() {
-        let base = std::env::temp_dir().join(format!("jjdlp-plugin-test-{}", std::process::id()));
-        let file = base.join("bin").join("plugins").join("jj-tiktok-feed").join("yt_dlp_plugins").join("extractor").join("jj_tiktok_feed.py");
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(&file, "").unwrap();
-        let other = base.join("elsewhere");
-        assert_eq!(plugin_dir_in(&[other.clone(), base.clone()]), Some(base.join("bin").join("plugins")));
-        assert_eq!(plugin_dir_in(&[other]), None);
-        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
