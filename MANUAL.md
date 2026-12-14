@@ -1329,13 +1329,13 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 ### Paced downloads
 
-- Site-wide queue - The files of every site are downloaded one at a time for the whole site, whichever downloader is used and however many accounts post at once. Only one download runs at a time across all sites
+- Site-wide queue - The files of each site are downloaded one at a time for the whole site, whichever downloader is used and however many accounts post at once. Sites do not wait for each other, so each site can have one download running at the same time
     - After a download ends, the site waits **Seconds to wait between downloads** plus a random 0 to **Up to this many random extra seconds** before it starts the next one. The wait counts from the end of the download
-    - The wait also comes before the first download after files are found, and after jj-dlp starts with files waiting
+    - The first download starts at once when nothing of the site is downloading and no wait is running. This applies to **Save**, **HQ**, posts downloaded by **Download new posts automatically** and posts downloaded by **Download existing posts when an account is first checked**, and also after jj-dlp starts with files waiting
     - The next card of the site shows `Waiting mm:ss before downloading` over its thumbnail, and the other waiting cards show `Queued`. The later times depend on random waits, so they are not shown
-    - A download that you start by hand joins the queue ahead of the others and also waits its turn
+    - A download that you start by hand joins the queue ahead of the others, and starts at once unless a download or a wait of the site is running
     - Order - Requested downloads first, then Snapchat snaps oldest first, then the newest post's files in order
-    - The queue is kept in memory only. After a restart the waiting cards get a new wait
+    - The queue and the waits are kept in memory only. After a restart the first waiting card of a site starts at once
 - Expired links - Instagram's links stop working after a few days. A card whose link has expired fails with the downloader's error, such as a `403` or `410` answer, and the account is not listed again for a fresh link
 - Snapchat - With **gallery-dl** and the Snapchat template, each snap of an account's live story (the story that disappears after 24 hours) is its own card
     - The listing arguments are `--verbose --cookies-from-browser firefox --dump-json --extractors "{gallery_dl_dir}/gallery-dl-custom" --filter "highlight is False" {url}`. The profile page is requested once, and every snap of the live story is one file in gallery-dl's output. Keep `--dump-json` and `--filter "highlight is False"`, which leave out highlights, spotlights and the profile picture, and do not add `--range`, which would cut the story short. `--post-range` has no effect for Snapchat

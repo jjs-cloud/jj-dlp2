@@ -5,6 +5,8 @@ Major changes:
 - Added "Snapchat" to the Posts tab
 - Added "Twitter/X" to the Livestreams tab
 - Added a Web UI to control jj-dlp from another device on your local network.
+- Added an "HQ" button to each TikTok post. Clicking the HQ button will download the high quality version from tikwm.com. You can also turn this on per-account, as well as per-site. The rate limits for tikwm.com are unknown, so be careful with using it on too many accounts.
+- Chaturbate and Instagram are disabled until further notice.
 Minor changes:
 - In the Livestreams tab, added "Recorder arguments" to the Streamer Settings. This allows you to override the site's "Recorder arguments" for one streamer only.
 - Added the "Rates" tab. (Settings > Rates) This tab lets you see how many api requests each check is making, and how many requests per hour. 

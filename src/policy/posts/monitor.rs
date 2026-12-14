@@ -19,8 +19,6 @@ const FIRST_CHECK_DELAY: Duration = Duration::from_secs(3);
 /// Time between auto-delete sweeps.
 const SWEEP_EVERY: Duration = Duration::from_secs(3600);
 const SECS_PER_DAY: u64 = 86_400;
-/// Downloads that run at the same time.
-const MAX_DOWNLOADS: usize = 1;
 /// Seconds a post's error text is kept before it is cleared.
 const ERROR_SHOW_SECS: u64 = 10;
 /// Shortest time between saves of the config and library files.
@@ -59,7 +57,6 @@ pub struct PostsMonitor {
     errors: HashMap<AccountKey, String>,
     /// Ids of X posts found to have no video; not saved.
     no_video: HashSet<String>,
-    downloads: usize,
     /// When each site may start its next download, and that time in unix seconds.
     gates: HashMap<SiteId, (Instant, u64)>,
     /// Handles that stop the running downloads, by post id.
@@ -95,7 +92,6 @@ impl PostsMonitor {
             checking: HashSet::new(),
             errors: HashMap::new(),
             no_video: HashSet::new(),
-            downloads: 0,
             gates: HashMap::new(),
             cancels: HashMap::new(),
             next_sweep: soon,
@@ -291,28 +287,18 @@ impl PostsMonitor {
             self.start_scheduled_check(site_id, &name);
         }
         self.start_account_checks();
-        self.arm_gates(now);
-        while self.downloads < MAX_DOWNLOADS {
-            let Some(next) = self.next_queued(now) else { break };
+        self.drop_expired_gates(now);
+        while let Some(next) = self.next_queued(now) {
             self.start_download(next);
         }
         self.update_waits();
     }
 
-    /// Gives each site that has queued posts and no running download a wait, so its first file waits too; an old, unused wait is dropped.
-    fn arm_gates(&mut self, now: Instant) {
+    /// Drops the wait of each site that has nothing queued once it has expired.
+    fn drop_expired_gates(&mut self, now: Instant) {
         let queued: HashSet<SiteId> = self.posts.iter().filter(|p| p.state == PostState::Queued).map(|p| p.site_id).collect();
-        let running: HashSet<SiteId> = self.posts.iter().filter(|p| p.state == PostState::Downloading).map(|p| p.site_id).collect();
         for site in &self.cfg.sites {
-            if running.contains(&site.id) {
-                continue;
-            }
-            if queued.contains(&site.id) {
-                if !self.gates.contains_key(&site.id) {
-                    let wait = site.next_download_wait();
-                    self.gates.insert(site.id, (now + wait, now_secs() + wait.as_secs()));
-                }
-            } else if self.gates.get(&site.id).is_some_and(|(t, _)| *t <= now) {
+            if !queued.contains(&site.id) && self.gates.get(&site.id).is_some_and(|(t, _)| *t <= now) {
                 self.gates.remove(&site.id);
             }
         }
@@ -371,7 +357,6 @@ impl PostsMonitor {
         post.error.clear();
         post.error_at = None;
         if was_running {
-            self.downloads = self.downloads.saturating_sub(1);
             if let Some(h) = self.cancels.remove(id) {
                 h.abort();
             }
@@ -506,7 +491,6 @@ impl PostsMonitor {
         let Some(post) = self.post_mut(&id) else { return };
         let (max_mb, max_secs) = if post.manual { (None, None) } else { (site.auto_download_limit_mb, site.auto_download_secs) };
         let post = post.clone();
-        self.downloads += 1;
         self.emit(PostsEvent::Changed(vec![post.clone()]));
         let (tx, dir) = (self.tx.clone(), self.global_dir.clone());
         let key = id.clone();
@@ -656,7 +640,6 @@ impl PostsMonitor {
         if self.cancels.remove(id).is_none() {
             return;
         }
-        self.downloads = self.downloads.saturating_sub(1);
         let gate = self.post(id).and_then(|p| self.cfg.site(p.site_id)).map(|s| (s.id, s.next_download_wait()));
         if let Some((site_id, wait)) = gate {
             self.gates.insert(site_id, (Instant::now() + wait, now_secs() + wait.as_secs()));
@@ -930,7 +913,6 @@ impl PostsMonitor {
         self.errors.retain(|(sid, _), _| *sid != site_id);
         let running: Vec<String> = self.posts.iter().filter(|p| p.site_id == site_id && p.state == PostState::Downloading).map(|p| p.id.clone()).collect();
         for id in running {
-            self.downloads = self.downloads.saturating_sub(1);
             if let Some(h) = self.cancels.remove(&id) {
                 h.abort();
             }
@@ -1371,7 +1353,7 @@ mod tests {
     }
 
     #[test]
-    fn a_site_waits_before_its_first_download_and_shows_the_countdown_on_the_next_card_only() {
+    fn an_idle_site_starts_at_once_and_the_wait_after_a_download_shows_on_the_next_card_only() {
         let _sb = Sandbox::new("posts-paced-wait");
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let _guard = rt.enter();
@@ -1380,15 +1362,32 @@ mod tests {
         let id = m.cfg.sites[0].id;
         m.posts = vec![file_card(id, "p", 900, 1), file_card(id, "p_2", 900, 2)];
         let now = Instant::now();
-        m.arm_gates(now);
-        let (_, unix) = *m.gates.get(&id).unwrap();
-        assert!(unix >= now_secs() + 45);
+        m.drop_expired_gates(now);
+        assert!(m.gates.is_empty());
+        assert_eq!(m.next_queued(now).as_deref(), Some("p"));
+        let unix = now_secs() + 45;
+        m.gates.insert(id, (now + Duration::from_secs(45), unix));
         assert_eq!(m.next_queued(now), None);
         m.update_waits();
         assert_eq!(m.post("p").unwrap().wait_until, Some(unix));
         assert_eq!(m.post("p_2").unwrap().wait_until, None);
         let later = now + Duration::from_secs(200);
         assert_eq!(m.next_queued(later).as_deref(), Some("p"));
+    }
+
+    #[test]
+    fn a_site_downloads_while_another_site_is_downloading() {
+        let _sb = Sandbox::new("posts-per-site-cap");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx) = monitor();
+        m.handle(PostsCommand::AddSite(instagram_site()));
+        m.handle(PostsCommand::AddSite(PostSite { name: "Insta 2".into(), ..instagram_site() }));
+        let (a, b) = (m.cfg.sites[0].id, m.cfg.sites[1].id);
+        let mut busy = file_card(a, "a1", 900, 1);
+        busy.state = PostState::Downloading;
+        m.posts = vec![busy, file_card(a, "a2", 900, 2), file_card(b, "b1", 900, 1)];
+        assert_eq!(m.next_queued(Instant::now()).as_deref(), Some("b1"));
     }
 
     #[test]
@@ -1401,7 +1400,7 @@ mod tests {
         let id = m.cfg.sites[0].id;
         let now = Instant::now();
         m.gates.insert(id, (now, now_secs()));
-        m.arm_gates(now + Duration::from_secs(1));
+        m.drop_expired_gates(now + Duration::from_secs(1));
         assert!(m.gates.is_empty());
     }
 
@@ -1417,7 +1416,6 @@ mod tests {
         card.state = PostState::Downloading;
         m.posts = vec![card, file_card(id, "q", 800, 0)];
         m.cancels.insert("p".into(), tokio::spawn(async {}).abort_handle());
-        m.downloads = 1;
         m.on_downloaded("p", DownloadOutcome { file: Ok("f.mp4".into()), has_thumb: false, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq: false });
         let now = Instant::now();
         assert!(m.gates.contains_key(&id));
