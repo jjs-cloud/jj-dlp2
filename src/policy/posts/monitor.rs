@@ -291,7 +291,7 @@ impl PostsMonitor {
             self.start_scheduled_check(site_id, &name);
         }
         self.start_account_checks();
-        self.arm_gates(now);
+        self.prune_gates(now);
         while self.downloads < MAX_DOWNLOADS {
             let Some(next) = self.next_queued(now) else { break };
             self.start_download(next);
@@ -299,23 +299,10 @@ impl PostsMonitor {
         self.update_waits();
     }
 
-    /// Gives each site that has queued posts and no running download a wait, so its first file waits too; an old, unused wait is dropped.
-    fn arm_gates(&mut self, now: Instant) {
+    /// Drops the wait of a site once it has no queued posts and the wait is over; the wait between downloads is set when one ends.
+    fn prune_gates(&mut self, now: Instant) {
         let queued: HashSet<SiteId> = self.posts.iter().filter(|p| p.state == PostState::Queued).map(|p| p.site_id).collect();
-        let running: HashSet<SiteId> = self.posts.iter().filter(|p| p.state == PostState::Downloading).map(|p| p.site_id).collect();
-        for site in &self.cfg.sites {
-            if running.contains(&site.id) {
-                continue;
-            }
-            if queued.contains(&site.id) {
-                if !self.gates.contains_key(&site.id) {
-                    let wait = site.next_download_wait();
-                    self.gates.insert(site.id, (now + wait, now_secs() + wait.as_secs()));
-                }
-            } else if self.gates.get(&site.id).is_some_and(|(t, _)| *t <= now) {
-                self.gates.remove(&site.id);
-            }
-        }
+        self.gates.retain(|site_id, (t, _)| queued.contains(site_id) || *t > now);
     }
 
     /// Shows the countdown on the next card of each site and clears it from every other card.
@@ -329,7 +316,12 @@ impl PostsMonitor {
         }
         let mut changed = Vec::new();
         for p in &mut self.posts {
-            let want = head.get(&p.site_id).filter(|(_, id)| *id == p.id).and_then(|_| self.gates.get(&p.site_id)).map(|(_, unix)| *unix);
+            let want = head
+                .get(&p.site_id)
+                .filter(|(_, id)| *id == p.id)
+                .and_then(|_| self.gates.get(&p.site_id))
+                .filter(|_| !p.manual)
+                .map(|(_, unix)| *unix);
             if p.wait_until != want {
                 p.wait_until = want;
                 changed.push(p.id.clone());
@@ -476,7 +468,7 @@ impl PostsMonitor {
     }
 
     /// The id of the queued post to download next: requested ones first, then Snapchat snaps oldest first since they expire, then the newest post's files in order.
-    /// A site gives one only when nothing of it downloads and its wait is over.
+    /// A site gives an automatic one only when nothing of it downloads and its wait is over; a requested one starts as soon as nothing downloads.
     fn next_queued(&self, now: Instant) -> Option<String> {
         let busy: HashSet<SiteId> = self.posts.iter().filter(|p| p.state == PostState::Downloading).map(|p| p.site_id).collect();
         let ready = |p: &Post| -> bool {
@@ -484,7 +476,7 @@ impl PostsMonitor {
                 return false;
             }
             let Some(site) = self.cfg.site(p.site_id) else { return true };
-            !busy.contains(&site.id) && self.gates.get(&site.id).is_none_or(|(t, _)| now >= *t)
+            !busy.contains(&site.id) && (p.manual || self.gates.get(&site.id).is_none_or(|(t, _)| now >= *t))
         };
         self.posts.iter().filter(|p| p.state == PostState::Queued && ready(p)).min_by_key(|p| order_key(p)).map(|p| p.id.clone())
     }
@@ -1371,8 +1363,8 @@ mod tests {
     }
 
     #[test]
-    fn a_site_waits_before_its_first_download_and_shows_the_countdown_on_the_next_card_only() {
-        let _sb = Sandbox::new("posts-paced-wait");
+    fn a_site_starts_its_first_download_right_away_without_a_countdown() {
+        let _sb = Sandbox::new("posts-paced-first");
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let _guard = rt.enter();
         let (mut m, _rx) = monitor();
@@ -1380,15 +1372,12 @@ mod tests {
         let id = m.cfg.sites[0].id;
         m.posts = vec![file_card(id, "p", 900, 1), file_card(id, "p_2", 900, 2)];
         let now = Instant::now();
-        m.arm_gates(now);
-        let (_, unix) = *m.gates.get(&id).unwrap();
-        assert!(unix >= now_secs() + 45);
-        assert_eq!(m.next_queued(now), None);
+        m.prune_gates(now);
+        assert!(!m.gates.contains_key(&id));
+        assert_eq!(m.next_queued(now).as_deref(), Some("p"));
         m.update_waits();
-        assert_eq!(m.post("p").unwrap().wait_until, Some(unix));
+        assert_eq!(m.post("p").unwrap().wait_until, None);
         assert_eq!(m.post("p_2").unwrap().wait_until, None);
-        let later = now + Duration::from_secs(200);
-        assert_eq!(m.next_queued(later).as_deref(), Some("p"));
     }
 
     #[test]
@@ -1401,7 +1390,7 @@ mod tests {
         let id = m.cfg.sites[0].id;
         let now = Instant::now();
         m.gates.insert(id, (now, now_secs()));
-        m.arm_gates(now + Duration::from_secs(1));
+        m.prune_gates(now + Duration::from_secs(1));
         assert!(m.gates.is_empty());
     }
 
@@ -1423,6 +1412,32 @@ mod tests {
         assert!(m.gates.contains_key(&id));
         assert_eq!(m.next_queued(now), None);
         assert_eq!(m.next_queued(now + Duration::from_secs(21)).as_deref(), Some("q"));
+    }
+
+    #[test]
+    fn a_requested_download_skips_the_site_wait_but_waits_for_a_running_one() {
+        let _sb = Sandbox::new("posts-manual-immediate");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, _rx, site_id) = monitor_with_account();
+        let mut card = tiktok_card(site_id, "7", Path::new("old.mp4"));
+        (card.state, card.hq_want, card.manual, card.hq) = (PostState::Ready, false, false, false);
+        m.posts = vec![card];
+        let now = Instant::now();
+        m.gates.insert(site_id, (now + Duration::from_secs(3600), now_secs() + 3600));
+        m.handle(PostsCommand::DownloadHq("7".into()));
+        assert_eq!(m.post("7").unwrap().state, PostState::Downloading);
+        assert!(!m.gates.contains_key(&site_id));
+
+        let (mut m, _rx, site_id) = monitor_with_account();
+        let mut running = file_card(site_id, "busy", 800, 0);
+        running.state = PostState::Downloading;
+        let mut card = tiktok_card(site_id, "8", Path::new("old.mp4"));
+        (card.state, card.hq_want, card.manual, card.hq) = (PostState::Ready, false, false, false);
+        m.posts = vec![running, card];
+        m.downloads = 1;
+        m.handle(PostsCommand::DownloadHq("8".into()));
+        assert_eq!(m.post("8").unwrap().state, PostState::Queued);
     }
 
     fn tiktok_card(site_id: SiteId, id: &str, file: &Path) -> Post {
