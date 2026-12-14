@@ -1,6 +1,6 @@
 //! GUI-only preferences stored in gui.json.
 
-use super::logcolor::{DEFAULT_ERROR, DEFAULT_GOOD, DEFAULT_WARN};
+use super::logcolor::{DEFAULT_ERROR, DEFAULT_ERROR_NOT, DEFAULT_GOOD, DEFAULT_GOOD_NOT, DEFAULT_WARN, DEFAULT_WARN_NOT};
 use super::skin::ThemeKind;
 use crate::resets::{reset_field, GuiField, Key, Reset};
 use serde::{Deserialize, Serialize};
@@ -142,18 +142,28 @@ struct Prefs {
     disk_limits: crate::policy::disks::Limits,
 }
 
-/// Keyword lists (separated by `|`) that colour Engine log messages.
+/// Keyword and not-word lists (separated by `|`) that colour Engine log messages.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LogWords {
     pub error: String,
     pub warn: String,
     pub good: String,
+    pub error_not: String,
+    pub warn_not: String,
+    pub good_not: String,
 }
 
 impl Default for LogWords {
     fn default() -> Self {
-        LogWords { error: DEFAULT_ERROR.to_string(), warn: DEFAULT_WARN.to_string(), good: DEFAULT_GOOD.to_string() }
+        LogWords {
+            error: DEFAULT_ERROR.to_string(),
+            warn: DEFAULT_WARN.to_string(),
+            good: DEFAULT_GOOD.to_string(),
+            error_not: DEFAULT_ERROR_NOT.to_string(),
+            warn_not: DEFAULT_WARN_NOT.to_string(),
+            good_not: DEFAULT_GOOD_NOT.to_string(),
+        }
     }
 }
 
@@ -259,6 +269,8 @@ fn reset_prefs(prefs: &mut Prefs, resets: &[&Reset]) -> Vec<String> {
             GuiField::RowMax => ("row_max", reset_field(&mut prefs.row_max, d.row_max, w)),
             GuiField::NameClip => ("name_clip", reset_field(&mut prefs.name_clip, d.name_clip, w)),
             GuiField::LogLines => ("log_lines", reset_field(&mut prefs.log_lines, d.log_lines, w)),
+            GuiField::LogErrorWords => ("log_words.error", reset_field(&mut prefs.log_words.error, d.log_words.error.clone(), w)),
+            GuiField::LogErrorNotWords => ("log_words.error_not", reset_field(&mut prefs.log_words.error_not, d.log_words.error_not.clone(), w)),
             GuiField::LogWarnWords => ("log_words.warn", reset_field(&mut prefs.log_words.warn, d.log_words.warn.clone(), w)),
             GuiField::RememberSize => ("remember_size", reset_field(&mut prefs.remember_size, d.remember_size, w)),
             GuiField::WinW => ("win_w", reset_field(&mut prefs.win_w, d.win_w, w)),

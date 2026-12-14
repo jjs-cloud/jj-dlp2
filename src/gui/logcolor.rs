@@ -4,9 +4,12 @@ use super::prefs::LogWords;
 use super::skin::Skin;
 use iced::Color;
 
-pub const DEFAULT_ERROR: &str = "failed|could not|error|not found|unknown|broken|crash|problem:|unexpectedly|interrupt|denied";
-pub const DEFAULT_WARN: &str = "stalled|inactive|ignored|limit|warning|not armed|cannot|already monitored|unmatched|restarting|lower priority|not confirmed";
+pub const DEFAULT_ERROR: &str = "failed|could not|error|not found|unknown|broken|crash|problem:|unexpectedly|interrupt|denied|stalled";
+pub const DEFAULT_WARN: &str = "inactive|ignored|limit|warning|not armed|cannot|already monitored|unmatched|restarting|lower priority|not confirmed|reset:|auto-deleted|skipping|waiting";
 pub const DEFAULT_GOOD: &str = "is live|recording started|new from|ready|up to date|enabled|cleared|no problems";
+pub const DEFAULT_ERROR_NOT: &str = "reset:";
+pub const DEFAULT_WARN_NOT: &str = "";
+pub const DEFAULT_GOOD_NOT: &str = "";
 
 /// Which keyword list a Settings field edits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +17,9 @@ pub enum WordList {
     Error,
     Warn,
     Good,
+    ErrorNot,
+    WarnNot,
+    GoodNot,
 }
 
 /// How a log message is coloured.
@@ -36,12 +42,30 @@ impl Level {
     }
 }
 
-/// The keyword lists, split and lowercased once.
+/// One colour's words and not words, split and lowercased once.
+#[derive(Clone, Default)]
+struct Rule {
+    words: Vec<String>,
+    not: Vec<String>,
+}
+
+impl Rule {
+    fn new(words_list: &str, not_list: &str) -> Self {
+        Rule { words: words(words_list), not: words(not_list) }
+    }
+
+    /// True when the message has a word of the colour and none of its not words.
+    fn hits(&self, m: &str) -> bool {
+        self.words.iter().any(|w| m.contains(w.as_str())) && !self.not.iter().any(|w| m.contains(w.as_str()))
+    }
+}
+
+/// The keyword rules of the three colours.
 #[derive(Clone, Default)]
 pub struct Matcher {
-    error: Vec<String>,
-    warn: Vec<String>,
-    good: Vec<String>,
+    error: Rule,
+    warn: Rule,
+    good: Rule,
 }
 
 fn words(list: &str) -> Vec<String> {
@@ -50,18 +74,17 @@ fn words(list: &str) -> Vec<String> {
 
 impl Matcher {
     pub fn new(w: &LogWords) -> Self {
-        Matcher { error: words(&w.error), warn: words(&w.warn), good: words(&w.good) }
+        Matcher { error: Rule::new(&w.error, &w.error_not), warn: Rule::new(&w.warn, &w.warn_not), good: Rule::new(&w.good, &w.good_not) }
     }
 
     /// The level of a message: errors win over warnings, warnings over good news.
     pub fn level(&self, message: &str) -> Level {
         let m = message.to_lowercase();
-        let hit = |list: &[String]| list.iter().any(|w| m.contains(w.as_str()));
-        if hit(&self.error) {
+        if self.error.hits(&m) {
             Level::Error
-        } else if hit(&self.warn) {
+        } else if self.warn.hits(&m) {
             Level::Warn
-        } else if hit(&self.good) {
+        } else if self.good.hits(&m) {
             Level::Good
         } else {
             Level::Info
@@ -80,8 +103,12 @@ pub fn split_stamp(line: &str) -> (&str, &str) {
 mod tests {
     use super::*;
 
+    fn blank() -> LogWords {
+        LogWords { error: String::new(), warn: String::new(), good: String::new(), error_not: String::new(), warn_not: String::new(), good_not: String::new() }
+    }
+
     fn matcher(e: &str, w: &str, g: &str) -> Matcher {
-        Matcher::new(&LogWords { error: e.into(), warn: w.into(), good: g.into() })
+        Matcher::new(&LogWords { error: e.into(), warn: w.into(), good: g.into(), ..blank() })
     }
 
     #[test]
@@ -96,6 +123,22 @@ mod tests {
     #[test]
     fn empty_words_never_match() {
         assert_eq!(matcher("||", " ", "").level("anything"), Level::Info);
+    }
+
+    #[test]
+    fn not_words_veto_only_their_own_colour() {
+        let m = Matcher::new(&LogWords { error: "error".into(), error_not: "reset:".into(), warn: "reset:|cannot".into(), ..blank() });
+        assert_eq!(m.level("error_patterns reset: x"), Level::Warn);
+        assert_eq!(m.level("error found"), Level::Error);
+        assert_eq!(m.level("RESET: cannot save"), Level::Warn);
+    }
+
+    #[test]
+    fn defaults_colour_resets_amber_and_stalled_red() {
+        let m = Matcher::new(&LogWords::default());
+        assert_eq!(m.level("gui.json error_patterns reset: a -> b"), Level::Warn);
+        assert_eq!(m.level("recording stalled"), Level::Error);
+        assert_eq!(m.level("skipping x"), Level::Warn);
     }
 
     #[test]

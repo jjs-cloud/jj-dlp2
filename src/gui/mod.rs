@@ -2054,6 +2054,9 @@ impl App {
                     logcolor::WordList::Error => self.log_words.error = v,
                     logcolor::WordList::Warn => self.log_words.warn = v,
                     logcolor::WordList::Good => self.log_words.good = v,
+                    logcolor::WordList::ErrorNot => self.log_words.error_not = v,
+                    logcolor::WordList::WarnNot => self.log_words.warn_not = v,
+                    logcolor::WordList::GoodNot => self.log_words.good_not = v,
                 }
                 self.log_match = logcolor::Matcher::new(&self.log_words);
                 prefs::save_log_words(&self.log_words);

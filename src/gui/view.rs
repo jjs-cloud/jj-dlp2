@@ -2474,10 +2474,13 @@ impl App {
             muted(&s, "Lines shown in the Log tab. Recent history is saved to ui.log.txt and reloaded at startup."),
             log_lines,
             Space::new().height(4),
-            muted(&s, "Engine log messages containing a word are colored. Words are not case sensitive; red wins over amber, and amber over green."),
+            muted(&s, "Engine log messages containing a word are colored, unless they also contain one of that color's not words. Words are not case sensitive; red wins over amber, and amber over green."),
             self.log_word_row(s, "Red words", s.danger, WordList::Error),
+            self.log_word_row(s, "Red not words", s.danger, WordList::ErrorNot),
             self.log_word_row(s, "Amber words", s.warn, WordList::Warn),
+            self.log_word_row(s, "Amber not words", s.warn, WordList::WarnNot),
             self.log_word_row(s, "Green words", s.live, WordList::Good),
+            self.log_word_row(s, "Green not words", s.live, WordList::GoodNot),
         ]
         .spacing(8);
 
@@ -3047,6 +3050,9 @@ impl App {
             WordList::Error => &self.log_words.error,
             WordList::Warn => &self.log_words.warn,
             WordList::Good => &self.log_words.good,
+            WordList::ErrorNot => &self.log_words.error_not,
+            WordList::WarnNot => &self.log_words.warn_not,
+            WordList::GoodNot => &self.log_words.good_not,
         };
         row![
             t(&s, label).size(13).color(color).width(150),

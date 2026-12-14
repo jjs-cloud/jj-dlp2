@@ -1885,9 +1885,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Values are saved when you release the slider
         - Lowering it removes the oldest messages from the tab. The saved history in `ui.log.txt` is not changed
         - Red words, Amber words and Green words - Lists of words, separated by `|`, that color the messages of the Engine sub-tab (see [Log tab](#log-tab)). Changes apply and are saved as you type
-        - A message that contains any word of a list is colored with it. The match is not case sensitive. If a message matches more than one list, red wins over amber and amber over green
+        - Red not words, Amber not words and Green not words - Lists of words, separated by `|`, that stop a message from getting that color. 
+        - A message that contains any word of a list, and none of that color's not words, is colored with it. The match is not case sensitive. If a message matches more than one color, red wins over amber and amber over green. A message that a not word keeps out of one color can still get a lower one
         - Empty entries are ignored, and an empty list colors nothing
-        - Reset colors button - Shown in the card header. Sets the three lists back to their defaults
+        - Reset colors button - Shown in the card header. Sets the six lists back to their defaults
     - When the window is at least 1000 px wide, the Compact view, Log and Graphics cards are shown in the left column, beside the Display, Updates, Startup, Window and Checking outline cards in the right column. When it is narrower, the cards are stacked
 
 		   
@@ -2053,7 +2054,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Any field of a Posts site except its accounts and **Pause checking**. The name is only reset on a built-in site, to the template's name, and is left as it is when another Posts site already uses that name. A reset applies to every Posts site, or only to one built-in Posts site, and the posts library is never changed
     - The streamer settings for logging and recording subfolders. A reset applies to every streamer
     - The update settings (see [Updates](#updates))
-    - The theme, the Compact view settings, the Remember window size setting and window size, the Log tab buffer length, and the Amber words (see [Settings tab](#settings-tab))
+    - The theme, the Compact view settings, the Remember window size setting and window size, the Log tab buffer length, and the Red words, Red not words and Amber words (see [Settings tab](#settings-tab))
     - Streamers and the list of sites and Posts sites are never changed by a reset, and neither are site names, except the one Posts site name above
 - How a setting is reset
     - A field that can be left blank is set back to blank, so it uses the default again (see [Site defaults](#site-defaults)). Any other setting is set back to its default value
@@ -2395,7 +2396,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - jj-dlp being started again by the watcher after it exited unexpectedly, with how it ended (see [Watcher](#watcher))
 - recorder processes left running by a previous session that are stopped (see [Recorder cleanup](#recorder-cleanup))
 - `jj-dlp vX is up to date` after Check now
-- Colors - The time of each message is dimmed. The message is red, amber or green when it contains a word from the Red words, Amber words or Green words lists in the Log card on the Settings tab (see [Settings tab](#settings-tab)), and is shown in the normal color otherwise
+- Colors - The time of each message is dimmed. The message is red, amber or green when it contains a word from the Red words, Amber words or Green words lists in the Log card on the Settings tab and none of that color's not words (see [Settings tab](#settings-tab)), and is shown in the normal color otherwise
     - Colors are worked out from the message text when it is shown, so messages saved in `ui.log.txt` are colored too, and changing a list recolors every message at once
 - History - Messages are saved to `ui.log.txt` in the settings folder with the full local date and time, and the Log tab shows the saved messages again after jj-dlp restarts (see [Settings](#settings))
     - Each launch adds a `--- session started (vX) ---` message, so the messages of different sessions can be told apart

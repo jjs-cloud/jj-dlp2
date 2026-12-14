@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 22;
+pub const CONFIG_REV: u32 = 23;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -128,6 +128,10 @@ pub const RESETS: &[Reset] = &[
     // Sets the TikTok Livestreams site's checker and recorder arguments to the template values (loads the jj-tiktok-live plugin).
     Reset::always(22, Key::Live(LiveField::CheckerArgs)).site(SiteKey::Tiktok),
     Reset::always(22, Key::Live(LiveField::RecorderArgs)).site(SiteKey::Tiktok),
+    // Sets the log red words (adds "stalled"), the red not words ("reset:") and the amber words (adds "reset:", "auto-deleted", "skipping", "waiting"; drops "stalled") to the defaults.
+    Reset::always(23, Key::Gui(GuiField::LogErrorWords)),
+    Reset::always(23, Key::Gui(GuiField::LogErrorNotWords)),
+    Reset::always(23, Key::Gui(GuiField::LogWarnWords)),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -263,6 +267,8 @@ pub enum GuiField {
     RowMax,
     NameClip,
     LogLines,
+    LogErrorWords,
+    LogErrorNotWords,
     LogWarnWords,
     RememberSize,
     WinW,
