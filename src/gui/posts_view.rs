@@ -487,7 +487,7 @@ impl App {
         } else {
             let lit = post.hq || post.hq_want;
             let free = !lit && matches!(post.state, PostState::Remote | PostState::Failed | PostState::Ready | PostState::Queued);
-            let grey = s.muted;
+            let grey = skin::with_alpha(s.muted, 0.5);
             meta.push(Space::new().width(Length::Fill)).push(
                 button(iced::widget::text("HQ").font(s.font).size(13))
                     .on_press_maybe(free.then(|| send(PostsMsg::DownloadHq(post.id.clone()))))
