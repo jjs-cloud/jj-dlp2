@@ -23,7 +23,7 @@ pub const DEFAULT_CHECKER_ARGS: &str = "--verbose --print-traffic --no-warnings 
 pub const DEFAULT_DOWNLOAD_ARGS: &str = r#"--no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
 /// gallery-dl listing arguments used when a site's own are blank; `{url}` is the profile URL.
 pub const DEFAULT_GALLERY_DL_ARGS: &str = "--verbose --cookies-from-browser firefox --dump-json --post-range 1-5 {url}";
-/// Seconds a paced site waits between downloads unless its own setting says otherwise.
+/// Seconds a site waits between downloads unless its own setting says otherwise.
 pub const DEFAULT_DOWNLOAD_WAIT_SECS: u64 = 30;
 /// Longest random seconds added to each wait unless the site's own setting says otherwise.
 pub const DEFAULT_DOWNLOAD_JITTER_SECS: u64 = 15;
@@ -68,9 +68,6 @@ pub const MAX_ATTEMPTS: u8 = 3;
 
 /// Default seconds, counted from the submit, at which tikwm is asked whether its task is done.
 pub const DEFAULT_TIKWM_CHECKS: &str = "10, 60";
-
-/// Default seconds between two requests to tikwm.
-pub const DEFAULT_TIKWM_GAP_SECS: u64 = 3;
 
 pub type SiteId = u64;
 
@@ -321,7 +318,7 @@ pub struct PostSite {
     pub photo_downloader: PhotoDownloader,
     /// What downloads the videos of a gallery-dl listed site.
     pub video_downloader: VideoDownloader,
-    /// Seconds a gallery-dl listed site waits after a download before the next one.
+    /// Seconds the site waits after a download before the next one.
     pub download_wait_secs: u64,
     /// Longest random seconds added to each wait.
     pub download_jitter_secs: u64,
@@ -346,8 +343,6 @@ pub struct PostSite {
     pub tikwm_fallback: bool,
     /// Seconds after the submit at which tikwm is asked for the result, comma separated; blank uses `DEFAULT_TIKWM_CHECKS`.
     pub tikwm_checks: String,
-    /// Seconds between two requests to tikwm.
-    pub tikwm_gap_secs: u64,
     /// Blank uses `DEFAULT_DOWNLOAD_ARGS`.
     pub download_args: String,
     /// Profile URL pattern; `{username}` is replaced with the name typed when adding an account.
@@ -407,7 +402,6 @@ impl Default for PostSite {
             use_tikwm: false,
             tikwm_fallback: false,
             tikwm_checks: String::new(),
-            tikwm_gap_secs: DEFAULT_TIKWM_GAP_SECS,
             download_args: String::new(),
             url_template: String::new(),
             output_dir: String::new(),
@@ -600,16 +594,6 @@ impl PostSite {
         account.unwrap_or(self.use_tikwm)
     }
 
-    /// True when the site's downloads go through one site-wide paced queue.
-    pub fn paces_downloads(&self) -> bool {
-        self.post_lister == PostLister::GalleryDl
-    }
-
-    /// True when a listed post with a missing thumbnail or caption gets one extra yt-dlp call (manual, unpaced sites only).
-    pub fn looks_up_missing_details(&self) -> bool {
-        !self.auto_download && !self.paces_downloads()
-    }
-
     /// Seconds to wait before the next download: the wait plus a random share of the jitter.
     pub fn next_download_wait(&self) -> std::time::Duration {
         let jitter = if self.download_jitter_secs == 0 { 0 } else { crate::delay::random_u64() % (self.download_jitter_secs + 1) };
@@ -795,16 +779,13 @@ pub struct Post {
     /// Position of a file in its post or story, counting from 1; 0 for other posts.
     #[serde(skip_serializing_if = "is_zero")]
     pub num: u32,
-    /// True once an expired link sent the card's account for a fresh listing.
-    #[serde(skip_serializing_if = "is_false")]
-    pub relisted: bool,
     /// True when the saved file came from tikwm in high quality.
     #[serde(skip_serializing_if = "is_false")]
     pub hq: bool,
     /// True while a high-quality download was asked for and has not finished.
     #[serde(skip_serializing_if = "is_false")]
     pub hq_want: bool,
-    /// Unix time the card's download starts, set only on the next card of a paced site.
+    /// Unix time the card's download starts, set only on the next card of a site.
     #[serde(skip)]
     pub wait_until: Option<u64>,
 }
@@ -858,7 +839,6 @@ pub struct Entry {
     pub id: String,
     pub url: String,
     pub title: String,
-    pub thumb_url: Option<String>,
     pub posted_at: Option<u64>,
     pub duration: Option<u64>,
     /// Image links of a photo post listed by gallery-dl; empty for other posts.
@@ -886,11 +866,8 @@ fn entry_of(v: &Value) -> Option<Entry> {
     };
     let url = text("webpage_url").or_else(|| text("url").filter(|u| u.starts_with("http")))?.to_string();
     let title = text("title").or_else(|| text("description")).unwrap_or("").lines().next().unwrap_or("").trim().to_string();
-    let thumb_url = text("thumbnail").map(str::to_string).or_else(|| {
-        v.get("thumbnails")?.as_array()?.iter().rev().find_map(|t| t.get("url")?.as_str().map(str::to_string))
-    });
     let (posted_at, duration) = time_fields(v);
-    Some(Entry { id, url, title, thumb_url, posted_at, duration, image_urls: Vec::new(), video_url: None, num: 0, photo: false })
+    Some(Entry { id, url, title, posted_at, duration, image_urls: Vec::new(), video_url: None, num: 0, photo: false })
 }
 
 /// Post time and duration in seconds from a yt-dlp JSON object.
@@ -962,12 +939,6 @@ pub fn checker_cmd(site: &PostSite, url: &str) -> Vec<String> {
 pub fn account_checker_cmd(site: &PostSite, acct: &Account) -> Vec<String> {
     let sec_uid = acct.channel_id.as_deref().map(str::trim).filter(|id| !id.is_empty()).map_or_else(|| format!("@{}", acct.name), str::to_string);
     expand_tokens(tokenize(site.checker_or_default()), &Wild { url: &acct.url, sec_uid: &sec_uid, device_id: &site.device_id, ..Default::default() })
-}
-
-/// Arguments that read the metadata of one post: the checker arguments, with the post URL where they have a `{secUid}` feed URL.
-pub fn info_cmd(site: &PostSite, url: &str) -> Vec<String> {
-    let tokens = tokenize(site.checker_or_default()).into_iter().map(|t| if t.contains("{secUid}") { "{url}".to_string() } else { t }).collect();
-    expand_tokens(tokens, &Wild { url, device_id: &site.device_id, ..Default::default() })
 }
 
 /// Replaces `{url}` with the account's profile URL and `{gallery_dl_dir}` with the folder of the bundled gallery-dl executable.
@@ -1063,9 +1034,9 @@ mod tests {
 
     #[test]
     fn entry_reads_core_fields() {
-        let l = r#"{"id":"123","webpage_url":"https://tiktok.com/@a/video/123","title":"hi\nthere","thumbnails":[{"url":"u1"},{"url":"u2"}],"timestamp":1700000000.0,"duration":12.4}"#;
+        let l = r#"{"id":"123","webpage_url":"https://tiktok.com/@a/video/123","title":"hi\nthere","timestamp":1700000000.0,"duration":12.4}"#;
         let e = parse_entry(l).unwrap();
-        assert_eq!((e.id.as_str(), e.title.as_str(), e.thumb_url.as_deref()), ("123", "hi", Some("u2")));
+        assert_eq!((e.id.as_str(), e.title.as_str()), ("123", "hi"));
         assert_eq!((e.posted_at, e.duration), (Some(1700000000), Some(12)));
         assert!(parse_entry("not json").is_none());
         assert!(parse_entry(r#"{"id":"1"}"#).is_none());
@@ -1178,14 +1149,6 @@ mod tests {
     }
 
     #[test]
-    fn a_post_lookup_uses_the_post_url_instead_of_the_feed() {
-        let args = info_cmd(&tiktok(), "https://www.tiktok.com/@a/video/1");
-        assert_eq!(args.last().unwrap(), "https://www.tiktok.com/@a/video/1");
-        assert!(!args.iter().any(|a| a.contains("jjtiktokfeed")));
-        assert!(args.contains(&"--flat-playlist".to_string()));
-    }
-
-    #[test]
     fn tiktok_downloads_share_the_device_id() {
         let site = tiktok();
         let dl = download_cmd(&site, "https://x/v/1", "d", Path::new("s.txt"), None);
@@ -1237,18 +1200,6 @@ mod tests {
         assert_eq!(a.url, "https://www.twitch.tv/emiru/videos?filter=archives");
         let b = site.account_from_input("https://www.twitch.tv/ash/videos?filter=archives").unwrap();
         assert_eq!(b.name, "ash");
-    }
-
-    #[test]
-    fn the_extra_call_runs_only_for_manual_unpaced_sites() {
-        let mut site = tiktok();
-        site.auto_download = false;
-        assert!(site.looks_up_missing_details());
-        site.auto_download = true;
-        assert!(!site.looks_up_missing_details());
-        let mut paced = PostSite::from_preset(Preset::Instagram);
-        paced.auto_download = false;
-        assert!(!paced.looks_up_missing_details());
     }
 
     #[test]
@@ -1335,12 +1286,19 @@ mod tests {
     fn a_site_saved_before_tikwm_loads_with_its_defaults() {
         let site: PostSite = serde_json::from_str(r#"{"id": 3, "name": "TikTok"}"#).unwrap();
         assert!(!site.use_tikwm && !site.tikwm_fallback);
-        assert_eq!(site.tikwm_gap_secs, DEFAULT_TIKWM_GAP_SECS);
         assert_eq!(site.tikwm_check_times(), vec![10, 60]);
         let acct: Account = serde_json::from_str(r#"{"name": "a", "url": "u", "enabled": true, "baselined": true}"#).unwrap();
         assert_eq!(acct.tikwm, None);
         let post: Post = serde_json::from_str(r#"{"id": "1"}"#).unwrap();
         assert!(!post.hq && !post.hq_want);
+    }
+
+    #[test]
+    fn removed_tikwm_gap_and_relisted_fields_load_from_old_json() {
+        let site: PostSite = serde_json::from_str(r#"{"id": 3, "name": "TikTok", "tikwm_gap_secs": 3}"#).unwrap();
+        assert_eq!(site.name, "TikTok");
+        let post: Post = serde_json::from_str(r#"{"id": "1", "relisted": true}"#).unwrap();
+        assert_eq!(post.id, "1");
     }
 
     #[test]
@@ -1433,7 +1391,6 @@ mod tests {
         assert_eq!((site.name.as_str(), site.site_key.as_str()), ("Instagram Posts", "instagram"));
         assert_eq!(site.check_every, CheckEvery { highest: Some(3600), high: Some(21600), normal: Some(43200), low: Some(86400), lowest: Some(172800) });
         assert!(!site.gallery_dl_fast);
-        assert!(site.paces_downloads());
         assert_eq!((site.photo_downloader, site.video_downloader), (PhotoDownloader::Direct, VideoDownloader::Direct));
         assert_eq!((site.download_wait_secs, site.download_jitter_secs), (45, 30));
         assert_eq!(site.gallery_dl_download_or_default(), DEFAULT_GALLERY_DL_DOWNLOAD_ARGS);

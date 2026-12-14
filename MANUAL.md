@@ -103,7 +103,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 ### Posts
 
-- Posts tab - Checks the accounts you add for new posts and downloads them, shown with thumbnails (see [Posts](#posts))
+- Posts tab - Checks the accounts you add for new posts and downloads them one at a time with a wait between downloads, shown with thumbnails once downloaded (see [Posts](#posts) and [Paced downloads](#paced-downloads))
 - Library lists - **Unviewed**, **Viewed**, **Starred** and **Failed** lists in the sidebar, with a search box, a sort order and a card size (see [Posts](#posts))
 - Background checking - Checks and downloads carry on on every tab, and also with `--no-gui` (see [Posts](#posts) and [Command-line modes](#command-line-modes))
 - Add and remove accounts - Add an account from the bar at the bottom of the Posts tab, and remove the selected account, along with its posts, with the button at the bottom of the sidebar. A new account is checked on its own, without checking the site's other accounts. Any account can be checked again on its own with the ⟳ button beside its name (see [Posts](#posts))
@@ -114,7 +114,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Open m3u8 instead of site - Plays a post that is not downloaded from its stream link, instead of opening its page, per site (see [Open m3u8 instead of site](#open-m3u8-instead-of-site))
 - Notifications - Desktop and ntfy notifications about new posts, set per site on the Notifications page (see [Posts](#posts))
 - Auto-download limits - Skips an automatic download that is larger than a set size or takes longer than a set time, per site (see [Auto-download limits](#auto-download-limits))
-- Post lister - Finds the newest posts of an account with yt-dlp, the basic HTML scraper (X only) or gallery-dl, chosen per site with a dropdown, and downloads the files of a gallery-dl listed site directly, with gallery-dl or with yt-dlp, one at a time with a wait between them (see [Post lister](#post-lister))
+- Post lister - Finds the newest posts of an account with yt-dlp, the basic HTML scraper (X only) or gallery-dl, chosen per site with a dropdown, and downloads the files of a gallery-dl listed site directly, with gallery-dl or with yt-dlp (see [Post lister](#post-lister))
 - TikTok Photos scraper - Saves the pictures of a TikTok photo post, with one card for each picture, turned on per site with a switch (see [TikTok photos scraper](#tiktok-photos-scraper))
 
 ### Interface
@@ -1084,7 +1084,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 ## Posts
 
-- Posts tab - The **Posts** tab, to the right of the **Livestreams** tab. It shows the posts of the accounts you have added, with a thumbnail for each (see [Livestreams tab](#livestreams-tab))
+- Posts tab - The **Posts** tab, to the right of the **Livestreams** tab. It shows the posts of the accounts you have added, with a thumbnail for each downloaded post (see [Livestreams tab](#livestreams-tab))
     - Sidebar - Lists the library and the accounts. Click an entry to choose which posts are shown. The list scrolls when it is longer than the sidebar.
         - Library - **Unviewed**, **Viewed** and **Starred**, each with the number of posts in it, and **Failed** while at least one download has failed. The numbers follow the selected account
         - Accounts - **All accounts** and each account, with the number of unviewed posts, or the number of viewed or starred posts while **Viewed** or **Starred** is selected. The accounts are grouped under the name of their site, with the time to that site's next check beside the name (example: `<site> • 59s`). The time is replaced by `checking…` while that site's check is running, and by `paused` while checking is paused for the site. A site with no accounts is not shown, and a site whose accounts are all turned off shows only its name. An account whose last check failed is marked with `⚠`, an account on a site whose checking is paused is marked with `‖` (before its name, after the `⚠` if both apply), and an account that is turned off is marked `(off)`
@@ -1125,13 +1125,13 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 																																					
         - `No accounts yet. Pick a site and add a username below.` is shown when there is no account
     - Post card - The thumbnail, the state of the post, and buttons
-        - Thumbnail - A preview of the post. Clicking it does the same as **Open**, except while the post is `Downloading…`, when clicking it does nothing. `No preview` is shown when no preview could be made. The state of the post is shown in the top left corner, and the length of the video in the bottom right corner
+        - Thumbnail - A preview of the post. Clicking it does the same as **Open**, except while the post is `Downloading…`, when clicking it does nothing. `No preview` is shown until the post's file has been downloaded, and when no preview could be made. The state of the post is shown in the top left corner, and the length of the video in the bottom right corner
             - A picture icon is shown in the bottom left corner of the card of a photo, and no length is shown. A video file from a post that has several files gets no icon (see [TikTok photos scraper](#tiktok-photos-scraper))
         - Under the thumbnail - The account and how long ago the post was made, then the caption. A small icon of the site (TikTok, YouTube, Twitch, X, Instagram or Snapchat) is shown to the left of the account name; a site you added yourself has no icon. The account name is a link that opens the account's profile page in the browser. `(no caption)` is shown when the post has none
             - When a site's list of posts does not include the time a post was made or the length of its video, the time the post was found is used and no length is shown, until the post has been downloaded. Then the real time and length are shown
         - Viewed posts, and posts that were opened and are waiting to be marked viewed, are shown dimmed
         - `Queued`, `Downloading…`, `Failed` and `Not saved` - The state of a post that has not been downloaded. The reason is shown under a `Failed` post
-        - On a site with a wait between downloads, the next `Queued` post shows `Waiting mm:ss before downloading` over its thumbnail (see [Paced downloads](#paced-downloads))
+        - The next `Queued` post of a site shows `Waiting mm:ss before downloading` over its thumbnail (see [Paced downloads](#paced-downloads))
         - X button - Shown in the top right corner of the thumbnail of a post that is `Not saved` or `Failed`. Turns red when the mouse is over it. Removes the post from the library, and it is not found again by later checks. Downloaded posts do not have it
         - **Save** - Downloads a post that is `Not saved`. The limits for auto-downloads do not apply to it (see [Auto-download limits](#auto-download-limits))
         - **Retry** - Downloads a `Failed` post again, also without the limits for auto-downloads
@@ -1160,7 +1160,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - The interval is counted from when the account's check has finished
         - A site's accounts are checked one after another, with one yt-dlp command for each account, and the sidebar shows which account is being checked (see [Posts](#posts))
 - Reading the listing - jj-dlp reads each JSON line that `--dump-json` prints. With `--print-traffic`, yt-dlp can print that line on the same line as a traffic line, and jj-dlp still finds it
-- Post lister - For a site whose **Post lister** is not **yt-dlp**, an account's posts are found by the lister instead of by the checker command, and each file is downloaded by what the **Photo Downloader** and **Video Downloader** dropdowns choose, one at a time per site (see [Post lister](#post-lister))
+- Post lister - For a site whose **Post lister** is not **yt-dlp**, an account's posts are found by the lister instead of by the checker command, and each file is downloaded by what the **Photo Downloader** and **Video Downloader** dropdowns choose, one at a time (see [Post lister](#post-lister))
 - TikTok Photos scraper - For a site with the **Use TikTok Photos scraper** switch turned on, a TikTok post that is a photo post is downloaded from its page instead of by yt-dlp (see [TikTok photos scraper](#tiktok-photos-scraper))
 - tikwm HQ downloads - TikTok videos can be downloaded in high quality from tikwm.com instead of by yt-dlp, per site, per account or with the **HQ** button of a card (see [tikwm HQ downloads](#tikwm-hq-downloads))
 - Downloads - Posts are downloaded in the background, a couple at a time, while **Download new posts automatically** is on for the site
@@ -1174,9 +1174,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - When yt-dlp ends with an error and has not reported a finished file, no file is looked for, and the post is `Failed`
         - When no finished file is found, the post is `Failed` and its unfinished files, including leftovers of a failed merge, are deleted from the download folder, so **Save** starts clean
     - The Log tab gets one message for each download that fails (see [Log tab](#log-tab))
-- Thumbnails - Saved when a post is found, from the preview image the post has, at a smaller size
-    - When a post's list entry has no preview image or no caption, and the site does not download new posts automatically and has no wait between downloads, jj-dlp asks yt-dlp for the post's details with one extra call, and one message is written to the Log tab for each post (see [Log tab](#log-tab)). Sites that download automatically or have a wait between downloads never make the extra call; a post without a preview image shows `No preview` until its file is downloaded
-    - When a post has no usable preview image, a frame of the video is saved with ffmpeg once it has been downloaded (see [Requirements](#requirements))
+- Thumbnails - Made when a post's file has been downloaded, so jj-dlp makes no request for a preview image when a post is found. A post that is not downloaded shows `No preview`
+    - The thumbnail of a video is a frame of the video, saved with ffmpeg once it has been downloaded (see [Requirements](#requirements))
     - The thumbnail of a photo is made from the photo itself once it has been downloaded
     - A thumbnail is removed when its account is removed. Deleting a post's file keeps it, except for a photo, whose card is removed
 - Notifications - One notification is sent for each account that has new posts after a check, with the number of new posts and the first caption (see [Settings tab](#settings-tab))
@@ -1221,8 +1220,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Fast check latest post - Checks only the newest post of each account first, and runs the full listing only when it has changed. Greyed out unless **gallery-dl** is chosen, at the top of the switches. It is off by default, including in the Instagram template. Turning it off clears **gallery-dl fast check arguments** (see [Post lister](#post-lister))
         - Photo Downloader: - A dropdown with **Direct** and **gallery-dl**. It chooses what downloads the photos of the site. **Direct** saves each picture from the link in the listing, and **gallery-dl** runs gallery-dl for each picture. Shown below the gallery-dl arguments. It is **Direct** by default. With another post lister the dropdown is still shown, but blank and unavailable (see [Post lister](#post-lister))
         - Video Downloader: - A dropdown with **Direct**, **gallery-dl** and **yt-dlp**. It chooses what downloads the videos of the site. **Direct** saves the pre-merged video file from the link in the listing, which can be of lower quality than the separate video and audio that gallery-dl merges. **gallery-dl** runs gallery-dl for each video, with its own default format. **yt-dlp** runs yt-dlp on the post's page. Shown to the right of **Photo Downloader:**. It is **yt-dlp** by default (see [Post lister](#post-lister))
-        - Seconds to wait between downloads - The seconds a site waits after a download ends before the next one starts. Shown to the right of **Video Downloader:**. It is 30 by default, and a number up to 86400. Greyed out and blank unless **gallery-dl** is the post lister. See [Paced downloads](#paced-downloads)
-        - Up to this many random extra seconds - A random number of seconds from 0 up to this number is added to each wait. Shown to the right of the wait. It is 15 by default, and 0 adds nothing. Greyed out and blank unless **gallery-dl** is the post lister
+        - Seconds to wait between downloads - The seconds a site waits after a download ends before the next one starts. Shown to the right of **Video Downloader:**. It is 30 by default, and a number up to 86400. Available on every site. See [Paced downloads](#paced-downloads)
+        - Up to this many random extra seconds - A random number of seconds from 0 up to this number is added to each wait. Shown to the right of the wait. It is 15 by default, and 0 adds nothing. Available on every site
         - While **gallery-dl** is the post lister and **Video Downloader** is not **yt-dlp**, **Path to yt-dlp executable**, **yt-dlp listing arguments** and **yt-dlp download arguments** are greyed out and shown blank, with no hint text, because yt-dlp is not used. **Path to yt-dlp executable** stays available while **Open m3u8 instead of site** is on
         - Notifications - The notification settings of the site are not on the card. They are set on the **Posts** sub-page of the Notifications page (see [Settings tab](#settings-tab))
 																																												  
@@ -1233,14 +1232,13 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Download existing posts when an account is first checked - Also downloads the posts an account already has when it is first checked
         - Mark a post viewed when it is opened - Dims a post when it is opened and moves it to the viewed posts when the list or the tab is switched (see [Posts](#posts))
         - Open m3u8 instead of site - Plays a post that is not downloaded from its stream link, instead of opening its page (see [Open m3u8 instead of site](#open-m3u8-instead-of-site))
-        - TikTok row - The row below the switches above, with the TikTok settings: **Use TikTok Photos scraper**, **TikTok device_id**, **Randomize**, **Resolve TikTok videos with tikwm (HQ)**, **Fall back to yt-dlp if tikwm fails**, **tikwm check times (seconds)** and **Seconds between tikwm requests**
+        - TikTok row - The row below the switches above, with the TikTok settings: **Use TikTok Photos scraper**, **TikTok device_id**, **Randomize**, **Resolve TikTok videos with tikwm (HQ)**, **Fall back to yt-dlp if tikwm fails**, and **tikwm check times (seconds)**
         - Use TikTok Photos scraper - Saves the pictures of TikTok photo posts from the post's page, with one card for each picture. The TikTok template has it on. First in the TikTok row (see [TikTok photos scraper](#tiktok-photos-scraper))
         - TikTok device_id - The device ID that `{deviceID}` stands for in the site's arguments. Shown right of **Use TikTok Photos scraper** in the TikTok row. Every TikTok check and download of the site presents this ID, so TikTok sees one device. It is editable on the TikTok site only, and is shown blank and greyed out on every other site. Save changes is unavailable while it is blank or has anything but digits (see [TikTok feed plugin](#tiktok-feed-plugin))
         - Randomize button - Shown right of **TikTok device_id**. Puts a new random ID in the box, which is used once the site is saved. It is greyed out on every other site. Use it when yt-dlp reports `Try again with a different device_id`. **Defaults** keeps the current ID
         - Resolve TikTok videos with tikwm (HQ) - Downloads the TikTok videos of the site in high quality from tikwm.com instead of by yt-dlp. Off by default. An account can follow it, or override it (see [tikwm HQ downloads](#tikwm-hq-downloads))
         - Fall back to yt-dlp if tikwm fails - Downloads a post with yt-dlp when tikwm cannot make its video, instead of failing the attempt. Off by default. It does not apply to the **HQ** button of a card
         - tikwm check times (seconds) - When tikwm is asked whether a video is ready, as seconds after the video was submitted, separated by commas. Blank uses the hint, `10, 60`: it is asked after 10 seconds and again after 60 seconds. The numbers must increase, be from 1 to 600, and there can be at most 10. The last one is how long jj-dlp waits. Save changes is unavailable until it is blank or valid
-        - Seconds between tikwm requests - The least time between two requests to tikwm, across every site and download, and only one request runs at a time. Blank uses the hint, `3`. Save changes is unavailable until it is blank or a whole number from 0 to 600
         - Size limit for auto-downloads (MB, blank = none) - Skips an automatic download that is larger than this many megabytes. Shown to the left of **Time limit for auto-downloads**. Save changes is unavailable until it is blank or a whole number of at least 1 (see [Auto-download limits](#auto-download-limits))
         - Time limit for auto-downloads (seconds, blank = none) - Cancels an automatic download that takes longer than this many seconds. Shown to the right of **Size limit for auto-downloads**. Save changes is unavailable until it is blank or a whole number of at least 1
         - The two limits are shown in one row with **m3u8 arguments**, and the three fields are the same width
@@ -1322,7 +1320,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - With **Video Downloader** set to **yt-dlp** on a site that is not X, a video is added from gallery-dl's listing without a yt-dlp check, and yt-dlp downloads it from the post's page. A post with several videos downloads the first one for each of them
 - One card for each file - With the **gallery-dl** lister, every picture and every video of an X or Instagram post is its own card as soon as the post is listed, and every snap of a Snapchat story is too. The cards are numbered like `(2/4)` in the caption, and the first file keeps the post's own id, so a post that was saved before this was added is not added again
     - The caption is the first line of the post's text, or `Photo post` or `Video post` when it has none, and the time is the time of the post
-    - Instagram cards have no thumbnail until the file is downloaded, so the Instagram CDN is only asked for each file once. X pictures get a small thumbnail, and the thumbnail of a video is made from a frame of the file, which needs ffmpeg
+    - Cards have no thumbnail until the file is downloaded, so the CDN is only asked for each file once. The thumbnail of a picture is made from the picture, and the thumbnail of a video is made from a frame of the file, which needs ffmpeg
     - The link of each file comes from the listing. For a picture it is the picture, and for an Instagram video it is the pre-merged video file that gallery-dl lists next to the `ytdl:` link, so **Video Downloader** **Direct** needs no extra request
 - Photo Downloader - **Direct** saves each picture from its link, named `account_date_postid_N.ext`, with the size and time limits of auto-downloads (see [TikTok photos scraper](#tiktok-photos-scraper)). **gallery-dl** runs gallery-dl on the post's page with the **gallery-dl download arguments** and `--range N-N`, where N is the file's position, so each picture costs a post request
 - Video Downloader - **Direct** saves the video from its link to a `.part` file that is renamed when it is complete. **gallery-dl** runs gallery-dl like for pictures, using its own default format. **yt-dlp** runs yt-dlp on the post's page with the **yt-dlp download arguments**
@@ -1331,20 +1329,18 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 ### Paced downloads
 
-- Site-wide queue - The files of a gallery-dl listed site (X, Instagram and Snapchat in the templates) are downloaded one at a time for the whole site, whichever downloader is used and however many accounts post at once. Other sites are not changed
+- Site-wide queue - The files of every site are downloaded one at a time for the whole site, whichever downloader is used and however many accounts post at once. Only one download runs at a time across all sites
     - After a download ends, the site waits **Seconds to wait between downloads** plus a random 0 to **Up to this many random extra seconds** before it starts the next one. The wait counts from the end of the download
     - The wait also comes before the first download after files are found, and after jj-dlp starts with files waiting
     - The next card of the site shows `Waiting mm:ss before downloading` over its thumbnail, and the other waiting cards show `Queued`. The later times depend on random waits, so they are not shown
     - A download that you start by hand joins the queue ahead of the others and also waits its turn
     - Order - Requested downloads first, then Snapchat snaps oldest first, then the newest post's files in order
     - The queue is kept in memory only. After a restart the waiting cards get a new wait
-- Expired links - Instagram's links stop working after a few days, and a link that has passed the expiry time in its `oe=` value, or that gets a `403` or `410` answer, is not tried again
-    - The account is then listed once more, which gives fresh links for every waiting card of that account that is still in its newest 12 posts, and the card is tried again. The account's other cards wait up to 10 minutes for that listing
-    - A card gets only one new listing. When its new link fails too, the card fails with `The download link has expired` and nothing lists the account for it again
+- Expired links - Instagram's links stop working after a few days. A card whose link has expired fails with the downloader's error, such as a `403` or `410` answer, and the account is not listed again for a fresh link
 - Snapchat - With **gallery-dl** and the Snapchat template, each snap of an account's live story (the story that disappears after 24 hours) is its own card
     - The listing arguments are `--verbose --cookies-from-browser firefox --dump-json --extractors "{gallery_dl_dir}/gallery-dl-custom" --filter "highlight is False" {url}`. The profile page is requested once, and every snap of the live story is one file in gallery-dl's output. Keep `--dump-json` and `--filter "highlight is False"`, which leave out highlights, spotlights and the profile picture, and do not add `--range`, which would cut the story short. `--post-range` has no effect for Snapchat
     - `--extractors` makes gallery-dl load the Snapchat extractor from the `gallery-dl-custom` folder next to the bundled gallery-dl executable, whichever gallery-dl executable path is set, so `gallery-dl.conf` does not need `module-sources`. The folder must hold only that extractor. When gallery-dl cannot load it and lists nothing, the check fails with gallery-dl's `Unable to load modules` warning
-    - The caption is `Photo post` or `Video post`, the time is the time of the story's newest snap, which every snap of the story shares, and the thumbnail is the snap's own picture
+    - The caption is `Photo post` or `Video post`, the time is the time of the story's newest snap, which every snap of the story shares, and the thumbnail is made from the snap once it has been downloaded
     - At most 12 snaps are added per check, oldest first (earlier time first, and for snaps with the same time the earlier one in the story, which is all snaps of one story), because the oldest snaps disappear first. The rest wait for the next check and a line is added to the Log tab
     - While snaps are waiting, the account is treated as on its first check: no notifications are sent, and the snaps are downloaded automatically only when **Download existing posts when an account is first checked** is on
     - Queued snaps are downloaded oldest first, one at a time with the site's wait between them (see [Paced downloads](#paced-downloads))
@@ -1422,10 +1418,15 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - The site's **Resolve TikTok videos with tikwm (HQ)** switch (see [Posts site settings](#posts-site-settings))
 - Steps - The post is submitted to tikwm, which makes the video. jj-dlp asks if it is ready at each of the site's **tikwm check times**, by default 10 and 60 seconds after the submit, and downloads it when it is. It stops waiting after the last check
     - The wait does not count against the time limit for auto-downloads. The download of the file does, and so does the size limit (see [Auto-download limits](#auto-download-limits))
-    - Only one request runs at a time, with at least **Seconds between tikwm requests** between two of them
+    - Each check after the first writes `Posts: tikwm was not ready for <post id>, checking again at <N>s` to the Log tab (see [Log tab](#log-tab))
 - Files - The video is saved in the site's download folder as `account_date_postid.mp4`, which is not the name yt-dlp gives. A post that is replaced by its high-quality file loses the old file, which is deleted for good and not sent to the recycle bin
 - Failures - When tikwm cannot make the video, or does not finish by the last check time, the attempt fails and is tried again like other failed downloads. With **Fall back to yt-dlp if tikwm fails** on, the post is downloaded by yt-dlp instead, the reason is written to the Log tab and the **HQ** button stays grey. A download started with the **HQ** button never falls back
 - Cancel - Cancelling a high-quality download of a downloaded post puts it back to downloaded, with its file. A transfer that has already started can still finish in the background and leave its file in the folder
+- Logging - Only failures are logged, because tikwm is called over the internet and not run as a command
+    - Log tab - A failed **HQ** replacement of a downloaded post writes `Posts: high-quality download of <id> failed: <reason>`, and a post that was not saved writes `Posts: download of <id> failed: <reason>`. When the download is over a limit for auto-downloads, `Posts: <id> skipped: <reason>` is written instead. With **Fall back to yt-dlp if tikwm fails** on, `Posts: <reason>; downloading <id> with yt-dlp instead` is written (see [Log tab](#log-tab))
+    - Notice - A failed **HQ** replacement of a downloaded post also shows the notice `High-quality download failed: <reason>`
+    - Log files - When tikwm cannot make the video or does not finish by the last check time, the timestamp, `tikwm`, the post's URL and the reason are added to the site's downloader log, to the file of each stream you enabled (see [Log files](#log-files)). A failure while downloading the file from the link tikwm gave is not added
+    - Not logged - The press of the **HQ** button, the submit and its task ID, each check, the saved file, the replaced file, a download that succeeds and an **HQ** press that is ignored
 
 ### TikTok Account ID lookup
 
@@ -2324,7 +2325,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 					 
 - `<site>.checker.stdout.log` and `<site>.checker.stderr.log` - One pair per site. Each check adds the timestamp, the command line and the exit code and duration, followed by the output of that stream, to the file of each stream you enabled. Both files get the timestamp line, so each file can be read on its own
 - `posts.<site>.<account>.checker.stdout.log` and `posts.<site>.<account>.checker.stderr.log` - One pair per Posts account. Each command run for the account, which is its list of posts and any extra call for a post's details, adds the timestamp, the command line and the exit code and duration, followed by the output of that stream, to the file of each stream you enabled
-- `posts.<site>.downloader.stdout.log` and `posts.<site>.downloader.stderr.log` - One pair per Posts site, in the same format. Each download, and each look-up of a post's stream link, adds an entry
+- `posts.<site>.downloader.stdout.log` and `posts.<site>.downloader.stderr.log` - One pair per Posts site, in the same format. Each download, and each look-up of a post's stream link, adds an entry. A tikwm download adds an entry only when tikwm fails (see [tikwm HQ downloads](#tikwm-hq-downloads))
 - A command that times out or cannot be started adds the timestamp, the command line and the reason, such as `timed out after 30s`, instead of output, to the file of each stream you enabled. This applies to the checker of a Posts account and to the downloader of a Posts site
 - A site's checker that is stopped for printing nothing for 120 seconds adds the timestamp, the command line and `no output for 120s; stopped`, followed by the output it had printed, to the file of each stream you enabled
 - `twitch.streamer_username.stdout.log` and `twitch.streamer_username.stderr.log` - One pair per streamer. Each line is timestamped in your local time. A recording adds a `start:` line (command line, working folder, process id) and an `exit:` line (exit code, runtime)
@@ -2368,7 +2369,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - test notifications sent from the Notifications page
 - new posts that are found on an account
 - posts whose download fails
-- posts whose thumbnail or caption is missing on a site that does not download automatically, so an extra yt-dlp call is made
+- posts that tikwm has not finished at the first check time, so it is checked again
 - posts whose automatic download is skipped for being over the size limit or the time limit
 - accounts whose check fails or changes
 - accounts whose ID lookup from a video URL fails

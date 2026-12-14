@@ -12,7 +12,7 @@ mod xprofile;
 pub use model::*;
 pub use monitor::PostsMonitor;
 pub use store::{load_problem, read_config_quiet, write_config_now};
-pub use tikwm::{parse_checks, MAX_GAP_SECS};
+pub use tikwm::parse_checks;
 
 use crate::api::CheckPriority;
 use runner::{CycleReport, DownloadOutcome};

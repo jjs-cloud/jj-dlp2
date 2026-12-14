@@ -3,7 +3,6 @@
 use super::model::DEFAULT_TIKWM_CHECKS;
 use serde_json::Value;
 use std::time::{Duration, Instant};
-use tokio::sync::Mutex;
 
 const SUBMIT_URL: &str = "https://tikwm.com/api/video/task/submit";
 const RESULT_URL: &str = "https://tikwm.com/api/video/task/result";
@@ -13,11 +12,6 @@ const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Ge
 pub const MAX_CHECK_SECS: u64 = 600;
 /// Most check times that can be set.
 const MAX_CHECKS: usize = 10;
-/// Longest gap between two requests that can be set, in seconds.
-pub const MAX_GAP_SECS: u64 = 600;
-
-/// When the last request to tikwm ended; the lock also lets one request run at a time.
-static GATE: Mutex<Option<Instant>> = Mutex::const_new(None);
 
 /// How tikwm's task stands.
 #[derive(Debug, Clone, PartialEq)]
@@ -103,24 +97,16 @@ fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(20)).build()
 }
 
-/// Runs one request to tikwm, alone and at least `gap` after the previous one.
-async fn request<F>(gap: Duration, call: F) -> Result<Value, String>
+/// Runs one request to tikwm on a blocking thread.
+async fn request<F>(call: F) -> Result<Value, String>
 where
     F: FnOnce() -> Result<Value, String> + Send + 'static,
 {
-    let mut last = GATE.lock().await;
-    if let Some(at) = *last {
-        if let Some(wait) = (at + gap).checked_duration_since(Instant::now()) {
-            tokio::time::sleep(wait).await;
-        }
-    }
-    let out = tokio::task::spawn_blocking(call).await.unwrap_or_else(|e| Err(e.to_string()));
-    *last = Some(Instant::now());
-    out
+    tokio::task::spawn_blocking(call).await.unwrap_or_else(|e| Err(e.to_string()))
 }
 
-async fn submit(id: String, gap: Duration) -> Result<String, String> {
-    let body = request(gap, move || {
+async fn submit(id: String) -> Result<String, String> {
+    let body = request(move || {
         let resp = agent()
             .post(SUBMIT_URL)
             .set("User-Agent", USER_AGENT)
@@ -132,8 +118,8 @@ async fn submit(id: String, gap: Duration) -> Result<String, String> {
     parse_submit(&body)
 }
 
-async fn check(task: String, gap: Duration) -> Result<Task, String> {
-    let body = request(gap, move || {
+async fn check(task: String) -> Result<Task, String> {
+    let body = request(move || {
         let resp = agent()
             .get(RESULT_URL)
             .query("task_id", &task)
@@ -147,15 +133,18 @@ async fn check(task: String, gap: Duration) -> Result<Task, String> {
 }
 
 /// Asks tikwm for the high-quality file of video `id`, checking at each of `checks` seconds after the submit; returns its link.
-pub async fn resolve(id: &str, checks: &[u64], gap: Duration) -> Result<String, String> {
-    let task = submit(id.to_string(), gap).await?;
+pub async fn resolve(id: &str, checks: &[u64]) -> Result<String, String> {
+    let task = submit(id.to_string()).await?;
     let start = Instant::now();
     let mut error: Option<String> = None;
-    for secs in checks {
+    for (i, secs) in checks.iter().enumerate() {
         if let Some(wait) = (start + Duration::from_secs(*secs)).checked_duration_since(Instant::now()) {
             tokio::time::sleep(wait).await;
         }
-        match check(task.clone(), gap).await {
+        if i > 0 {
+            super::runner::note(format!("Posts: tikwm was not ready for {id}, checking again at {secs}s"));
+        }
+        match check(task.clone()).await {
             Ok(Task::Done(url)) => return Ok(url),
             Ok(Task::Failed) => return Err("tikwm could not make the video".into()),
             Ok(Task::Pending) => error = None,

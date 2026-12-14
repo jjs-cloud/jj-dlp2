@@ -20,9 +20,7 @@ const FIRST_CHECK_DELAY: Duration = Duration::from_secs(3);
 const SWEEP_EVERY: Duration = Duration::from_secs(3600);
 const SECS_PER_DAY: u64 = 86_400;
 /// Downloads that run at the same time.
-const MAX_DOWNLOADS: usize = 2;
-/// How long an account's queued downloads wait for its fresh listing before they go on with the old links.
-const REFRESH_HOLD: Duration = Duration::from_secs(600);
+const MAX_DOWNLOADS: usize = 1;
 /// Seconds a post's error text is kept before it is cleared.
 const ERROR_SHOW_SECS: u64 = 10;
 /// Shortest time between saves of the config and library files.
@@ -62,10 +60,8 @@ pub struct PostsMonitor {
     /// Ids of X posts found to have no video; not saved.
     no_video: HashSet<String>,
     downloads: usize,
-    /// When each paced site may start its next download, and that time in unix seconds.
+    /// When each site may start its next download, and that time in unix seconds.
     gates: HashMap<SiteId, (Instant, u64)>,
-    /// Accounts whose expired links are being listed again, and since when; their queued downloads wait.
-    refreshing: HashMap<AccountKey, Instant>,
     /// Handles that stop the running downloads, by post id.
     cancels: HashMap<String, tokio::task::AbortHandle>,
     next_sweep: Instant,
@@ -101,7 +97,6 @@ impl PostsMonitor {
             no_video: HashSet::new(),
             downloads: 0,
             gates: HashMap::new(),
-            refreshing: HashMap::new(),
             cancels: HashMap::new(),
             next_sweep: soon,
             cfg_dirty: AtomicBool::new(false),
@@ -296,20 +291,19 @@ impl PostsMonitor {
             self.start_scheduled_check(site_id, &name);
         }
         self.start_account_checks();
-        self.refreshing.retain(|_, since| now < *since + REFRESH_HOLD);
         self.arm_gates(now);
         while self.downloads < MAX_DOWNLOADS {
             let Some(next) = self.next_queued(now) else { break };
             self.start_download(next);
         }
-        self.update_waits(now);
+        self.update_waits();
     }
 
-    /// Gives each paced site that has queued posts and no running download a wait, so its first file waits too; an old, unused wait is dropped.
+    /// Gives each site that has queued posts and no running download a wait, so its first file waits too; an old, unused wait is dropped.
     fn arm_gates(&mut self, now: Instant) {
         let queued: HashSet<SiteId> = self.posts.iter().filter(|p| p.state == PostState::Queued).map(|p| p.site_id).collect();
         let running: HashSet<SiteId> = self.posts.iter().filter(|p| p.state == PostState::Downloading).map(|p| p.site_id).collect();
-        for site in self.cfg.sites.iter().filter(|s| s.paces_downloads()) {
+        for site in &self.cfg.sites {
             if running.contains(&site.id) {
                 continue;
             }
@@ -324,11 +318,10 @@ impl PostsMonitor {
         }
     }
 
-    /// Shows the countdown on the next card of each paced site and clears it from every other card.
-    fn update_waits(&mut self, now: Instant) {
-        let paced: HashSet<SiteId> = self.cfg.sites.iter().filter(|s| s.paces_downloads()).map(|s| s.id).collect();
+    /// Shows the countdown on the next card of each site and clears it from every other card.
+    fn update_waits(&mut self) {
         let mut head: HashMap<SiteId, ((u8, u64, u64), String)> = HashMap::new();
-        for p in self.posts.iter().filter(|p| p.state == PostState::Queued && paced.contains(&p.site_id) && !self.held(p, now)) {
+        for p in self.posts.iter().filter(|p| p.state == PostState::Queued) {
             let key = order_key(p);
             if head.get(&p.site_id).is_none_or(|(best, _)| key < *best) {
                 head.insert(p.site_id, (key, p.id.clone()));
@@ -343,11 +336,6 @@ impl PostsMonitor {
             }
         }
         self.emit_changed(&changed);
-    }
-
-    /// True while a card waits for its account's fresh listing.
-    fn held(&self, p: &Post, now: Instant) -> bool {
-        self.refreshing.get(&(p.site_id, p.account.clone())).is_some_and(|since| now < *since + REFRESH_HOLD)
     }
 
     /// Clears post error text once it is older than `ERROR_SHOW_SECS`.
@@ -400,9 +388,8 @@ impl PostsMonitor {
         self.checking.insert(site.id);
         let known: HashSet<String> = self.posts.iter().map(|p| p.id.clone()).collect();
         let (no_video, tx) = (self.no_video.clone(), self.tx.clone());
-        let refresh: HashSet<AccountKey> = self.refreshing.keys().cloned().collect();
         tokio::spawn(async move {
-            let report = runner::check_cycle(vec![site], known, no_video, refresh, &tx).await;
+            let report = runner::check_cycle(vec![site], known, no_video, &tx).await;
             let _ = tx.send(PostsMsg::Checked(report));
         });
         self.emit_status();
@@ -422,10 +409,9 @@ impl PostsMonitor {
         self.in_flight.insert((site_id, name.to_string()));
         let known: HashSet<String> = self.posts.iter().map(|p| p.id.clone()).collect();
         let (no_video, tx) = (self.no_video.clone(), self.tx.clone());
-        let refresh: HashSet<AccountKey> = self.refreshing.keys().cloned().collect();
         tokio::spawn(async move {
             let turn = crate::checkqueue::acquire(&queue_key, priority, interval, group, on_wait).await;
-            let mut report = runner::check_cycle(vec![site], known, no_video, refresh, &tx).await;
+            let mut report = runner::check_cycle(vec![site], known, no_video, &tx).await;
             report.site_ids.clear();
             let _ = tx.send(PostsMsg::Checked(report));
             drop(turn);
@@ -481,9 +467,8 @@ impl PostsMonitor {
         self.account_running.insert(site_id, name.to_string());
         let known: HashSet<String> = self.posts.iter().map(|p| p.id.clone()).collect();
         let (no_video, tx) = (self.no_video.clone(), self.tx.clone());
-        let refresh: HashSet<AccountKey> = self.refreshing.keys().cloned().collect();
         tokio::spawn(async move {
-            let mut report = runner::check_cycle(vec![site], known, no_video, refresh, &tx).await;
+            let mut report = runner::check_cycle(vec![site], known, no_video, &tx).await;
             report.site_ids.clear();
             let _ = tx.send(PostsMsg::Checked(report));
         });
@@ -491,15 +476,15 @@ impl PostsMonitor {
     }
 
     /// The id of the queued post to download next: requested ones first, then Snapchat snaps oldest first since they expire, then the newest post's files in order.
-    /// A paced site gives one only when nothing of it downloads, its wait is over and its account is not being listed again.
+    /// A site gives one only when nothing of it downloads and its wait is over.
     fn next_queued(&self, now: Instant) -> Option<String> {
         let busy: HashSet<SiteId> = self.posts.iter().filter(|p| p.state == PostState::Downloading).map(|p| p.site_id).collect();
         let ready = |p: &Post| -> bool {
             if self.cfg.site(p.site_id).is_some_and(PostSite::is_disabled) {
                 return false;
             }
-            let Some(site) = self.cfg.site(p.site_id).filter(|s| s.paces_downloads()) else { return true };
-            !busy.contains(&site.id) && !self.held(p, now) && self.gates.get(&site.id).is_none_or(|(t, _)| now >= *t)
+            let Some(site) = self.cfg.site(p.site_id) else { return true };
+            !busy.contains(&site.id) && self.gates.get(&site.id).is_none_or(|(t, _)| now >= *t)
         };
         self.posts.iter().filter(|p| p.state == PostState::Queued && ready(p)).min_by_key(|p| order_key(p)).map(|p| p.id.clone())
     }
@@ -517,9 +502,7 @@ impl PostsMonitor {
             return;
         };
         post.state = PostState::Downloading;
-        if site.paces_downloads() {
-            self.gates.remove(&site.id);
-        }
+        self.gates.remove(&site.id);
         let Some(post) = self.post_mut(&id) else { return };
         let (max_mb, max_secs) = if post.manual { (None, None) } else { (site.auto_download_limit_mb, site.auto_download_secs) };
         let post = post.clone();
@@ -594,8 +577,6 @@ impl PostsMonitor {
             ar.lookups.iter().for_each(|l| self.log(l.clone()));
             self.no_video.extend(ar.no_video.iter().cloned());
             let key = (ar.site_id, ar.name.clone());
-            self.refreshing.remove(&key);
-            changed.extend(self.apply_refreshed(&ar.refreshed));
             let Some(site) = self.cfg.site_mut(ar.site_id) else { continue };
             let Some(acct) = site.accounts.iter_mut().find(|a| a.name == ar.name) else { continue };
             let (site_name, backfill, auto) = (site.name.clone(), site.backfill, site.auto_download);
@@ -650,23 +631,6 @@ impl PostsMonitor {
         self.emit_status();
     }
 
-    /// Replaces the direct link of each queued card that a fresh listing shows; returns the ids of the changed cards.
-    fn apply_refreshed(&mut self, links: &[(String, Option<String>)]) -> Vec<String> {
-        let mut changed = Vec::new();
-        for (id, link) in links {
-            let Some(link) = link else { continue };
-            let Some(p) = self.posts.iter_mut().find(|p| p.id == *id && p.state == PostState::Queued) else { continue };
-            if p.video_url.as_ref().is_some_and(|v| v != link) {
-                p.video_url = Some(link.clone());
-                changed.push(id.clone());
-            } else if !p.image_urls.is_empty() && p.image_urls.first() != Some(link) {
-                p.image_urls = vec![link.clone()];
-                changed.push(id.clone());
-            }
-        }
-        changed
-    }
-
     /// Sends the desktop and ntfy notifications the site asks for.
     fn notify_new(&self, site_id: SiteId, account: &str, added: &[Post]) {
         if self.global_notify.disable_notifications {
@@ -693,13 +657,12 @@ impl PostsMonitor {
             return;
         }
         self.downloads = self.downloads.saturating_sub(1);
-        let paced = self.post(id).and_then(|p| self.cfg.site(p.site_id)).filter(|s| s.paces_downloads()).map(|s| (s.id, s.next_download_wait()));
-        if let Some((site_id, wait)) = &paced {
-            self.gates.insert(*site_id, (Instant::now() + *wait, now_secs() + wait.as_secs()));
+        let gate = self.post(id).and_then(|p| self.cfg.site(p.site_id)).map(|s| (s.id, s.next_download_wait()));
+        if let Some((site_id, wait)) = gate {
+            self.gates.insert(site_id, (Instant::now() + wait, now_secs() + wait.as_secs()));
         }
         let mut log = None;
         let mut notice = None;
-        let mut relist: Option<AccountKey> = None;
         let mut replaced: Option<String> = None;
         if let Some(p) = self.post_mut(id) {
             p.has_thumb = out.has_thumb;
@@ -708,14 +671,6 @@ impl PostsMonitor {
             p.hq_want = false;
             if p.state != PostState::Removed {
                 match out.file {
-                    Err(e) if e == runner::LINK_EXPIRED && !p.relisted && paced.is_some() => {
-                        p.relisted = true;
-                        p.state = PostState::Queued;
-                        p.error.clear();
-                        p.error_at = None;
-                        relist = Some((p.site_id, p.account.clone()));
-                        log = Some(format!("Posts: the link of {} expired, listing @{} again", p.id, p.account));
-                    }
                     Err(e) if replacing => {
                         p.state = PostState::Ready;
                         p.error.clear();
@@ -749,14 +704,6 @@ impl PostsMonitor {
                         p.error_at = Some(now_secs());
                     }
                 }
-            }
-        }
-        if let Some(key) = relist {
-            let listable = self.cfg.site(key.0).is_some_and(|s| s.accounts.iter().any(|a| a.enabled && a.name == key.1));
-            if listable {
-                self.refreshing.insert(key.clone(), Instant::now());
-                self.manual.insert(key.clone());
-                self.queue_account_check(key.0, &key.1);
             }
         }
         if let Some(old) = replaced {
@@ -1335,7 +1282,6 @@ mod tests {
                 lookups: Vec::new(),
                 latest_id: latest.map(String::from),
                 backlog: 0,
-                refreshed: Vec::new(),
             }],
         };
         m.on_checked(report(Some("7")));
@@ -1365,7 +1311,6 @@ mod tests {
                 lookups: Vec::new(),
                 latest_id: None,
                 backlog,
-                refreshed: Vec::new(),
             }],
         };
         m.on_checked(report(7));
@@ -1409,7 +1354,7 @@ mod tests {
     }
 
     #[test]
-    fn files_of_a_paced_site_download_one_at_a_time_newest_post_first_in_file_order() {
+    fn files_of_a_site_download_one_at_a_time_newest_post_first_in_file_order() {
         let _sb = Sandbox::new("posts-paced-order");
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let _guard = rt.enter();
@@ -1426,7 +1371,7 @@ mod tests {
     }
 
     #[test]
-    fn a_paced_site_waits_before_its_first_download_and_shows_the_countdown_on_the_next_card_only() {
+    fn a_site_waits_before_its_first_download_and_shows_the_countdown_on_the_next_card_only() {
         let _sb = Sandbox::new("posts-paced-wait");
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let _guard = rt.enter();
@@ -1439,7 +1384,7 @@ mod tests {
         let (_, unix) = *m.gates.get(&id).unwrap();
         assert!(unix >= now_secs() + 45);
         assert_eq!(m.next_queued(now), None);
-        m.update_waits(now);
+        m.update_waits();
         assert_eq!(m.post("p").unwrap().wait_until, Some(unix));
         assert_eq!(m.post("p_2").unwrap().wait_until, None);
         let later = now + Duration::from_secs(200);
@@ -1461,34 +1406,23 @@ mod tests {
     }
 
     #[test]
-    fn an_expired_link_sends_the_account_for_one_new_listing_and_holds_its_cards() {
-        let _sb = Sandbox::new("posts-relist");
+    fn a_site_without_gallery_dl_waits_between_downloads_too() {
+        let _sb = Sandbox::new("posts-plain-wait");
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let _guard = rt.enter();
         let (mut m, _rx) = monitor();
-        m.handle(PostsCommand::AddSite(instagram_site()));
+        m.handle(PostsCommand::AddSite(PostSite { name: "Plain".into(), download_wait_secs: 20, download_jitter_secs: 0, ..Default::default() }));
         let id = m.cfg.sites[0].id;
-        m.handle(PostsCommand::AddAccount { site_id: id, input: "a".into() });
-        let mut card = file_card(id, "p", 900, 1);
-        card.image_urls = vec!["https://cdn.example/a.jpg?oe=1".into()];
+        let mut card = file_card(id, "p", 900, 0);
         card.state = PostState::Downloading;
-        m.posts = vec![card];
+        m.posts = vec![card, file_card(id, "q", 800, 0)];
         m.cancels.insert("p".into(), tokio::spawn(async {}).abort_handle());
-        let out = || DownloadOutcome { file: Err(runner::LINK_EXPIRED.into()), has_thumb: false, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq: false };
-        m.on_downloaded("p", out());
-        let p = m.post("p").unwrap();
-        assert!((p.state, p.relisted) == (PostState::Queued, true));
-        assert!(m.refreshing.contains_key(&(id, "a".to_string())));
-        assert_eq!(m.next_queued(Instant::now() + Duration::from_secs(500)), None);
-        let fresh = vec![("p".to_string(), Some("https://cdn.example/b.jpg?oe=FFFFFFFF".to_string()))];
-        assert_eq!(m.apply_refreshed(&fresh), ["p"]);
-        assert_eq!(m.post("p").unwrap().image_urls, ["https://cdn.example/b.jpg?oe=FFFFFFFF"]);
-        m.refreshing.clear();
-        m.post_mut("p").unwrap().state = PostState::Downloading;
-        m.cancels.insert("p".into(), tokio::spawn(async {}).abort_handle());
-        m.on_downloaded("p", out());
-        assert_eq!(m.post("p").unwrap().state, PostState::Failed);
-        assert!(m.refreshing.is_empty());
+        m.downloads = 1;
+        m.on_downloaded("p", DownloadOutcome { file: Ok("f.mp4".into()), has_thumb: false, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq: false });
+        let now = Instant::now();
+        assert!(m.gates.contains_key(&id));
+        assert_eq!(m.next_queued(now), None);
+        assert_eq!(m.next_queued(now + Duration::from_secs(21)).as_deref(), Some("q"));
     }
 
     fn tiktok_card(site_id: SiteId, id: &str, file: &Path) -> Post {

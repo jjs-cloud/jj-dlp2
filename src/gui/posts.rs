@@ -2,8 +2,7 @@
 
 use super::{prefs, App, Msg};
 use crate::api::{now_secs, CheckEvery, CheckPriority, SiteKey};
-use crate::policy::posts::{device_id_ok, new_device_id, parse_checks, Account, PhotoDownloader, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, VideoDownloader, MAX_GAP_SECS, MIN_INTERVAL_SECS};
-use crate::policy::posts::DEFAULT_TIKWM_GAP_SECS;
+use crate::policy::posts::{device_id_ok, new_device_id, parse_checks, Account, PhotoDownloader, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, VideoDownloader, MIN_INTERVAL_SECS};
 use crate::policy::posts::{DEFAULT_DOWNLOAD_JITTER_SECS, DEFAULT_DOWNLOAD_WAIT_SECS};
 use crate::policy::PolicyCommand;
 use iced::widget::text_editor::{Action, Content, Edit};
@@ -142,8 +141,6 @@ pub struct SiteDraft {
     pub tikwm_fallback: bool,
     /// Seconds after the submit at which tikwm is asked for the result, comma separated; blank uses the default.
     pub tikwm_checks: String,
-    /// Seconds between two requests to tikwm; blank uses the default.
-    pub tikwm_gap: String,
     pub paused: bool,
     pub auto_download: bool,
     pub backfill: bool,
@@ -187,7 +184,6 @@ impl SiteDraft {
             tikwm: site.use_tikwm,
             tikwm_fallback: site.tikwm_fallback,
             tikwm_checks: site.tikwm_checks.clone(),
-            tikwm_gap: site.tikwm_gap_secs.to_string(),
             paused: site.paused,
             auto_download: site.auto_download,
             backfill: site.backfill,
@@ -218,7 +214,7 @@ impl SiteDraft {
             "" => Some(default),
             t => t.parse::<u64>().ok().filter(|n| *n <= MAX_DOWNLOAD_WAIT_SECS),
         };
-        if self.name.trim().is_empty() || self.url_template.trim().is_empty() || self.bad_download_wait() || self.bad_gallery_args() || self.bad_gallery_fast_args() || self.bad_gallery_download_args() || self.bad_device_id() || self.bad_tikwm_checks() || self.bad_tikwm_gap() {
+        if self.name.trim().is_empty() || self.url_template.trim().is_empty() || self.bad_download_wait() || self.bad_gallery_args() || self.bad_gallery_fast_args() || self.bad_gallery_download_args() || self.bad_device_id() || self.bad_tikwm_checks() {
             return None;
         }
         let mut check_every = CheckEvery::default();
@@ -251,7 +247,6 @@ impl SiteDraft {
             use_tikwm: self.tikwm,
             tikwm_fallback: self.tikwm_fallback,
             tikwm_checks: self.tikwm_checks.trim().to_string(),
-            tikwm_gap_secs: self.tikwm_gap.trim().parse().unwrap_or(DEFAULT_TIKWM_GAP_SECS),
             paused: self.paused,
             auto_download: self.auto_download,
             backfill: self.backfill,
@@ -280,7 +275,7 @@ impl SiteDraft {
 
     /// True while the wait or the jitter is filled in with something that is not a number of seconds.
     pub fn bad_download_wait(&self) -> bool {
-        self.gallery_on() && [&self.download_wait, &self.download_jitter].iter().any(|t| !t.trim().is_empty() && t.trim().parse::<u64>().map_or(true, |n| n > MAX_DOWNLOAD_WAIT_SECS))
+        [&self.download_wait, &self.download_jitter].iter().any(|t| !t.trim().is_empty() && t.trim().parse::<u64>().map_or(true, |n| n > MAX_DOWNLOAD_WAIT_SECS))
     }
 
     /// True while the TikTok site's device id is blank or not made of digits only.
@@ -291,12 +286,6 @@ impl SiteDraft {
     /// True while the tikwm check times are filled in but are not increasing whole seconds.
     pub fn bad_tikwm_checks(&self) -> bool {
         !self.tikwm_checks.trim().is_empty() && parse_checks(&self.tikwm_checks).is_err()
-    }
-
-    /// True while the tikwm request gap is filled in with something that is not a number of seconds.
-    pub fn bad_tikwm_gap(&self) -> bool {
-        let t = self.tikwm_gap.trim();
-        !t.is_empty() && t.parse::<u64>().map_or(true, |n| n > MAX_GAP_SECS)
     }
 
     /// True while gallery-dl lists and its listing arguments are filled in without `{url}`.
@@ -600,7 +589,6 @@ pub enum SiteField {
     UseTikwm(bool),
     TikwmFallback(bool),
     TikwmChecks(String),
-    TikwmGap(String),
     Paused(bool),
     AutoDownload(bool),
     Backfill(bool),
@@ -911,7 +899,6 @@ impl App {
             SiteField::UseTikwm(v) => d.tikwm = v,
             SiteField::TikwmFallback(v) => d.tikwm_fallback = v,
             SiteField::TikwmChecks(v) => d.tikwm_checks = v,
-            SiteField::TikwmGap(v) => d.tikwm_gap = v,
             SiteField::Paused(v) => d.paused = v,
             SiteField::AutoDownload(v) => d.auto_download = v,
             SiteField::Backfill(v) => d.backfill = v,

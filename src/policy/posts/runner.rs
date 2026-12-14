@@ -1,4 +1,4 @@
-//! Background work of the Posts monitor: yt-dlp calls, thumbnails and notifications.
+//! Background work of the Posts monitor: yt-dlp calls, downloads, thumbnails and notifications.
 
 use super::model::*;
 use super::PostsMsg;
@@ -13,7 +13,6 @@ use crate::engine::logfile::{self, CmdLog};
 use crate::policy::notify;
 use std::path::{Path, PathBuf};
 use std::collections::HashSet;
-use std::io::Read;
 use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -26,9 +25,7 @@ const M3U8_TIMEOUT: Duration = Duration::from_secs(60);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(1800);
 /// Start of the error `run` returns when a command exceeds its time limit.
 const TIMEOUT_PREFIX: &str = "yt-dlp timed out";
-/// The error of a download whose direct link has expired, which sends its account for a fresh listing.
-pub const LINK_EXPIRED: &str = "The download link has expired";
-/// Log notes from resolving executables and falling back from tikwm, waiting for the monitor to log them.
+/// Log notes from resolving executables and tikwm, waiting for the monitor to log them.
 static NOTES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// The site a running check belongs to, read by the rates tracker.
@@ -40,7 +37,6 @@ struct RateCtx {
 tokio::task_local! {
     static RATE_CTX: RateCtx;
 }
-const THUMB_MAX_BYTES: u64 = 8 * 1024 * 1024;
 const THUMB_BOX: (u32, u32) = (360, 640);
 /// Referer sent when downloading the images of TikTok photo posts.
 const TIKTOK_REFERER: &str = "https://www.tiktok.com/";
@@ -60,14 +56,12 @@ pub struct AccountReport {
     pub error: Option<String>,
     /// A TikTok channel ID that is new or changed, to be stored on the account.
     pub channel_id: Option<String>,
-    /// Log lines about extra work the check did, such as an extra yt-dlp call or a fast check fallback.
+    /// Log lines about extra work the check did, such as a fast check fallback.
     pub lookups: Vec<String>,
     /// The newest post id of a finished full gallery-dl listing, to be stored on the account.
     pub latest_id: Option<String>,
     /// Posts found but left for the next check because the batch was full.
     pub backlog: usize,
-    /// The current direct link of each card id seen in a refreshing listing.
-    pub refreshed: Vec<(String, Option<String>)>,
 }
 
 impl AccountReport {
@@ -83,7 +77,6 @@ impl AccountReport {
             lookups: Vec::new(),
             latest_id: None,
             backlog: 0,
-            refreshed: Vec::new(),
         }
     }
 }
@@ -201,7 +194,7 @@ pub async fn resolve_channel_id(exe: String, user_agent: Option<String>, device_
 }
 
 /// Checks every enabled account of the given sites once, sequentially, reporting each account's start and end on `progress`.
-pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_video: HashSet<String>, refresh: HashSet<(SiteId, String)>, progress: &UnboundedSender<PostsMsg>) -> CycleReport {
+pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_video: HashSet<String>, progress: &UnboundedSender<PostsMsg>) -> CycleReport {
     let mut accounts = Vec::new();
     for site in &sites {
         for acct in site.accounts.iter().filter(|a| a.enabled) {
@@ -210,8 +203,7 @@ pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_vi
             };
             signal(true);
             let ctx = RateCtx { site_id: site.id };
-            let refreshing = refresh.contains(&(site.id, acct.name.clone()));
-            let report = RATE_CTX.scope(ctx, check_account(site, acct, &known, &no_video, refreshing)).await;
+            let report = RATE_CTX.scope(ctx, check_account(site, acct, &known, &no_video)).await;
             signal(false);
             known.extend(report.new_posts.iter().map(|p| p.id.clone()));
             accounts.push(report);
@@ -220,7 +212,7 @@ pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_vi
     CycleReport { site_ids: sites.iter().map(|s| s.id).collect(), accounts }
 }
 
-async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>, no_video: &HashSet<String>, refresh: bool) -> AccountReport {
+async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>, no_video: &HashSet<String>) -> AccountReport {
     let fail = |e: String| AccountReport { error: Some(e), ..AccountReport::blank(site, acct) };
     if site.is_disabled() {
         return fail(format!("{} is disabled in disabled_sites.json", site.name));
@@ -228,7 +220,7 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
     match site.post_lister {
         PostLister::GalleryDl => {
             return match gallerydl::source_of(&acct.url) {
-                Some(source) => check_gallery(site, acct, &source, known, no_video, refresh).await,
+                Some(source) => check_gallery(site, acct, &source, known, no_video).await,
                 None => fail("gallery-dl listing supports X, Instagram and Snapchat profile URLs only".into()),
             };
         }
@@ -263,13 +255,8 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
         let stderr = String::from_utf8_lossy(&out.stderr);
         return fail(error_line(&stderr).unwrap_or_else(|| format!("yt-dlp exited with {}", out.status)));
     }
-    let (mut new_posts, mut lookups) = (Vec::new(), Vec::new());
-    for entry in entries.into_iter().filter(|e| !known.contains(&e.id)) {
-        let (post, lookup) = make_post(site, acct, entry).await;
-        new_posts.push(post);
-        lookups.extend(lookup);
-    }
-    AccountReport { new_posts, channel_id, lookups, ..AccountReport::blank(site, acct) }
+    let new_posts: Vec<Post> = entries.into_iter().filter(|e| !known.contains(&e.id)).map(|e| make_post(site, acct, e)).collect();
+    AccountReport { new_posts, channel_id, ..AccountReport::blank(site, acct) }
 }
 
 /// Checks an X account with the basic HTML scraper: lists its recent posts from the profile page and keeps those yt-dlp finds a video in.
@@ -297,7 +284,6 @@ fn gallery_entry(post: &GalleryPost) -> Entry {
         id: post.id.clone(),
         url: post.url.clone(),
         title: post.card_title(),
-        thumb_url: post.thumb_url(),
         posted_at: post.posted_at,
         duration: None,
         image_urls: Vec::new(),
@@ -320,20 +306,17 @@ fn snap_entry(site: &PostSite, post: &GalleryPost) -> Entry {
     entry
 }
 
-/// One card per file of an X or Instagram post; Instagram cards get no thumbnail link, so the CDN is only asked for the file itself.
-fn file_entries(site: &PostSite, source: &Source, post: &GalleryPost) -> Vec<Entry> {
-    let instagram = matches!(source, Source::Instagram(_));
+/// One card per file of an X or Instagram post.
+fn file_entries(site: &PostSite, post: &GalleryPost) -> Vec<Entry> {
     post.files
         .iter()
         .enumerate()
         .map(|(i, file)| {
             let direct = if file.is_video { site.video_downloader == VideoDownloader::Direct } else { site.photo_downloader == PhotoDownloader::Direct };
-            let thumb_url = file.link.as_deref().filter(|_| !instagram && !file.is_video).map(|l| l.replace("name=orig", "name=small"));
             Entry {
                 id: photo_id(&post.id, file.num as usize),
                 url: post.url.clone(),
                 title: post.file_title(file, i + 1),
-                thumb_url,
                 posted_at: post.posted_at,
                 duration: None,
                 image_urls: if direct && !file.is_video { file.link.clone().into_iter().collect() } else { Vec::new() },
@@ -347,12 +330,11 @@ fn file_entries(site: &PostSite, source: &Source, post: &GalleryPost) -> Vec<Ent
 
 /// Checks an account with gallery-dl: the fast check runs first when on, and the full listing only when the newest post changed.
 /// New posts become one card per file; X videos are first checked by yt-dlp when it is the video downloader.
-/// A `refresh` check skips the fast check and also reports the current links of every listed file.
-async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: &HashSet<String>, no_video: &HashSet<String>, refresh: bool) -> AccountReport {
+async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: &HashSet<String>, no_video: &HashSet<String>) -> AccountReport {
     let mut report = AccountReport::blank(site, acct);
     let fail = |report: AccountReport, e: String| AccountReport { error: Some(e), ..report };
     let log = checker_log(site, acct);
-    if let (Some(cmd), Some(stored), false) = (gallery_fast_cmd(site, &acct.url), acct.latest_id.as_deref(), refresh) {
+    if let (Some(cmd), Some(stored)) = (gallery_fast_cmd(site, &acct.url), acct.latest_id.as_deref()) {
         let out = match run_as(Some((crate::rates::Check::FastListing, crate::rates::Tool::GalleryDl)), site.gallery_dl_exe_or_default(), &cmd, LIST_TIMEOUT, &log).await {
             Ok(o) => o,
             Err(e) => return fail(report, e.replacen(TIMEOUT_PREFIX, "gallery-dl timed out", 1)),
@@ -391,9 +373,6 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
         return fail(report, why);
     }
     let latest = gallerydl::latest_id(&listed);
-    if refresh {
-        report.refreshed = listed.iter().flat_map(GalleryPost::links).collect();
-    }
     let unknown: Vec<GalleryPost> = listed.into_iter().filter(|p| !known.contains(&p.id) && !no_video.contains(&p.id)).collect();
     let (batch, left) = gallerydl::batch(unknown, matches!(source, Source::Snapchat(_)));
     report.backlog = left;
@@ -413,12 +392,10 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
             video_ids.push(post.id.clone());
             Vec::new()
         } else {
-            file_entries(site, source, &post)
+            file_entries(site, &post)
         };
         for entry in entries {
-            let (made, lookup) = make_post(site, acct, entry).await;
-            report.new_posts.push(made);
-            report.lookups.extend(lookup);
+            report.new_posts.push(make_post(site, acct, entry));
         }
     }
     let last_error = check_x_videos(site, acct, source.user(), video_ids, &mut report).await;
@@ -446,9 +423,7 @@ async fn check_x_videos(site: &PostSite, acct: &Account, user: &str, ids: Vec<St
         let stderr = String::from_utf8_lossy(&out.stderr);
         match stdout.lines().find_map(parse_entry) {
             Some(entry) => {
-                let (post, lookup) = make_post(site, acct, Entry { id, url, ..entry }).await;
-                report.new_posts.push(post);
-                report.lookups.extend(lookup);
+                report.new_posts.push(make_post(site, acct, Entry { id, url, ..entry }));
             }
             None if stderr.contains("No video could be found") => report.no_video.push(id),
             None => last_error = Some(error_line(&stderr).unwrap_or_else(|| format!("yt-dlp exited with {}", out.status))),
@@ -457,30 +432,9 @@ async fn check_x_videos(site: &PostSite, acct: &Account, user: &str, ids: Vec<St
     last_error
 }
 
-/// Builds a post from a listed entry, filling missing details and fetching its thumbnail; also returns a log line when it needed an extra yt-dlp call.
-async fn make_post(site: &PostSite, acct: &Account, mut entry: Entry) -> (Post, Option<String>) {
-    let mut lookup = None;
-    if (entry.thumb_url.is_none() || entry.title.is_empty()) && site.looks_up_missing_details() && entry.num == 0 {
-        let missing = match (entry.thumb_url.is_none(), entry.title.is_empty()) {
-            (true, true) => "thumbnail and title",
-            (true, false) => "thumbnail",
-            _ => "title",
-        };
-        lookup = Some(format!("Posts: {} @{}: {missing} missing for {}, running an extra yt-dlp call", site.name, acct.name, entry.id));
-        if let Some(full) = fetch_info(site, &entry.url, &checker_log(site, acct)).await {
-            entry.thumb_url = entry.thumb_url.or(full.thumb_url);
-            entry.posted_at = entry.posted_at.or(full.posted_at);
-            entry.duration = entry.duration.or(full.duration);
-            if entry.title.is_empty() {
-                entry.title = full.title;
-            }
-        }
-    }
-    let has_thumb = match entry.thumb_url.clone() {
-        Some(url) => fetch_thumbnail(url, site.user_agent(), entry.id.clone()).await,
-        None => false,
-    };
-    let post = Post {
+/// Builds a post from a listed entry.
+fn make_post(site: &PostSite, acct: &Account, entry: Entry) -> Post {
+    Post {
         id: entry.id,
         site_id: site.id,
         account: acct.name.clone(),
@@ -489,42 +443,12 @@ async fn make_post(site: &PostSite, acct: &Account, mut entry: Entry) -> (Post, 
         posted_at: entry.posted_at,
         duration: entry.duration,
         found_at: now_secs(),
-        has_thumb,
         image_urls: entry.image_urls,
         video_url: entry.video_url,
         num: entry.num,
         photo: entry.photo,
         ..Default::default()
-    };
-    (post, lookup)
-}
-
-/// Full metadata of one post, or `None` when yt-dlp could not read it.
-async fn fetch_info(site: &PostSite, url: &str, log: &CmdLog) -> Option<Entry> {
-    let out = run(site.exe_or_default(), &info_cmd(site, url), INFO_TIMEOUT, log).await.ok()?;
-    String::from_utf8_lossy(&out.stdout).lines().find_map(parse_entry)
-}
-
-/// Downloads a thumbnail and stores a resized JPEG; true on success.
-async fn fetch_thumbnail(url: String, user_agent: Option<String>, id: String) -> bool {
-    tokio::task::spawn_blocking(move || {
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(10))
-            .timeout_read(Duration::from_secs(20))
-            .build();
-        let mut req = agent.get(&url);
-        if let Some(ua) = user_agent.as_deref().filter(|u| !u.trim().is_empty()) {
-            req = req.set("User-Agent", ua.trim());
-        }
-        let Ok(resp) = req.call() else { return false };
-        let mut buf = Vec::new();
-        if resp.into_reader().take(THUMB_MAX_BYTES).read_to_end(&mut buf).is_err() {
-            return false;
-        }
-        save_thumbnail(&buf, &id)
-    })
-    .await
-    .unwrap_or(false)
+    }
 }
 
 /// Decodes image bytes, shrinks them and writes the post's thumbnail file.
@@ -706,7 +630,7 @@ async fn save_photo_post(site: &PostSite, post: &Post, folder: &Path, urls: Vec<
         Ok(Ok(images)) => images,
         Ok(Err(ImageError::TooLarge)) if max_mb.is_some() => return Some(fail("Over the size limit for auto-downloads".into(), true)),
         Ok(Err(ImageError::TooLarge)) => return Some(fail("The images are larger than 500 MB".into(), false)),
-        Ok(Err(ImageError::Failed(e))) => return Some(fail(expired_or(site, e), false)),
+        Ok(Err(ImageError::Failed(e))) => return Some(fail(e, false)),
         Err(_) if max_secs.is_some() => return Some(fail("Over the time limit for auto-downloads".into(), true)),
         Err(_) => return Some(fail(format!("{TIMEOUT_PREFIX} after {}s", limit.as_secs()), false)),
     };
@@ -782,7 +706,7 @@ async fn save_video(site: &PostSite, post: &Post, folder: &Path, url: String, ma
         Ok(Ok(())) => {}
         Ok(Err(ImageError::TooLarge)) if max_mb.is_some() => return fail("Over the size limit for auto-downloads".into(), true),
         Ok(Err(ImageError::TooLarge)) => return fail("The video is larger than 2 GB".into(), false),
-        Ok(Err(ImageError::Failed(e))) => return fail(expired_or(site, e), false),
+        Ok(Err(ImageError::Failed(e))) => return fail(e, false),
         Err(_) if max_secs.is_some() => return fail("Over the time limit for auto-downloads".into(), true),
         Err(_) => return fail(format!("{TIMEOUT_PREFIX} after {}s", limit.as_secs()), false),
     }
@@ -792,8 +716,7 @@ async fn save_video(site: &PostSite, post: &Post, folder: &Path, url: String, ma
 
 /// Downloads a TikTok video in high quality through tikwm; waiting for tikwm does not count against the time limit.
 async fn download_tikwm(site: &PostSite, post: &Post, folder: &Path, max_mb: Option<u64>, max_secs: Option<u64>) -> DownloadOutcome {
-    let gap = Duration::from_secs(site.tikwm_gap_secs);
-    match tikwm::resolve(&post.id, &site.tikwm_check_times(), gap).await {
+    match tikwm::resolve(&post.id, &site.tikwm_check_times()).await {
         Ok(link) => {
             let saved = save_video(site, post, folder, link, max_mb, max_secs).await;
             DownloadOutcome { hq: saved.file.is_ok(), ..saved }
@@ -806,7 +729,7 @@ async fn download_tikwm(site: &PostSite, post: &Post, folder: &Path, max_mb: Opt
 }
 
 /// Queues a line for the Log tab.
-fn note(line: String) {
+pub(super) fn note(line: String) {
     if let Ok(mut notes) = NOTES.lock() {
         notes.push(line);
     }
@@ -881,36 +804,10 @@ fn gallery_route(site: &PostSite, post: &Post) -> bool {
     gallerydl::is_snap_story_url(&post.url) || post.photo || site.video_downloader != VideoDownloader::YtDlp
 }
 
-/// The expiry time in the hex `oe=` parameter of a CDN link.
-fn expiry_of(url: &str) -> Option<u64> {
-    let query = url.split_once('?')?.1;
-    let value = query.split('&').find_map(|kv| kv.strip_prefix("oe="))?;
-    u64::from_str_radix(value.split('#').next()?, 16).ok()
-}
-
-/// True when the card's direct link is past the expiry time in the link.
-fn link_expired(post: &Post) -> bool {
-    let link = post.video_url.as_deref().or_else(|| post.image_urls.first().map(String::as_str));
-    link.and_then(expiry_of).is_some_and(|t| t <= now_secs())
-}
-
-/// The error of a download that got 403 or 410 from a listed link.
-fn looks_expired(error: &str) -> bool {
-    error.contains("status code 403") || error.contains("status code 410")
-}
-
-/// `error`, or `LINK_EXPIRED` when a gallery-dl listed site's link was refused as expired.
-fn expired_or(site: &PostSite, error: String) -> String {
-    if site.paces_downloads() && looks_expired(&error) { LINK_EXPIRED.to_string() } else { error }
-}
-
 async fn download_post(site: PostSite, post: Post, global_dir: String, max_mb: Option<u64>, max_secs: Option<u64>) -> DownloadOutcome {
     let folder = site.output_folder(&global_dir);
     if site.is_disabled() {
         return DownloadOutcome { file: Err(format!("{} is disabled in disabled_sites.json", site.name)), has_thumb: post.has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq: false };
-    }
-    if site.paces_downloads() && link_expired(&post) {
-        return DownloadOutcome { file: Err(LINK_EXPIRED.into()), has_thumb: post.has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq: false };
     }
     if gallery_route(&site, &post) {
         return download_gallery(&site, &post, &folder, max_mb, max_secs).await;
@@ -1030,30 +927,10 @@ pub async fn send_notification(msg: notify::Message, targets: notify::Targets, f
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gallerydl::{GalleryFile, Source};
+    use gallerydl::GalleryFile;
 
     fn post_with_files(files: Vec<GalleryFile>) -> GalleryPost {
         GalleryPost { id: "77".into(), url: "https://www.instagram.com/p/x/".into(), text: "hi".into(), files, ..Default::default() }
-    }
-
-    #[test]
-    fn expiry_is_read_from_the_oe_parameter() {
-        assert_eq!(expiry_of("https://cdn.example/a.jpg?stp=x&oe=6B191E7F&_nc=1"), Some(0x6B191E7F));
-        assert_eq!(expiry_of("https://cdn.example/a.jpg?oe=zz"), None);
-        assert_eq!(expiry_of("https://cdn.example/a.jpg"), None);
-        let old = Post { image_urls: vec!["https://cdn.example/a.jpg?oe=1".into()], ..Default::default() };
-        assert!(link_expired(&old));
-        let fresh = Post { video_url: Some("https://cdn.example/a.mp4?oe=FFFFFFFF".into()), ..Default::default() };
-        assert!(!link_expired(&fresh));
-    }
-
-    #[test]
-    fn refused_links_count_as_expired_only_on_paced_sites() {
-        let insta = PostSite::from_preset(Preset::Instagram);
-        let tiktok = PostSite::from_preset(Preset::Tiktok);
-        let error = "could not download an image: https://x/a.jpg: status code 403".to_string();
-        assert_eq!(expired_or(&insta, error.clone()), LINK_EXPIRED);
-        assert_eq!(expired_or(&tiktok, error.clone()), error);
     }
 
     #[test]
@@ -1063,11 +940,11 @@ mod tests {
             GalleryFile { num: 1, is_video: false, link: Some("https://cdn.example/a.jpg".into()) },
             GalleryFile { num: 2, is_video: true, link: Some("https://cdn.example/b.mp4".into()) },
         ];
-        let entries = file_entries(&site, &Source::Instagram("a".into()), &post_with_files(files));
+        let entries = file_entries(&site, &post_with_files(files));
         let ids: Vec<&str> = entries.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(ids, ["77", "77_2"]);
         assert_eq!(entries[0].image_urls, ["https://cdn.example/a.jpg"]);
-        assert_eq!((entries[0].num, entries[0].photo, entries[0].thumb_url.clone()), (1, true, None));
+        assert_eq!((entries[0].num, entries[0].photo), (1, true));
         assert_eq!(entries[1].video_url.as_deref(), Some("https://cdn.example/b.mp4"));
         assert_eq!(entries[1].title, "hi (2/2)");
     }
@@ -1077,7 +954,7 @@ mod tests {
         let mut site = PostSite::from_preset(Preset::Instagram);
         site.photo_downloader = PhotoDownloader::GalleryDl;
         let files = vec![GalleryFile { num: 1, is_video: false, link: Some("https://cdn.example/a.jpg".into()) }];
-        let entries = file_entries(&site, &Source::Instagram("a".into()), &post_with_files(files));
+        let entries = file_entries(&site, &post_with_files(files));
         assert!(entries[0].image_urls.is_empty() && entries[0].video_url.is_none() && entries[0].photo);
         let card = Post { url: "https://www.instagram.com/p/x/".into(), photo: true, num: 1, ..Default::default() };
         assert!(gallery_route(&site, &card));

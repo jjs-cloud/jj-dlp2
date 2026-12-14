@@ -1,6 +1,6 @@
 //! Reads gallery-dl's JSON listing of an X/Twitter, Instagram or Snapchat account into posts.
 
-use super::model::{photo_id, photo_title};
+use super::model::photo_title;
 use super::xprofile::{self, host_is};
 use serde_json::Value;
 
@@ -29,8 +29,6 @@ pub struct GalleryPost {
     pub has_video: bool,
     /// Image links in order; full size for X, as listed for Instagram.
     pub photos: Vec<String>,
-    /// A preview image link, when the listing gives one.
-    pub thumb: Option<String>,
     /// A video link to download directly, when the listing gives one.
     pub video: Option<String>,
     /// The file's 1-based position in its post when the listing gives one; 0 otherwise.
@@ -53,14 +51,6 @@ impl GalleryPost {
         photo_title(base, n, self.files.len())
     }
 
-    /// Each card id of the post with its current direct link.
-    pub fn links(&self) -> Vec<(String, Option<String>)> {
-        if self.files.is_empty() {
-            return vec![(self.id.clone(), self.video.clone().or_else(|| self.photos.first().cloned()))];
-        }
-        self.files.iter().map(|f| (photo_id(&self.id, f.num as usize), f.link.clone())).collect()
-    }
-
     /// True when the post has any file to download.
     pub fn has_media(&self) -> bool {
         self.has_video || !self.photos.is_empty()
@@ -74,11 +64,6 @@ impl GalleryPost {
             (true, true) => "Video post".to_string(),
             (true, false) => "Photo post".to_string(),
         }
-    }
-
-    /// A small preview image link for the card thumbnail.
-    pub fn thumb_url(&self) -> Option<String> {
-        self.thumb.clone().or_else(|| self.photos.first().map(|p| p.replace("name=orig", "name=small")))
     }
 }
 
@@ -239,9 +224,6 @@ fn add_instagram(posts: &mut Vec<GalleryPost>, user: &str, url: Option<&str>, me
         ..Default::default()
     });
     let Some(url) = url else { return };
-    if post.thumb.is_none() {
-        post.thumb = text("display_url").map(str::to_string);
-    }
     let video = url.starts_with("ytdl:") || meta.get("video_url").is_some_and(Value::is_string);
     let num = file_num(meta, post.files.len());
     if video {
@@ -426,7 +408,7 @@ mod tests {
         let reel = &posts[0];
         assert_eq!((reel.id.as_str(), reel.has_video, reel.photos.is_empty()), ("4038410096173639033", true, true));
         assert_eq!((reel.url.as_str(), reel.posted_at), ("https://www.instagram.com/reel/DgLUJYHx-V5/", Some(1795636042)));
-        assert_eq!((reel.card_title().as_str(), reel.thumb_url().as_deref()), ("I knowwww", Some("https://cdn.example/reel.jpg")));
+        assert_eq!(reel.card_title().as_str(), "I knowwww");
         let carousel = &posts[1];
         assert_eq!((carousel.has_video, carousel.photos.len(), carousel.card_title().as_str()), (false, 2, "Barbie"));
         assert_eq!(carousel.posted_at, Some(1795383370));
@@ -439,8 +421,6 @@ mod tests {
         assert_eq!(video.card_title(), "Video post");
         assert_eq!(GalleryPost::default().card_title(), "Photo post");
         assert!(!GalleryPost::default().has_media());
-        let photo = GalleryPost { photos: vec!["https://pbs.twimg.com/media/A?format=jpg&name=orig".into()], ..Default::default() };
-        assert_eq!(photo.thumb_url().as_deref(), Some("https://pbs.twimg.com/media/A?format=jpg&name=small"));
     }
 
     #[test]
@@ -531,12 +511,11 @@ mod tests {
         assert_eq!(posts.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["S1", "S2", "S3"]);
         let video = &posts[0];
         assert_eq!((video.has_video, video.photos.is_empty(), video.video.as_deref(), video.num), (true, true, Some("https://cdn.example/v1"), 1));
-        assert_eq!((video.url.as_str(), video.posted_at, video.thumb.as_deref()), ("https://www.snapchat.com/@charli/S1", Some(1796103170), None));
+        assert_eq!((video.url.as_str(), video.posted_at), ("https://www.snapchat.com/@charli/S1", Some(1796103170)));
         let photo = &posts[1];
         assert_eq!((photo.has_video, photo.video.as_deref(), photo.num), (false, None, 2));
         assert_eq!(photo.photos, ["https://cdn.example/i2"]);
         assert!(photo.has_media() && video.has_media());
-        assert_eq!(posts[2].thumb_url().as_deref(), Some("https://cdn.example/i3"));
     }
 
     #[test]
@@ -585,8 +564,6 @@ mod tests {
         let links: Vec<(u32, bool, Option<&str>)> = carousel.files.iter().map(|f| (f.num, f.is_video, f.link.as_deref())).collect();
         assert_eq!(links, [(1, false, Some("https://cdn.example/a.jpg")), (2, false, Some("https://cdn.example/b.jpg"))]);
         assert_eq!(carousel.file_title(&carousel.files[1], 2), "Barbie (2/2)");
-        let ids: Vec<String> = carousel.links().into_iter().map(|(id, _)| id).collect();
-        assert_eq!(ids, ["4036290719198961422", "4036290719198961422_2"]);
     }
 
     #[test]

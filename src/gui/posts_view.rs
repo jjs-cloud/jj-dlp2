@@ -670,11 +670,11 @@ impl App {
             cell(photo_picker.into(), Length::FillPortion(1)),
             cell(video_picker.into(), Length::FillPortion(1)),
             cell(
-                input_when("Seconds to wait between downloads", &posts::DEFAULT_DOWNLOAD_WAIT_SECS.to_string(), &d.download_wait, SiteField::DownloadWait, d.bad_download_wait(), gallery),
+                input("Seconds to wait between downloads", &posts::DEFAULT_DOWNLOAD_WAIT_SECS.to_string(), &d.download_wait, SiteField::DownloadWait, d.bad_download_wait()),
                 Length::FillPortion(1),
             ),
             cell(
-                input_when("Up to this many random extra seconds", &posts::DEFAULT_DOWNLOAD_JITTER_SECS.to_string(), &d.download_jitter, SiteField::DownloadJitter, d.bad_download_wait(), gallery),
+                input("Up to this many random extra seconds", &posts::DEFAULT_DOWNLOAD_JITTER_SECS.to_string(), &d.download_jitter, SiteField::DownloadJitter, d.bad_download_wait()),
                 Length::FillPortion(1),
             ),
         ]
@@ -761,17 +761,6 @@ impl App {
         ]
         .spacing(2)
         .into();
-        let tikwm_gap: Element<'a, Msg> = column![
-            muted(&s, "Seconds between tikwm requests"),
-            text_input(&posts::DEFAULT_TIKWM_GAP_SECS.to_string(), &d.tikwm_gap)
-                .on_input(edit(SiteField::TikwmGap))
-                .padding(5)
-                .size(13)
-                .width(110.0)
-                .style(skin::input_required(s, d.bad_tikwm_gap())),
-        ]
-        .spacing(2)
-        .into();
         let tiktok_row = Row::new()
             .spacing(16)
             .push(toggle("Use TikTok Photos scraper", d.tiktok_photos, SiteField::TiktokPhotos))
@@ -780,7 +769,6 @@ impl App {
             .push(toggle("Resolve TikTok videos with tikwm (HQ)", d.tikwm, SiteField::UseTikwm))
             .push(toggle("Fall back to yt-dlp if tikwm fails", d.tikwm_fallback, SiteField::TikwmFallback))
             .push(tikwm_checks)
-            .push(tikwm_gap)
             .wrap()
             .vertical_spacing(6);
 
