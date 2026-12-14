@@ -141,6 +141,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Config problem banner - Warns when a settings file cannot be loaded, keeps a `.bad` copy of the broken files and does not save until you choose **Start fresh** (see [Config problems](#config-problems))
 - Site defaults - Most Site card fields can be left blank to use the default shown in the field (see [Site defaults](#site-defaults))
 - Window icon - Shown in the title bar and the taskbar
+    - Windows - The icon is also built into `jj-dlp.exe`, so Explorer, pinned taskbar buttons and the greyed "Not responding" window of a frozen jj-dlp show it instead of the default Windows icon
     - Linux - jj-dlp adds a launcher entry and an icon file under `~/.local/share` at launch, so desktops that take the icon from a launcher entry show it (see [Settings](#settings))
 - Centered window - Opens in the center of the screen, and opens smaller when the window would not fit the screen, such as with a large display scale setting (see [Settings tab](#settings-tab))
 - Version number - Shown beside the jj-dlp title at the top of the window
@@ -1885,8 +1886,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Values are saved when you release the slider
         - Lowering it removes the oldest messages from the tab. The saved history in `ui.log.txt` is not changed
         - Red words, Amber words and Green words - Lists of words, separated by `|`, that color the messages of the Engine sub-tab (see [Log tab](#log-tab)). Changes apply and are saved as you type
-        - Red not words, Amber not words and Green not words - Lists of words, separated by `|`, that stop a message from getting that color. 
-        - A message that contains any word of a list, and none of that color's not words, is colored with it. The match is not case sensitive. If a message matches more than one color, red wins over amber and amber over green. A message that a not word keeps out of one color can still get a lower one
+        - Red not words, Amber not words and Green not words - Lists of words, separated by `|`, that stop a message from getting that color. The default Red not words list is `reset:`, so a message that contains `reset:` is never red
+        - A message that contains any word of a list, and none of that color's not words, is colored with it. The match is not case sensitive. If a message matches more than one color, red wins over amber and amber over green. A message that a not word keeps out of one color can still get a lower one, so a message with `reset:` is amber by default
         - Empty entries are ignored, and an empty list colors nothing
         - Reset colors button - Shown in the card header. Sets the six lists back to their defaults
     - When the window is at least 1000 px wide, the Compact view, Log and Graphics cards are shown in the left column, beside the Display, Updates, Startup, Window and Checking outline cards in the right column. When it is narrower, the cards are stacked
