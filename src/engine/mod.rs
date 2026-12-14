@@ -897,7 +897,7 @@ impl Engine {
             .to_string();
         let url = if entry.webpage_url.is_empty() { streamer.url.clone() } else { entry.webpage_url.clone() };
         let template = self.recorder_overrides.get(&streamer_id).map_or_else(|| site.recorder_or_default(), String::as_str);
-        let args = template::expand(template, "url", &[url]);
+        let args = template::expand_yt_dlp_dir(template::expand(template, "url", &[url]));
         let log_path = |on: bool, kind: &str| on.then(|| logfile::stream_path(&site.name, &streamer.name, kind));
         let exe = exepath::resolve(site.exe_or_default());
         if let Some(note) = exe.note {

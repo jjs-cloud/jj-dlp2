@@ -307,7 +307,7 @@ async fn exec_ytdlp(
     kind: CheckOutput,
     internal: &UnboundedSender<Internal>,
 ) -> Result<YtdlpRun, String> {
-    let args = template::expand(snap.site.checker_or_default(), "urls", urls);
+    let args = template::expand_yt_dlp_dir(template::expand(snap.site.checker_or_default(), "urls", urls));
     let track = crate::rates::begin(live_key(snap, slot, crate::rates::Tool::YtDlp), urls.len());
     let exe = exepath::resolve(snap.site.exe_or_default());
     if let Some(note) = exe.note {

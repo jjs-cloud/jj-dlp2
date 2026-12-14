@@ -1385,6 +1385,14 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Updating - A new version of the app resets the TikTok site's listing and download arguments to the template values once, which also replaces any change you made to them (see [Settings](#settings))
 - A custom site can use `{secUid}`, `{deviceID}` and `{yt_dlp_dir}` in its arguments, but its device ID cannot be edited, because the field is for the TikTok site only
 
+### TikTok live plugin
+
+- TikTok live plugin - The yt-dlp plugin in `yt-dlp-custom/jj-tiktok-live` that the **Tiktok** Livestreams template uses to check and record TikTok livestreams
+    - It replaces yt-dlp's own TikTok live extractor. It reads TikTok's `api-live/user/room` address only, and takes the stream links from the normal and the HEVC stream data. Without a room ID in the URL, it gets the ID from the profile page
+    - It prefers FLV streams over HLS streams
+    - It is loaded with `--plugin-dirs \"{yt_dlp_dir}/yt-dlp-custom\"` in the template's checker and recorder arguments. The `yt-dlp-custom` folder is the one next to the bundled yt-dlp executable, shared with the TikTok feed plugin (see [TikTok feed plugin](#tiktok-feed-plugin)). The app ships it in `bin/yt-dlp/windows`, `bin/yt-dlp/linux` and `bin/yt-dlp/macos`
+    - Without the plugin folder, or without the argument, yt-dlp's own TikTok live extractor is used
+
 ### TikTok photos scraper
 
 - TikTok photos scraper - Saves the pictures of a TikTok photo post, which yt-dlp does not download (yt-dlp only saves the post's sound)
@@ -1689,7 +1697,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Site list - Chooses the site whose Site card is shown. Shown at the top of the page, above the Site card
         - It lists every site you have set up and every site template that has no site yet, followed by **New site**
         - Site templates - Pre-created settings for some popular sites. A template does not need to be chosen before streamers can be added. Its site is created when the first streamer is added to it from the Livestreams tab, and choosing the template here is for editing the site's settings first (see [Livestreams tab](#livestreams-tab))
-        - A template fills in the site name, URL template, checker arguments, recorder arguments, site color and the interrupt and error patterns. Every other field is left blank, so it uses the default (see [Site defaults](#site-defaults)). **Quick check ended streams** is on in every template. The **Youtube** template also fills in **Check every, while live (seconds)** (900 seconds). The **Twitter/X** template also fills in **Check every** (300 seconds), **Check every, while live (seconds)** (900 seconds), **Stream checker** and the gallery-dl arguments (see [Twitter/X livestreams](#twitterx-livestreams))
+        - A template fills in the site name, URL template, checker arguments, recorder arguments, site color and the interrupt and error patterns. Every other field is left blank, so it uses the default (see [Site defaults](#site-defaults)). **Quick check ended streams** is on in every template. The **Youtube** template also fills in **Check every, while live (seconds)** (900 seconds). The **Twitter/X** template also fills in **Check every** (300 seconds), **Check every, while live (seconds)** (900 seconds), **Stream checker** and the gallery-dl arguments (see [Twitter/X livestreams](#twitterx-livestreams)). The **Tiktok** template adds `--plugin-dirs "{yt_dlp_dir}/yt-dlp-custom"` to its checker and recorder arguments, which loads the TikTok live plugin (see [TikTok live plugin](#tiktok-live-plugin))
         - Choosing a template that has no site yet adds the site and shows its Site card
         - Choosing a template for a site that already exists does not add a second site (names are compared ignoring case). The Site card of the existing site is shown instead
         - While no site is chosen, such as before any site has been added, the list shows `Site` and no Site card is shown
@@ -1746,7 +1754,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 																																							 
         - Name restarted recordings _partN - Names a recording that starts again during the same stream with the next `_partN` (see [Auto-suffix](#auto-suffix)). A streamer's own setting can override it. Shown beside **Consider a stream ended after (minutes)**
         - Path to yt-dlp executable - The full path to yt-dlp, just `yt-dlp` if it is on your `PATH`, or a relative path such as `bin\yt-dlp\windows\yt-dlp.exe` (see [yt-dlp path](#yt-dlp-path)). Leave blank to use the bundled yt-dlp for your platform. The hint shows the path that will be used
-        - yt-dlp checker arguments ( {urls} = list of streamer's URL ) - The yt-dlp arguments or options to pass when checking for livestreams. Shown to the left of **gallery-dl checker arguments**. Leave blank to use `--verbose --print-traffic --dump-json {urls}`
+        - yt-dlp checker arguments ( {urls} = list of streamer's URL, {yt_dlp_dir} = yt-dlp folder ) - The yt-dlp arguments or options to pass when checking for livestreams. Shown to the left of **gallery-dl checker arguments**. Leave blank to use `--verbose --print-traffic --dump-json {urls}`
             - **Copy** button - Shown to the right of the box. Copies the hint while the box is blank, and otherwise the text that is in the box
             - The output format is detected from the arguments. `--dump-json` (or `-j`) reads one JSON line per live stream, and `--simulate` (or `-s`) reads the lines printed by `--print`. If both are present, `--dump-json` is used
             - A warning is shown under the row when the arguments have neither, because no live streams can be detected without one of them (see [Problems](#problems))
@@ -1758,7 +1766,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - gallery-dl checker arguments ( {url} = streamer's profile URL ) - The gallery-dl arguments that list a streamer's profile posts, with `{url}` where the profile URL goes, without a trailing `/` or `/tweets` (nothing is added to it, so write `{url}/tweets`). Shown to the right of **yt-dlp checker arguments**. The listing must be printed with `--dump-json`. Required while **Stream checker** is **gallery-dl**, and there is no default: the field has a red border, and Save changes (or Add site) is unavailable, while it has no `{url}`. Blank and turned off while **Stream checker** is **yt-dlp**
             - **Copy** button - Shown to the right of the box. Copies the text that is in the box, which is nothing while the box is blank or turned off. It stays available in both cases
             - Use `-o cards=ytdl` so a post that only holds a livestream card is listed, and `--post-range 1-3` to list only the newest 3 posts
-        - yt-dlp recorder arguments ( {url} = the streamer's URL ) - The yt-dlp arguments or options to pass when downloading a livestream. Leave blank to use the default`
+        - yt-dlp recorder arguments ( {url} = the streamer's URL, {yt_dlp_dir} = yt-dlp folder ) - The yt-dlp arguments or options to pass when downloading a livestream. Leave blank to use the default`
             - **Copy** button - Shown to the right of the box. Copies the hint while the box is blank, and otherwise the text that is in the box
             - A warning is shown under the field when `--no-part` is missing, because the recording file cannot be verified without it. Not shown while the field is blank, because the default has `--no-part` (see [Recording file checks](#recording-file-checks))
         - Output folder - The path to save the livestream file. Leave blank to use the global output folder, and the hint shows the full path of the global output folder
@@ -1908,6 +1916,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - A blank checker or recorder command uses its default (see [Site defaults](#site-defaults))
     - `{urls}` - In the checker command, replaced by every streamer URL of the site, one argument each. If it is left out, the URLs are added at the end
     - `{url}` - In the recorder command, replaced by the streamer's stream URL. If it is left out, the URL is added at the end
+    - `{yt_dlp_dir}` - In the checker and recorder commands, replaced by the folder of the bundled yt-dlp executable (`bin/yt-dlp/windows`, `bin/yt-dlp/linux` or `bin/yt-dlp/macos`), for example `--plugin-dirs "{yt_dlp_dir}/yt-dlp-custom"`
     - jj-dlp adds its own `--print-to-file` options to the end of the recorder command when a recording starts, for the recording file checks (see [Recording file checks](#recording-file-checks))
     - jj-dlp also adds an `--output` option to the end of the recorder command when recording subfolders are used, and from the second part of a recording (see [Recording subfolders](#recording-subfolders) and [Split recordings](#split-recordings))
 - Recorders run with the output folder as their working directory, so relative `--output` templates save there

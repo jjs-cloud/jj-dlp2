@@ -2860,7 +2860,7 @@ impl App {
             row![
                 cell(
                     with_copy(
-                        "yt-dlp checker arguments ( {urls} = list of streamer's URL )",
+                        "yt-dlp checker arguments ( {urls} = list of streamer's URL, {yt_dlp_dir} = yt-dlp folder )",
                         field(DEFAULT_CHECKER_ARGS, &d.checker, DraftField::Checker),
                         &d.checker,
                         DEFAULT_CHECKER_ARGS,
@@ -2885,7 +2885,7 @@ impl App {
         }
 
         let mut recorder_col = column![with_copy(
-            "yt-dlp recorder arguments ( {url} = the streamer's URL )",
+            "yt-dlp recorder arguments ( {url} = the streamer's URL, {yt_dlp_dir} = yt-dlp folder )",
             field(DEFAULT_RECORDER_ARGS, &d.recorder, DraftField::Recorder),
             &d.recorder,
             DEFAULT_RECORDER_ARGS,

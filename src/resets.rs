@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 21;
+pub const CONFIG_REV: u32 = 22;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -125,6 +125,9 @@ pub const RESETS: &[Reset] = &[
     Reset::always(20, Key::Posts(PostsField::CheckerArgs)).site(SiteKey::Tiktok),
     // Sets the Youtube Livestreams site's live check interval to 900 seconds (the template value).
     Reset::always(21, Key::Live(LiveField::CheckEveryLive)).site(SiteKey::Youtube),
+    // Sets the TikTok Livestreams site's checker and recorder arguments to the template values (loads the jj-tiktok-live plugin).
+    Reset::always(22, Key::Live(LiveField::CheckerArgs)).site(SiteKey::Tiktok),
+    Reset::always(22, Key::Live(LiveField::RecorderArgs)).site(SiteKey::Tiktok),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -935,6 +938,24 @@ mod tests {
         assert_eq!(rs.len(), 1);
         reset_settings(&mut s, &rs);
         assert_eq!((s.sites[0].check_every_live, s.sites[1].check_every_live), (Some(900), Some(60)));
+    }
+
+    #[test]
+    fn rev_22_sets_the_tiktok_live_arguments_only() {
+        let mut tt = site("My TikTok");
+        tt.site_key = SiteKey::Tiktok.slug().into();
+        tt.checker_args = "--old {urls}".into();
+        tt.recorder_args = "--old {url}".into();
+        let mut mine = site("Mine");
+        mine.checker_args = "--mine {urls}".into();
+        let mut s = settings_with(vec![tt, mine]);
+        let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 22).collect();
+        assert_eq!(rs.len(), 2);
+        reset_settings(&mut s, &rs);
+        let want = new_site(Preset::Tiktok);
+        assert_eq!((s.sites[0].checker_args.as_str(), s.sites[0].recorder_args.as_str()), (want.checker_args.as_str(), want.recorder_args.as_str()));
+        assert!(want.checker_args.contains("{yt_dlp_dir}/yt-dlp-custom") && want.recorder_args.contains("{yt_dlp_dir}/yt-dlp-custom"));
+        assert_eq!(s.sites[1].checker_args, "--mine {urls}");
     }
 
     #[test]

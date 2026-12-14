@@ -85,8 +85,8 @@ pub fn new_site(preset: Preset) -> NewSite {
         Preset::Tiktok => (
             "Tiktok",
             "https://tiktok.com/@{username}/live",
-            "--verbose --print-traffic --cookies-from-browser firefox --dump-json {urls}",
-            r#"--cookies-from-browser firefox --downloader ffmpeg --no-part --retries 0 --output "%(uploader)s %(epoch>%Y-%m-%d %H_%M_%S)s.%(ext)s" {url}"#,
+            r#"--verbose --print-traffic --cookies-from-browser firefox --plugin-dirs "{yt_dlp_dir}/yt-dlp-custom" --dump-json {urls}"#,
+            r#"--cookies-from-browser firefox --plugin-dirs "{yt_dlp_dir}/yt-dlp-custom" --downloader ffmpeg --no-part --retries 0 --output "%(uploader)s %(epoch>%Y-%m-%d %H_%M_%S)s.%(ext)s" {url}"#,
             "#25F4EE",
         ),
         Preset::Chaturbate => (
@@ -192,6 +192,14 @@ mod tests {
         assert_eq!(site.interval_for(CheckPriority::Normal), LIVE_INTERVAL_DEFAULTS[2]);
         assert_eq!(site.checker_or_default(), DEFAULT_CHECKER_ARGS);
         assert_eq!(site.exe_or_default(), DEFAULT_EXE);
+    }
+
+    #[test]
+    fn tiktok_preset_loads_the_live_plugin() {
+        let site = new_site(Preset::Tiktok);
+        assert!(site.checker_args.contains(r#"--plugin-dirs "{yt_dlp_dir}/yt-dlp-custom""#));
+        assert!(site.recorder_args.contains(r#"--plugin-dirs "{yt_dlp_dir}/yt-dlp-custom""#));
+        assert!(!new_site(Preset::Kick).checker_args.contains("--plugin-dirs"));
     }
 
     #[test]
