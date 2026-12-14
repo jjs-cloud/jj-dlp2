@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 20;
+pub const CONFIG_REV: u32 = 21;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -123,6 +123,8 @@ pub const RESETS: &[Reset] = &[
     Reset::always(19, Key::Posts(PostsField::DownloadArgs)).site(SiteKey::Tiktok),
     // Sets the TikTok posts site's checker arguments to the template value (plugin folder is now {yt_dlp_dir}/yt-dlp-custom).
     Reset::always(20, Key::Posts(PostsField::CheckerArgs)).site(SiteKey::Tiktok),
+    // Sets the Youtube Livestreams site's live check interval to 900 seconds (the template value).
+    Reset::always(21, Key::Live(LiveField::CheckEveryLive)).site(SiteKey::Youtube),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -919,6 +921,20 @@ mod tests {
         let want = posts::PostSite::from_preset(posts::Preset::Tiktok);
         assert_eq!(cfg.sites[0].checker_args, want.checker_args);
         assert_eq!(cfg.sites[0].download_args, "--keep {url}");
+    }
+
+    #[test]
+    fn rev_21_sets_the_youtube_live_interval_only() {
+        let mut yt = site("My YT");
+        yt.site_key = SiteKey::Youtube.slug().into();
+        yt.check_every_live = Some(60);
+        let mut mine = site("Mine");
+        mine.check_every_live = Some(60);
+        let mut s = settings_with(vec![yt, mine]);
+        let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 21).collect();
+        assert_eq!(rs.len(), 1);
+        reset_settings(&mut s, &rs);
+        assert_eq!((s.sites[0].check_every_live, s.sites[1].check_every_live), (Some(900), Some(60)));
     }
 
     #[test]

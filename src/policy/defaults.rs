@@ -16,8 +16,8 @@ const TWITCH_INTERRUPT_PATTERNS: &str =
 /// gallery-dl arguments of the Twitter/X preset: the newest 3 posts of the profile's `/tweets`, with live cards kept as items.
 const TWITTER_X_GALLERY_DL_ARGS: &str = "--verbose --cookies-from-browser firefox -o cards=ytdl --dump-json --post-range 1-3 {url}/tweets";
 
-/// Seconds between checks of a live streamer on the Twitter/X preset.
-const X_LIVE_CHECK_SECS: u64 = 900;
+/// Seconds between checks of a live streamer on the Twitter/X and YouTube presets.
+const LIVE_CHECK_SECS: u64 = 900;
 
 /// Starting point for a new site.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,7 +123,7 @@ pub fn new_site(preset: Preset) -> NewSite {
         name: name.into(),
         exe_path: String::new(),
         check_every: CheckEvery::default(),
-        check_every_live: matches!(preset, Preset::TwitterX).then_some(X_LIVE_CHECK_SECS),
+        check_every_live: matches!(preset, Preset::TwitterX | Preset::Youtube).then_some(LIVE_CHECK_SECS),
         checker_args: checker.into(),
         recorder_args: recorder.into(),
         url_template: url_template.into(),
@@ -226,9 +226,10 @@ mod tests {
     }
 
     #[test]
-    fn live_check_interval_is_set_for_twitter_x_only() {
+    fn live_check_interval_is_set_for_twitter_x_and_youtube_only() {
         assert_eq!(new_site(Preset::TwitterX).check_every_live, Some(900));
-        for preset in [Preset::Twitch, Preset::Tiktok, Preset::Chaturbate, Preset::Kick, Preset::Youtube, Preset::Blank] {
+        assert_eq!(new_site(Preset::Youtube).check_every_live, Some(900));
+        for preset in [Preset::Twitch, Preset::Tiktok, Preset::Chaturbate, Preset::Kick, Preset::Blank] {
             assert_eq!(new_site(preset).check_every_live, None);
         }
     }
