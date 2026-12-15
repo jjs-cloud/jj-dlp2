@@ -28,6 +28,7 @@ import {
 import { safeHttpUrl } from '@/lib/jjdlp-url';
 import { AccountsPanel } from './AccountsPanel';
 import { MediaLightboxModal } from './MediaLightboxModal';
+import { PostFeedViewer } from './PostFeedViewer';
 import { PostThumbPreview } from './PostThumbPreview';
 
 interface PostsWorkspaceProps {
@@ -85,6 +86,8 @@ export function PostsWorkspace({
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(40);
   const [viewerPostId, setViewerPostId] = useState<string | null>(null);
+  const [feedIds, setFeedIds] = useState<string[]>([]);
+  const [feedOpen, setFeedOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PostItem | null>(null);
 
   const accountErrors = useMemo(() => {
@@ -156,10 +159,23 @@ export function PostsWorkspace({
   ];
 
   const handleOpenPost = async (post: PostItem) => {
+    setFeedIds(visiblePosts.map((p) => p.id));
     setViewerPostId(post.id);
     if (!post.viewed) {
       await onAction({ action: 'set_viewed', ids: [post.id], viewed: true });
     }
+  };
+
+  const handleFeedActive = (post: PostItem) => {
+    setViewerPostId(post.id);
+    if (!post.viewed) {
+      void onAction({ action: 'set_viewed', ids: [post.id], viewed: true });
+    }
+  };
+
+  const closeViewer = () => {
+    setFeedOpen(false);
+    setViewerPostId(null);
   };
 
   return (
@@ -589,10 +605,27 @@ export function PostsWorkspace({
       {/* Media Lightbox */}
       <MediaLightboxModal
         post={viewerPost}
-        onClose={() => setViewerPostId(null)}
+        onClose={closeViewer}
         onAction={onAction}
         onAskDelete={(p) => setDeleteTarget(p)}
+        onOpenFeed={() => setFeedOpen(true)}
+        feedOpen={feedOpen}
       />
+
+      {/* Full-screen swipe feed */}
+      <AnimatePresence>
+        {feedOpen && viewerPostId && (
+          <PostFeedViewer
+            key="post-feed"
+            ids={feedIds}
+            startId={viewerPostId}
+            posts={status.posts}
+            onActiveChange={handleFeedActive}
+            onExit={() => setFeedOpen(false)}
+            onAction={onAction}
+          />
+        )}
+      </AnimatePresence>
 
       {/* Delete Confirmation Modal (replaces native confirm) */}
       <AnimatePresence>
@@ -630,7 +663,7 @@ export function PostsWorkspace({
                   onClick={async () => {
                     const id = deleteTarget.id;
                     setDeleteTarget(null);
-                    if (viewerPostId === id) setViewerPostId(null);
+                    if (viewerPostId === id) closeViewer();
                     await onAction({ action: 'delete', id });
                   }}
                   className="min-h-[44px] rounded-lg bg-[var(--jj-danger)] px-4 text-xs font-semibold text-white"

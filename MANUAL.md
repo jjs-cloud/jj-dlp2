@@ -2206,6 +2206,17 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - **Remove** - Asks **Remove <name>?** to confirm, then deletes the streamer from the list. It is not kept as blocked
     - Log - The last 100 lines of the log, for all sites, at the bottom of the page. Every line starts with a `YYYY-MM-DD HH:MM:SS` timestamp. It stays at the newest line unless it is scrolled up
     - A message under the add row shows the result of the last action, or why it was refused
+- Posts viewer - Tapping a post card on the Posts page opens the details of the post, and tapping the picture there opens a full-screen feed
+    - Details - Shows the caption, the state and the buttons of the post. The picture is a still preview, with a play icon on a video
+    - Full-screen feed - Starts on the post that was open and holds the posts of the list as it was when the card was tapped, in the same order, so the order does not change while posts become viewed
+        - Swipe up or down - Goes to the next or the previous post. Arrow Up and Arrow Down, and the arrow buttons shown on a wide screen, do the same
+        - Swipe right - Goes back to the details of the post that is showing. The back arrow at the top left, Arrow Left and Esc do the same
+        - Video - Plays when it becomes the post that is showing, starts muted and repeats. Tapping it pauses or plays it. The speaker button at the top right turns the sound on or off for every post
+        - Photo - Shown whole, to fit the screen
+        - Viewed - A post is marked viewed when it becomes the post that is showing
+        - Star button - At the bottom right, stars or unstars the post that is showing
+        - **Save** button - Shown above the star button for a post that is `Not saved` or `Failed`, and downloads it
+        - A post that is not downloaded shows its preview, its state and its caption instead of a video or a photo
 - Every action made on the page is added to the log as `[WebUI <address of the browser>] <what was done>`
 - Changing the port, the username or the password restarts the server at once. Switching it off closes the port
 - A request from another site's page is refused, and a request body over 4 KB is refused

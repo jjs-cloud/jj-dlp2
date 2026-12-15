@@ -8,7 +8,9 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Maximize2,
   MonitorPlay,
+  Play,
   Sparkles,
   Star,
   Trash2,
@@ -23,6 +25,8 @@ interface MediaLightboxModalProps {
   onClose: () => void;
   onAction: (payload: PostsActionPayload) => Promise<void>;
   onAskDelete: (post: PostItem) => void;
+  onOpenFeed: () => void;
+  feedOpen: boolean;
 }
 
 export function MediaLightboxModal({
@@ -30,15 +34,17 @@ export function MediaLightboxModal({
   onClose,
   onAction,
   onAskDelete,
+  onOpenFeed,
+  feedOpen,
 }: MediaLightboxModalProps) {
   useEffect(() => {
-    if (!post) return;
+    if (!post || feedOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [post, onClose]);
+  }, [post, onClose, feedOpen]);
 
   const isVideo = post ? !post.photo : false;
   const canStreamFile = Boolean(post && post.state === 'Ready' && post.has_media);
@@ -86,28 +92,28 @@ export function MediaLightboxModal({
             </div>
 
             <div className="overflow-y-auto p-4">
-              <div className="relative mx-auto aspect-[3/4] max-h-[52dvh] w-full max-w-sm overflow-hidden rounded-xl border border-[var(--jj-border)] bg-black">
-                {canStreamFile ? (
-                  isVideo ? (
-                    <video
-                      src={`/api/posts/media/${encodeURIComponent(post.id)}`}
-                      controls
-                      playsInline
-                      autoPlay
-                      className="h-full w-full object-contain"
-                    />
-                  ) : (
-                    <img
-                      src={`/api/posts/media/${encodeURIComponent(post.id)}`}
-                      alt={post.title || post.account}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-contain"
-                    />
-                  )
+              <button
+                type="button"
+                onClick={onOpenFeed}
+                aria-label="Open full-screen viewer"
+                className="group relative mx-auto block aspect-[3/4] max-h-[52dvh] w-full max-w-sm overflow-hidden rounded-xl border border-[var(--jj-border)] bg-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--jj-accent)]"
+              >
+                {canStreamFile && !isVideo ? (
+                  <img
+                    src={`/api/posts/media/${encodeURIComponent(post.id)}`}
+                    alt={post.title || post.account}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-contain"
+                  />
                 ) : (
                   <PostThumbPreview post={post} />
                 )}
-              </div>
+                <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20 transition-colors group-hover:bg-black/30">
+                  <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/55 text-white">
+                    {isVideo ? <Play className="h-7 w-7 fill-current" /> : <Maximize2 className="h-6 w-6" />}
+                  </span>
+                </span>
+              </button>
 
               <div className="mt-4 space-y-2">
                 <p className="text-sm leading-relaxed text-[var(--jj-text)]">
