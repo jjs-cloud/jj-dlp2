@@ -42,6 +42,11 @@ pub fn is_error(line: &str) -> bool {
     line.trim_start().starts_with("ERROR:")
 }
 
+/// True for yt-dlp's line saying the livestream has ended and YouTube is still processing it.
+pub fn is_post_live(line: &str) -> bool {
+    line.contains("live_status=post_live")
+}
+
 fn is_benign(line: &str) -> bool {
     let low = line.to_lowercase();
     BENIGN.iter().any(|p| low.contains(p))
@@ -136,6 +141,13 @@ mod tests {
 
     fn lines(items: &[&str]) -> Vec<String> {
         items.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn post_live_is_recognised_from_the_ended_line_only() {
+        assert!(is_post_live("Livestream has ended and is being processed by YouTube (live_status=post_live). Some formats may not be available until processing is complete"));
+        assert!(!is_post_live("[youtube] abc: Video is in Post-Live Manifestless mode"));
+        assert!(!is_post_live("[download] Destination: a.mp4"));
     }
 
     #[test]

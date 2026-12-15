@@ -670,6 +670,7 @@ impl Policy {
                 self.maybe_upgrade(*id);
             }
             Event::ProcessUpdate(p) => self.on_process_update(p),
+            Event::LiveProbe { id, live } => self.on_live_probe(*id, live.clone()),
             Event::ProcessRemoved(id) => {
                 self.recorder_pids.remove(id);
                 self.recorder_started.remove(id);
@@ -1013,6 +1014,9 @@ impl Policy {
 
     /// Logs the tracker's messages, starts a requested job on a blocking thread and publishes changes.
     fn apply_file_update(&mut self, id: RecorderId, up: files::Update) {
+        if let Some(streamer_id) = up.probe_for {
+            self.engine.send(Command::LiveProbe { id: streamer_id });
+        }
         if let Some(streamer_id) = up.stalled_for {
             self.notify_event(streamer_id, Kind::Stalled, 0);
         }
@@ -1032,6 +1036,9 @@ impl Policy {
         for line in up.logs {
             self.log(line);
         }
+        if let Some(streamer_id) = up.ended_for {
+            self.on_stream_ended(streamer_id);
+        }
         if let (Some(streamer_id), Some(reason)) = (up.stalled_for, up.stall_reason) {
             self.on_stall(streamer_id, &reason);
         }
@@ -1043,6 +1050,25 @@ impl Policy {
             });
         }
         self.emit_files();
+    }
+
+    /// Hands a live check's answer to the streamer's recordings that were waiting for it.
+    fn on_live_probe(&mut self, streamer_id: StreamerId, live: Result<bool, String>) {
+        let outcome = match live {
+            Ok(true) => files::ProbeOutcome::Live,
+            Ok(false) => files::ProbeOutcome::Ended,
+            Err(why) => files::ProbeOutcome::Failed(why),
+        };
+        for recorder in self.files.probing(streamer_id) {
+            let up = self.files.on_probe(recorder, outcome.clone());
+            self.apply_file_update(recorder, up);
+        }
+    }
+
+    /// Stops a streamer's recorders once the live check found the stream over; they are not restarted.
+    fn on_stream_ended(&mut self, id: StreamerId) {
+        self.splitter.cancel(id);
+        self.engine.send(Command::StopRecording { id });
     }
 
     /// Counts a stall on the streamer's chip and, when its site allows, restarts the stalled recording up to the per-span limit.

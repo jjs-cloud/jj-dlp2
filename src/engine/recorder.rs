@@ -247,6 +247,9 @@ fn inspect(text: &str, id: RecorderId, tracked: &SharedTracked, notes: &Notes, f
     if let (Some((tx, streamer_id)), Some(note)) = (notes, diagnose::note(text)) {
         let _ = tx.send(Internal::Note { streamer_id: *streamer_id, text: note });
     }
+    if let (Some((tx, streamer_id)), true) = (notes, diagnose::is_post_live(text)) {
+        let _ = tx.send(Internal::PostLive { streamer_id: *streamer_id, recorder: id });
+    }
     if let (true, Some((tx, streamer_id))) = (forward, notes) {
         let _ = tx.send(Internal::Line { streamer_id: *streamer_id, recorder: id, text: text.to_string() });
     }

@@ -2261,7 +2261,7 @@ impl App {
                     self.expanded_procs.remove(&id);
                     self.output.remove(&id);
                 }
-                Event::Output { .. } => {}
+                Event::Output { .. } | Event::LiveProbe { .. } => {}
                 Event::Checking(ids) => self.checking = ids.into_iter().collect(),
                 Event::Waiting(groups) => self.waiting = groups.into_iter().map(|g| ((g.site_id, g.priority), g.holder)).collect(),
                 Event::Log(line) => self.push_log(line),

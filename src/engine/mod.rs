@@ -33,6 +33,8 @@ pub(crate) enum Internal {
     CheckResult { site_id: SiteId, slot: Slot, urls: Vec<String>, started: u64, at: u64, result: Result<CheckReport, String> },
     /// The result of a `Command::QuickCheck` for one streamer.
     StreamerCheckResult { site_id: SiteId, streamer_id: StreamerId, started: u64, at: u64, result: Result<CheckReport, String> },
+    /// A recorder's output said the stream is over and YouTube is processing it.
+    PostLive { streamer_id: StreamerId, recorder: RecorderId },
     /// The streamer URL a running check is on now; `None` when it is between steps.
     CheckProgress { site_id: SiteId, slot: Slot, url: Option<String> },
     /// The group that has the website's turn while a worker waits for it; `None` when it stops waiting.
@@ -154,6 +156,10 @@ struct Engine {
     plugin_notices: HashMap<SiteId, Notice>,
     quick_queue: HashMap<SiteId, VecDeque<StreamerId>>,
     quick_running: HashSet<SiteId>,
+    /// Streamers with a live probe waiting in the quick queue.
+    probe_wanted: HashSet<StreamerId>,
+    /// Streamers whose running quick check is a live probe.
+    probe_running: HashSet<StreamerId>,
     /// The streamer each running check is on now.
     checking: HashMap<(SiteId, Slot), StreamerId>,
     /// The group that has the website's turn, for each priority check group that is waiting for it.
@@ -194,6 +200,8 @@ impl Engine {
             plugin_notices: HashMap::new(),
             quick_queue: HashMap::new(),
             quick_running: HashSet::new(),
+            probe_wanted: HashSet::new(),
+            probe_running: HashSet::new(),
             checking: HashMap::new(),
             waiting: HashMap::new(),
             started: HashSet::new(),
@@ -266,6 +274,10 @@ impl Engine {
             Command::StopSegment { id } => self.stop_recorder(id),
             Command::StopRecording { id } => self.stop_streamer_recorders(id),
             Command::QuickCheck { id } => self.queue_quick_check(id),
+            Command::LiveProbe { id } => {
+                self.probe_wanted.insert(id);
+                self.queue_quick_check(id);
+            }
             Command::SetCheckerOverride { site_id, args } => {
                 if !self.settings.sites.iter().any(|s| s.id == site_id) {
                     self.log(format!("checker override ignored: unknown site {site_id}"));
@@ -381,11 +393,16 @@ impl Engine {
             Internal::Waiting { site_id, slot, holder } => self.on_waiting(site_id, slot, holder),
             Internal::StreamerCheckResult { site_id, streamer_id, started, at, result } => {
                 self.clear_checking(site_id, Slot::Quick);
-                self.on_streamer_check_result(streamer_id, started, at, result, "quick check");
+                if self.probe_running.remove(&streamer_id) {
+                    self.on_probe_result(streamer_id, started, at, result);
+                } else {
+                    self.on_streamer_check_result(streamer_id, started, at, result, "quick check");
+                }
                 self.sync_live_lanes();
                 self.quick_running.remove(&site_id);
                 self.pump_quick_checks(site_id);
             }
+            Internal::PostLive { streamer_id, recorder } => self.on_post_live(streamer_id, recorder),
             Internal::Log(msg) => self.log(msg),
             Internal::Note { streamer_id, text } => {
                 if self.session_notes.insert((streamer_id, text.clone())) {
@@ -690,11 +707,18 @@ impl Engine {
         while let Some(id) = self.quick_queue.get_mut(&site_id).and_then(VecDeque::pop_front) {
             let Some(streamer) = self.settings.streamers.iter().find(|s| s.id == id).cloned() else { continue };
             let Some(site) = self.settings.sites.iter().find(|s| s.id == site_id) else { continue };
-            if site.paused || streamer.options.pause_checking || self.recording(id) {
+            let probe = self.probe_wanted.remove(&id);
+            if site.paused || streamer.options.pause_checking || (self.recording(id) && !probe) {
+                if probe {
+                    self.emit(Event::LiveProbe { id, live: Err("checking is paused".to_string()) });
+                }
                 continue;
             }
             let mut snap = self.snapshot_for(site, Slot::Group(streamer.options.priority));
             snap.urls = vec![streamer.url];
+            if probe {
+                self.probe_running.insert(id);
+            }
             self.quick_running.insert(site_id);
             checker::spawn_quick_check(snap, id, self.internal_tx.clone());
             return;
@@ -733,6 +757,36 @@ impl Engine {
         self.refresh_health(s.id);
         self.follow_enabled(s.id);
         self.emit_status(s.id);
+    }
+
+    /// Applies a finished live probe to the streamer's state and reports whether it is live.
+    fn on_probe_result(&mut self, streamer_id: StreamerId, started: u64, at: u64, result: Result<CheckReport, String>) {
+        let Some(s) = self.settings.streamers.iter().find(|s| s.id == streamer_id).cloned() else { return };
+        let live = match &result {
+            Err(message) => Err(message.clone()),
+            Ok(r) if r.stall.is_some() => Err("the check stalled".to_string()),
+            Ok(r) if failed_checks(r, std::slice::from_ref(&s)).contains(&s.id) => Err("the check failed".to_string()),
+            Ok(r) => Ok(!r.entries.is_empty()),
+        };
+        if live.is_ok() {
+            self.on_streamer_check_result(streamer_id, started, at, result, "live probe");
+        }
+        self.emit(Event::LiveProbe { id: streamer_id, live });
+    }
+
+    /// Marks a streamer offline and stops the recorder whose output said the stream is over.
+    fn on_post_live(&mut self, streamer_id: StreamerId, recorder: RecorderId) {
+        if !self.recorders.contains_key(&recorder) {
+            return;
+        }
+        let name = self.settings.streamers.iter().find(|s| s.id == streamer_id).map(|s| s.name.clone()).unwrap_or_default();
+        self.log(format!("{name}: stream has ended (post-live), stopping recording"));
+        if let Some(state) = self.states.get_mut(&streamer_id) {
+            state.live = false;
+            state.entry = None;
+        }
+        self.stop_recorder(recorder);
+        self.emit_status(streamer_id);
     }
 
     /// Reports a check result, logging its problem only when it appears, changes or clears.

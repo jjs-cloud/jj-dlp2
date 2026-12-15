@@ -118,12 +118,36 @@ pub struct Update {
     pub stall_reason: Option<String>,
     /// Set when this update first confirmed the streamer's file growing.
     pub confirmed_for: Option<StreamerId>,
+    /// Set when the streamer must be checked for still being live before its stall is declared.
+    pub probe_for: Option<StreamerId>,
+    /// Set when the live check found the stream over, so no stall was declared.
+    pub ended_for: Option<StreamerId>,
+}
+
+/// What the live check of a recording that stopped growing found.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProbeOutcome {
+    Live,
+    Ended,
+    Failed(String),
+}
+
+/// Where a recording is in the live check that precedes declaring it stalled.
+#[derive(Debug, Clone, PartialEq)]
+enum Probe {
+    Idle,
+    /// Waiting for the live check; carries the reason the recording looks stalled.
+    Pending(String),
+    /// The stream is over, so the stall stays undeclared until the file grows.
+    Ended,
+    /// The stall was declared.
+    Declared,
 }
 
 /// What one stat result changed.
 #[derive(Debug, Default, Clone, Copy)]
 struct StatEffect {
-    stalled: bool,
+    probe: bool,
     confirmed: bool,
 }
 
@@ -150,6 +174,7 @@ struct Entry {
     last_size: Option<u64>,
     last_growth: Option<Instant>,
     stall: Option<String>,
+    probe: Probe,
     /// The file has been seen growing since its path was verified.
     confirmed: bool,
 }
@@ -172,6 +197,7 @@ impl Entry {
             last_size: None,
             last_growth: None,
             stall: None,
+            probe: Probe::Idle,
             confirmed: false,
         }
     }
@@ -216,6 +242,7 @@ impl Entry {
         self.last_size = None;
         self.last_growth = None;
         self.stall = None;
+        self.probe = Probe::Idle;
         self.confirmed = false;
     }
 
@@ -259,7 +286,7 @@ impl Entry {
         Some(Job { streamer_id: self.streamer_id, pids: p.ffmpeg.iter().map(|f| f.pid).collect(), stat_path })
     }
 
-    /// Records a stat result and raises or clears the stalled state.
+    /// Records a stat result; a recording that looks stalled waits for the live check before it is declared stalled.
     fn apply_stat(&mut self, stat: Stat, now: Instant, logs: &mut Vec<String>) -> StatEffect {
         let Some(agreed_at) = self.agreed_at else { return StatEffect::default() };
         let th = self.th;
@@ -282,13 +309,22 @@ impl Entry {
             Stat::Missing => self.unreadable(now, agreed_at, "file does not exist"),
             Stat::Failed(msg) => self.unreadable(now, agreed_at, &format!("cannot read file: {msg}")),
         };
-        match (&self.stall, &reason) {
-            (None, Some(r)) => logs.push(format!("warning: {}: recording file stalled: {r}", self.name)),
-            (Some(_), None) => logs.push(format!("{}: recording file is growing again", self.name)),
-            _ => {}
+        match reason {
+            None => {
+                self.probe = Probe::Idle;
+                if self.stall.take().is_some() {
+                    logs.push(format!("{}: recording file is growing again", self.name));
+                }
+            }
+            Some(r) => match self.probe {
+                Probe::Idle => {
+                    self.probe = Probe::Pending(r);
+                    effect.probe = true;
+                }
+                Probe::Declared => self.stall = Some(r),
+                Probe::Pending(_) | Probe::Ended => {}
+            },
         }
-        effect.stalled = self.stall.is_none() && reason.is_some();
-        self.stall = reason;
         effect
     }
 
@@ -315,6 +351,7 @@ impl FileTracker {
         let mut up = Update::default();
         if !e.live {
             e.stall = None;
+            e.probe = Probe::Idle;
             return up;
         }
         if e.check == PathCheck::Pending {
@@ -339,11 +376,40 @@ impl FileTracker {
             .is_some_and(|(path, _)| e.trusted_path().is_some_and(|trusted| same_path(path, trusted)));
         if let (true, Some((_, stat))) = (current, res.stat) {
             let effect = e.apply_stat(stat, now, &mut up.logs);
-            up.stalled_for = effect.stalled.then_some(e.streamer_id);
-            up.stall_reason = effect.stalled.then(|| e.stall.clone()).flatten();
+            up.probe_for = effect.probe.then_some(e.streamer_id);
             up.confirmed_for = effect.confirmed.then_some(e.streamer_id);
         }
         up
+    }
+
+    /// Applies a live check's answer: a live stream (or an unanswered check) declares the stall, an ended one does not.
+    pub fn on_probe(&mut self, id: RecorderId, outcome: ProbeOutcome) -> Update {
+        let mut up = Update::default();
+        let Some(e) = self.entries.get_mut(&id) else { return up };
+        let Probe::Pending(reason) = e.probe.clone() else { return up };
+        if !e.live {
+            return up;
+        }
+        if outcome == ProbeOutcome::Ended {
+            e.probe = Probe::Ended;
+            up.logs.push(format!("{}: checker confirmed stream has ended ({reason})", e.name));
+            up.ended_for = Some(e.streamer_id);
+            return up;
+        }
+        if let ProbeOutcome::Failed(why) = &outcome {
+            up.logs.push(format!("{}: could not check whether the stream is live ({why})", e.name));
+        }
+        e.probe = Probe::Declared;
+        e.stall = Some(reason.clone());
+        up.logs.push(format!("warning: {}: recording file stalled: {reason}", e.name));
+        up.stalled_for = Some(e.streamer_id);
+        up.stall_reason = Some(reason);
+        up
+    }
+
+    /// The streamer's recordings that are waiting for a live check.
+    pub fn probing(&self, streamer_id: StreamerId) -> Vec<RecorderId> {
+        self.entries.iter().filter(|(_, e)| e.streamer_id == streamer_id && matches!(e.probe, Probe::Pending(_))).map(|(id, _)| *id).collect()
     }
 
     /// Streamers that have at least one recording stalled right now.
@@ -533,12 +599,15 @@ mod tests {
     }
 
     #[test]
-    fn missing_file_stalls_only_after_the_exists_grace() {
+    fn missing_file_stalls_only_after_the_exists_grace_and_a_live_check() {
         let t0 = Instant::now();
         let mut tr = agreed(t0);
-        assert!(tr.on_job(1, stat_of("/r/a.ts", Stat::Missing), at(t0, 59)).logs.is_empty());
-        assert!(!tr.snapshot()[&1].stalled);
+        assert!(tr.on_job(1, stat_of("/r/a.ts", Stat::Missing), at(t0, 59)).probe_for.is_none());
         let up = tr.on_job(1, stat_of("/r/a.ts", Stat::Missing), at(t0, 60));
+        assert_eq!(up.probe_for, Some(2));
+        assert!(up.logs.is_empty());
+        assert!(!tr.snapshot()[&1].stalled);
+        let up = tr.on_probe(1, ProbeOutcome::Live);
         assert!(up.logs[0].contains("does not exist"), "{:?}", up.logs);
         assert!(tr.snapshot()[&1].stalled);
         tr.on_job(1, stat_of("/r/a.ts", Stat::Size(5)), at(t0, 70));
@@ -546,13 +615,14 @@ mod tests {
     }
 
     #[test]
-    fn a_file_that_never_grows_stalls_after_grace_plus_window() {
+    fn a_file_that_never_grows_is_checked_after_grace_plus_window() {
         let t0 = Instant::now();
         let mut tr = agreed(t0);
         tr.on_job(1, stat_of("/r/a.ts", Stat::Size(0)), at(t0, 1));
-        tr.on_job(1, stat_of("/r/a.ts", Stat::Size(0)), at(t0, 120));
+        assert!(tr.on_job(1, stat_of("/r/a.ts", Stat::Size(0)), at(t0, 120)).probe_for.is_none());
+        assert_eq!(tr.on_job(1, stat_of("/r/a.ts", Stat::Size(0)), at(t0, 180)).probe_for, Some(2));
         assert!(!tr.snapshot()[&1].stalled);
-        tr.on_job(1, stat_of("/r/a.ts", Stat::Size(0)), at(t0, 180));
+        tr.on_probe(1, ProbeOutcome::Live);
         assert!(tr.snapshot()[&1].stalled);
     }
 
@@ -565,7 +635,8 @@ mod tests {
         tr.on_job(1, size(200), at(t0, 90));
         tr.on_job(1, size(200), at(t0, 200));
         assert!(!tr.snapshot()[&1].stalled);
-        let up = tr.on_job(1, size(200), at(t0, 210));
+        assert_eq!(tr.on_job(1, size(200), at(t0, 210)).probe_for, Some(2));
+        let up = tr.on_probe(1, ProbeOutcome::Live);
         assert!(up.logs[0].contains("no file growth"), "{:?}", up.logs);
         assert!(tr.snapshot()[&1].stalled);
         let up = tr.on_job(1, size(300), at(t0, 240));
@@ -574,16 +645,19 @@ mod tests {
     }
 
     #[test]
-    fn growth_is_confirmed_once_and_a_stall_is_flagged_once() {
+    fn growth_is_confirmed_once_and_a_stall_is_checked_and_flagged_once() {
         let t0 = Instant::now();
         let mut tr = agreed(t0);
         let size = |n| stat_of("/r/a.ts", Stat::Size(n));
         assert_eq!(tr.on_job(1, size(100), at(t0, 30)).confirmed_for, None);
         assert_eq!(tr.on_job(1, size(200), at(t0, 60)).confirmed_for, Some(2));
         assert_eq!(tr.on_job(1, size(300), at(t0, 90)).confirmed_for, None);
-        assert_eq!(tr.on_job(1, size(300), at(t0, 200)).stalled_for, None);
-        assert_eq!(tr.on_job(1, size(300), at(t0, 215)).stalled_for, Some(2));
-        assert_eq!(tr.on_job(1, size(300), at(t0, 245)).stalled_for, None);
+        assert_eq!(tr.on_job(1, size(300), at(t0, 200)).probe_for, None);
+        assert_eq!(tr.on_job(1, size(300), at(t0, 215)).probe_for, Some(2));
+        assert_eq!(tr.on_job(1, size(300), at(t0, 245)).probe_for, None);
+        assert_eq!(tr.on_probe(1, ProbeOutcome::Live).stalled_for, Some(2));
+        assert_eq!(tr.on_probe(1, ProbeOutcome::Live).stalled_for, None);
+        assert_eq!(tr.on_job(1, size(300), at(t0, 275)).probe_for, None);
     }
 
     #[test]
@@ -592,7 +666,9 @@ mod tests {
         let mut tr = agreed(t0);
         let size = |n| stat_of("/r/a.ts", Stat::Size(n));
         tr.on_job(1, size(300), at(t0, 90));
-        let up = tr.on_job(1, size(300), at(t0, 215));
+        tr.on_job(1, size(300), at(t0, 215));
+        assert!(tr.stalled_streamers().is_empty());
+        let up = tr.on_probe(1, ProbeOutcome::Live);
         assert_eq!(up.stall_reason.as_deref(), Some("no file growth in 120s"));
         assert!(tr.stalled_streamers().contains(&2));
         tr.on_job(1, size(400), at(t0, 245));
@@ -604,6 +680,8 @@ mod tests {
         let t0 = Instant::now();
         let mut tr = agreed(t0);
         let up = tr.on_job(1, stat_of("/r/a.ts", Stat::Failed("denied".into())), at(t0, 61));
+        assert_eq!(up.probe_for, Some(2));
+        let up = tr.on_probe(1, ProbeOutcome::Live);
         assert!(up.logs[0].contains("cannot read file: denied"), "{:?}", up.logs);
         assert!(tr.snapshot()[&1].stalled);
     }
@@ -621,11 +699,54 @@ mod tests {
         let t0 = Instant::now();
         let mut tr = agreed(t0);
         tr.on_job(1, stat_of("/r/a.ts", Stat::Missing), at(t0, 61));
+        tr.on_probe(1, ProbeOutcome::Live);
         assert!(tr.snapshot()[&1].stalled);
         let up = tr.on_update(&info(RecorderState::Stopping, &[10]), th(), at(t0, 62));
         assert!(up.job.is_none());
         assert!(!tr.snapshot()[&1].stalled);
         assert!(tr.on_job(1, stat_of("/r/a.ts", Stat::Missing), at(t0, 63)).logs.is_empty());
+    }
+
+    #[test]
+    fn an_ended_stream_declares_no_stall_and_is_not_checked_again() {
+        let t0 = Instant::now();
+        let mut tr = agreed(t0);
+        let size = |n| stat_of("/r/a.ts", Stat::Size(n));
+        tr.on_job(1, size(300), at(t0, 90));
+        assert_eq!(tr.on_job(1, size(300), at(t0, 215)).probe_for, Some(2));
+        let up = tr.on_probe(1, ProbeOutcome::Ended);
+        assert_eq!((up.ended_for, up.stalled_for), (Some(2), None));
+        assert!(up.logs[0].contains("stream has ended") && up.logs[0].contains("no file growth"), "{:?}", up.logs);
+        assert!(!tr.snapshot()[&1].stalled && tr.stalled_streamers().is_empty());
+        let up = tr.on_job(1, size(300), at(t0, 245));
+        assert!(up.probe_for.is_none() && up.logs.is_empty());
+        tr.on_job(1, size(400), at(t0, 275));
+        assert_eq!(tr.on_job(1, size(400), at(t0, 400)).probe_for, Some(2));
+    }
+
+    #[test]
+    fn a_failed_live_check_declares_the_stall() {
+        let t0 = Instant::now();
+        let mut tr = agreed(t0);
+        tr.on_job(1, stat_of("/r/a.ts", Stat::Missing), at(t0, 61));
+        let up = tr.on_probe(1, ProbeOutcome::Failed("boom".into()));
+        assert_eq!(up.stalled_for, Some(2));
+        assert!(up.logs[0].contains("boom") && up.logs[1].starts_with("warning:"), "{:?}", up.logs);
+        assert!(tr.snapshot()[&1].stalled);
+    }
+
+    #[test]
+    fn a_late_live_check_after_growth_resumed_is_ignored() {
+        let t0 = Instant::now();
+        let mut tr = agreed(t0);
+        let size = |n| stat_of("/r/a.ts", Stat::Size(n));
+        tr.on_job(1, size(300), at(t0, 90));
+        assert_eq!(tr.on_job(1, size(300), at(t0, 215)).probe_for, Some(2));
+        tr.on_job(1, size(400), at(t0, 220));
+        let up = tr.on_probe(1, ProbeOutcome::Live);
+        assert!(up.stalled_for.is_none() && up.logs.is_empty());
+        assert!(!tr.snapshot()[&1].stalled);
+        assert!(tr.on_probe(9, ProbeOutcome::Live).stalled_for.is_none());
     }
 
     #[test]

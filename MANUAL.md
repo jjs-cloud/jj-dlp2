@@ -501,6 +501,12 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Warn if file stops growing for (seconds) - A file that has not grown for this many seconds is `STALLED`. The time counts from the last growth, or from the end of the growth delay if that is later. A file that exists but never grows is `STALLED` after both times together
     - Check for growth every (seconds) - How often jj-dlp looks at the file, so a problem can take up to this long to show
     - A file that cannot be read, such as one blocked by permissions, is treated like a missing file
+- Live check - Made when a recording's file looks stalled, before it is marked `STALLED`. It runs the site's checker command with only that streamer's URL (see [Quick check](#quick-check))
+    - Still live, or the check could not be made - The recording is marked `STALLED` as described below. The reason the check could not be made is written to the Log tab first
+    - Not live - The stream has ended, so no `STALLED` chip, notification or restart is made. The streamer is shown as offline, its recorders are stopped, and one message is written to the Log tab (example: `<streamer>: checker confirmed stream has ended (no file growth in 120s)`)
+    - Made whether or not quick check is on for the streamer. It is not made while the site's checking or the streamer's checking is paused, and the recording is marked `STALLED` at once
+    - It is made once for each time the file looks stalled. If the file grows again before the answer arrives, the answer is ignored
+    - The `STALLED` chip, the notification and the restart come as late as the check takes
 - `STALLED N×` - A red chip shown next to `RECORDING` on the streamer row and in Compact view, and in the State column of the Processes tab, where the status dot also turns red, and where N is the number of times a recording of the streamer has stalled in the live time (see [Livestreams tab](#livestreams-tab), [Compact view](#compact-view) and [Processes tab](#processes-tab))
     - A warning is written to the Log tab when a recording becomes `STALLED`, with the reason
     - Count - Goes up by 1 each time a recording becomes stalled. It starts again from 1 at the first stall of a new live time (see [Live time](#live-time))
@@ -538,6 +544,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - The new recording is named by the auto-suffix setting (see [Auto-suffix](#auto-suffix))
     - It does not count as a restart (see [Restart warnings](#restart-warnings))
     - It does not depend on the **Warn** switch or the **Notify** switch of the **Stalled** row. The chip and the notification work as normal (see [Recording file checks](#recording-file-checks) and [Notifications](#notifications))
+- Ended streams - A recording whose stream has ended is not restarted, because it is not marked `STALLED` (see [Live check](#recording-file-checks))
+- Post-live recordings - When yt-dlp reports that the livestream has ended and YouTube is still processing it (`live_status=post_live`), that recorder is stopped at once and the streamer is shown as offline. This stops a recorder started just after a stream ended from downloading the whole stream again
+    - It applies to every recorder started with yt-dlp, not only restarted ones, and does not depend on **Restart stalled recordings**
+    - `<streamer>: stream has ended (post-live), stopping recording` - Written to the Log tab each time
 - Limit - At most 20 stalled recordings are restarted for a streamer during one live time (see [Live time](#live-time))
     - Once the limit is reached, no more are made until the live time starts over, the recording is left as it is, and the Log tab gets one message
     - The count is not saved, so it starts again from 0 after jj-dlp restarts
@@ -847,6 +857,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - The check - Runs the site's checker command with only that streamer's URL (see [Settings tab](#settings-tab))
     - Runs alongside the site's regular check and does not wait for it
     - A site runs one quick check at a time. When several streamers are due together, they wait in turn, and a streamer waits in the queue only once
+        - The live check of a recording that stopped growing waits in the same queue, and is made while the streamer is recording (see [Recording file checks](#recording-file-checks))
     - A streamer that is seen live is recorded as normal, so the intro delay and the priority still apply (see [Intro delay](#intro-delay) and [Priority](#priority))
     - A streamer that is not seen live, or a check that fails, changes nothing more. It is not tried again, and the site's regular checks carry on as normal
     - It does not change the check time or the problem warning shown in the site header (see [Livestreams tab](#livestreams-tab))
@@ -2370,6 +2381,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - streamers switched on or off by their schedule
 - recordings stopped for a streamer with a higher priority
 - recording files that become `STALLED` or start growing again
+- recordings whose stream has ended, and live checks that could not be made
+- recorders stopped because the stream has ended and YouTube is processing it
 - stalled recordings that are restarted, and restarts that reach the limit
 - recorder output that matches an interrupt or error pattern, once for each kind per live session, with the pattern that matched
 - recording resolutions that cannot be read, and ffprobe not found in PATH

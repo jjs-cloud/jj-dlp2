@@ -789,6 +789,8 @@ pub enum Command {
     StopRecording { id: StreamerId },
     /// Runs the site's checker for this streamer alone and applies the result to its status.
     QuickCheck { id: StreamerId },
+    /// Asks whether a recording streamer is still live; the answer comes back as `Event::LiveProbe`.
+    LiveProbe { id: StreamerId },
     /// Replaces a site's checker_args until cleared with `None`.
     #[allow(dead_code)]
     SetCheckerOverride { site_id: SiteId, args: Option<String> },
@@ -905,6 +907,8 @@ pub enum Event {
     ProcessRemoved(RecorderId),
     /// One line of a recorder's output; sent only for sites with output forwarding on.
     Output { id: StreamerId, recorder: RecorderId, line: String },
+    /// The answer to a `Command::LiveProbe`: whether the streamer is live, or why that could not be told.
+    LiveProbe { id: StreamerId, live: Result<bool, String> },
     /// The streamers a checker is on right now; the full set, sent whenever it changes.
     Checking(Vec<StreamerId>),
     /// The priority check groups waiting for their website's turn; the full set, sent whenever it changes.
