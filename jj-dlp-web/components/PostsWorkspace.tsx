@@ -157,8 +157,8 @@ export function PostsWorkspace({
 
   const handleOpenPost = async (post: PostItem) => {
     setViewerPostId(post.id);
-    if (!post.viewed && !post.opened_at) {
-      await onAction({ action: 'play', id: post.id });
+    if (!post.viewed) {
+      await onAction({ action: 'set_viewed', ids: [post.id], viewed: true });
     }
   };
 
