@@ -245,6 +245,9 @@ pub const INVALID_ACCOUNT_INPUT: &str = "Enter a new username or profile URL";
 /// The error shown when yt-dlp does not know the feed plugin's URL, so the plugin was not loaded.
 pub const PLUGIN_MISSING: &str = "The TikTok feed plugin was not loaded. Make sure the folder yt-dlp-custom/jj-tiktok-feed is next to the bundled yt-dlp executable.";
 
+/// The error shown when a Snapchat listing finds nothing and the gallery-dl module did not report in.
+pub const SNAPCHAT_PLUGIN_MISSING: &str = "The Snapchat gallery-dl module was not loaded. Make sure the file gallery-dl-custom/snapchat_rsc.py is next to the bundled gallery-dl executable.";
+
 /// True when yt-dlp's error output shows that the feed plugin was not loaded: its URL is unknown, or its folder does not exist.
 pub fn plugin_missing(stderr: &str) -> bool {
     ["Unsupported url scheme: \"jjtiktokfeed\"", "Unsupported URL: jjtiktokfeed", "Invalid plugin directory"].iter().any(|m| stderr.contains(m))

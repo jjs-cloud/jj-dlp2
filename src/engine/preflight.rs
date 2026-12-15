@@ -1,14 +1,24 @@
 //! Setup checks for things yt-dlp needs but the app does not ship: ffmpeg and a Firefox profile.
 
+use super::plugins::{self, Plugin};
 use super::{exepath, hide_window, template};
 use crate::api::{Notice, Site};
+use crate::policy::posts::PostSite;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::process::Command;
 
+/// What the setup checks found.
+pub struct Report {
+    /// Problems the user must fix.
+    pub notices: Vec<Notice>,
+    /// Log lines about the plugins the sites rely on that are installed.
+    pub plugins: Vec<String>,
+}
+
 /// Checks the environment against the configured sites and returns what the user must fix.
-pub async fn run(sites: Vec<Site>) -> Vec<Notice> {
+pub async fn run(sites: Vec<Site>, posts: Vec<PostSite>) -> Report {
     let mut notices = Vec::new();
     if !ffmpeg_available(&sites).await {
         notices.push(ffmpeg_notice());
@@ -16,7 +26,40 @@ pub async fn run(sites: Vec<Site>) -> Vec<Notice> {
     if uses_firefox_cookies(&sites) && !has_firefox_profile(&firefox_roots()) {
         notices.push(firefox_notice());
     }
-    notices
+    let (missing, found) = plugin_checks(&expected_plugins(&sites, &posts));
+    notices.extend(missing);
+    Report { notices, plugins: found }
+}
+
+/// The bundled plugins the configured sites rely on.
+fn expected_plugins(sites: &[Site], posts: &[PostSite]) -> Vec<Plugin> {
+    let posts: Vec<&PostSite> = posts.iter().filter(|p| !p.is_disabled()).collect();
+    let uses = |p: &PostSite, needle: &str| [&p.gallery_dl_args, &p.gallery_dl_fast_args, &p.gallery_dl_download_args].iter().any(|a| a.contains(needle));
+    let mut out = Vec::new();
+    if sites.iter().any(|s| !s.is_disabled() && plugins::live_expected(s)) {
+        out.push(Plugin::TiktokLive);
+    }
+    if posts.iter().any(|p| p.checker_args.contains("jjtiktokfeed:")) {
+        out.push(Plugin::TiktokFeed);
+    }
+    if posts.iter().any(|p| uses(p, "gallery-dl-custom")) {
+        out.push(Plugin::SnapchatRsc);
+    }
+    out
+}
+
+/// A notice for each expected plugin that is not installed, and a log line for each that is.
+fn plugin_checks(expected: &[Plugin]) -> (Vec<Notice>, Vec<String>) {
+    let (mut notices, mut found) = (Vec::new(), Vec::new());
+    for p in expected {
+        if p.installed() {
+            found.push(format!("plugin {}: found at {}", p.name(), p.file().display()));
+        } else {
+            let steps = format!("Without it, {}. {}, then press Re-check.", p.fallback(), p.fix());
+            notices.push(Notice { title: format!("Plugin {} is missing", p.name()), steps, command: None });
+        }
+    }
+    (notices, found)
 }
 
 /// The command that installs ffmpeg on this OS, when it is known.
@@ -161,6 +204,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn only_installed_plugins_are_logged_as_found() {
+        let (notices, found) = plugin_checks(&[Plugin::TiktokLive]);
+        assert_eq!(notices.len() + found.len(), 1);
+        if let Some(n) = notices.first() {
+            assert!(n.title.contains("jj-tiktok-live") && n.steps.contains("Re-check"));
+        }
+    }
+
+    #[test]
+    fn plugins_are_expected_only_where_sites_use_them() {
+        assert!(expected_plugins(&[], &[]).is_empty());
+        let tiktok = PostSite::from_preset(crate::policy::posts::Preset::Tiktok);
+        let wanted = expected_plugins(&[], &[tiktok]);
+        assert!(wanted.contains(&Plugin::TiktokFeed));
     }
 
     #[test]

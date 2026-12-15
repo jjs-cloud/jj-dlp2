@@ -20,6 +20,11 @@ entries will not match and those files will be downloaded again.
 from gallery_dl.extractor.common import Extractor, Message
 from gallery_dl.extractor import snapchat as _stock
 from gallery_dl import text, util
+from gallery_dl.version import __version__ as _GDL_VERSION
+
+PLUGIN_VERSION = 1
+DIAG_PREFIX = "[jj-snapchat] "
+_announced = False
 
 _NEXT_DATA = 'id="__NEXT_DATA__"'
 
@@ -41,6 +46,14 @@ class SnapchatExtractor(Extractor):
     archive_fmt = "{id}_{file_id}"
     root = "https://www.snapchat.com"
     cookies_domain = ".snapchat.com"
+
+    def initialize(self):
+        global _announced
+        if not _announced:
+            _announced = True
+            self.log.info("%s%s", DIAG_PREFIX, util.json_dumps(
+                {"plugin": PLUGIN_VERSION, "gallery_dl": _GDL_VERSION}))
+        Extractor.initialize(self)
 
     # snapchat.com has served both the App Router (RSC flight data) and the
     # older Pages Router (__NEXT_DATA__) page formats, switching between them

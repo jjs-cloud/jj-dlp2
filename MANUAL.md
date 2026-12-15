@@ -141,7 +141,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Config problem banner - Warns when a settings file cannot be loaded, keeps a `.bad` copy of the broken files and does not save until you choose **Start fresh** (see [Config problems](#config-problems))
 - Site defaults - Most Site card fields can be left blank to use the default shown in the field (see [Site defaults](#site-defaults))
 - Window icon - Shown in the title bar and the taskbar
-    - Windows - The icon is also built into `jj-dlp.exe`, so Explorer, pinned taskbar buttons and the greyed "Not responding" window of a frozen jj-dlp show it instead of the default Windows icon
+    - Windows - The icon is also built into `jj-dlp.exe` and set on the window class at launch, so Explorer, pinned taskbar buttons and the taskbar button of a frozen jj-dlp show it instead of the default Windows icon
     - Linux - jj-dlp adds a launcher entry and an icon file under `~/.local/share` at launch, so desktops that take the icon from a launcher entry show it (see [Settings](#settings))
 - Centered window - Opens in the center of the screen, and opens smaller when the window would not fit the screen, such as with a large display scale setting (see [Settings tab](#settings-tab))
 - Version number - Shown beside the jj-dlp title at the top of the window
@@ -442,6 +442,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Checked at launch and whenever settings change, and shown at the top of the Livestreams tab as **SETUP NEEDED**
     - ffmpeg was not found - Shown when ffmpeg is not on your `PATH`. Not shown if a site's command uses `--ffmpeg-location`, or on Windows if `ffmpeg.exe` is in the yt-dlp folder
     - Firefox has no profile yet - Shown when a site's command uses `--cookies-from-browser firefox` and no Firefox cookie database is found
+    - Plugin jj-tiktok-live, jj-tiktok-feed or snapchat_rsc is missing - Shown when a site's command uses a bundled plugin whose file is not in the `bin` folder (see [TikTok live plugin](#tiktok-live-plugin), [TikTok feed plugin](#tiktok-feed-plugin)). The notice names the folder to copy and where. The plugins are checked for the Tiktok Livestreams site, and for Posts sites that use the feed plugin or the `gallery-dl-custom` folder
+    - Plugin jj-tiktok-live is not loading - Shown when the file is there but a check of the Tiktok Livestreams site did not get the plugin's `[jj-tiktoklive]` line. It clears when a check gets the line
 - Command - The command that installs ffmpeg on your system, with a **Copy** button
     - Windows - `winget install --id Gyan.FFmpeg --exact`
     - macOS - `brew install ffmpeg`
@@ -1340,6 +1342,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Expired links - Instagram's links stop working after a few days. A card whose link has expired fails with the downloader's error, such as a `403` or `410` answer, and the account is not listed again for a fresh link
 - Snapchat - With **gallery-dl** and the Snapchat template, each snap of an account's live story (the story that disappears after 24 hours) is its own card
     - The listing arguments are `--verbose --cookies-from-browser firefox --dump-json --extractors "{gallery_dl_dir}/gallery-dl-custom" --filter "highlight is False" {url}`. The profile page is requested once, and every snap of the live story is one file in gallery-dl's output. Keep `--dump-json` and `--filter "highlight is False"`, which leave out highlights, spotlights and the profile picture, and do not add `--range`, which would cut the story short. `--post-range` has no effect for Snapchat
+    - The module `snapchat_rsc.py` writes one line starting with `[jj-snapchat]` to gallery-dl's output once for each process, at the info log level. jj-dlp logs `Posts: <site>: plugin snapchat_rsc: loaded (v1)` the first time it sees it, and `plugin snapchat_rsc: found at <path>` at launch. When a listing has no such line and no error and finds no posts, the account shows `The Snapchat gallery-dl module was not loaded. Make sure the file gallery-dl-custom/snapchat_rsc.py is next to the bundled gallery-dl executable.` A listing that finds posts without the line only logs `plugin snapchat_rsc was not loaded, so gallery-dl's own Snapchat extractor is used`. Quiet logging (`--quiet`) hides the line
     - `--extractors` makes gallery-dl load the Snapchat extractor from the `gallery-dl-custom` folder next to the bundled gallery-dl executable, whichever gallery-dl executable path is set, so `gallery-dl.conf` does not need `module-sources`. The folder must hold only that extractor. When gallery-dl cannot load it and lists nothing, the check fails with gallery-dl's `Unable to load modules` warning
     - The caption is `Photo post` or `Video post`, the time is the time of the story's newest snap, which every snap of the story shares, and the thumbnail is made from the snap once it has been downloaded
     - At most 12 snaps are added per check, oldest first (earlier time first, and for snaps with the same time the earlier one in the story, which is all snaps of one story), because the oldest snaps disappear first. The rest wait for the next check and a line is added to the Log tab
@@ -1382,6 +1385,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Problems - Shown as an account error, in the same way as other check problems (see [Posts](#posts))
     - `The TikTok feed plugin was not loaded. Make sure the folder yt-dlp-custom/jj-tiktok-feed is next to the bundled yt-dlp executable.` - yt-dlp did not know the plugin, because its folder is missing. Put the folder back
     - A message that starts with `JJFEED_` comes from the plugin itself, for example `JJFEED_HTTP_403` when TikTok refused the request, `JJFEED_EMPTY_BODY` or `JJFEED_BAD_JSON` when TikTok sent no feed, and `JJFEED_API_<code>` when TikTok's feed answered with an error code
+    - jj-dlp logs `Posts: <site>: plugin jj-tiktok-feed: loaded (v2)` the first time a check gets that line, and `plugin jj-tiktok-feed: found at <path>` at launch
     - The plugin writes one line starting with `[jj-tiktokfeed]` to yt-dlp's error output after every check, with the HTTP status, the size of the answer, the number of posts and how long the request took. It is in the account's log while its stderr log is on
 - Updating - A new version of the app resets the TikTok site's listing and download arguments to the template values once, which also replaces any change you made to them (see [Settings](#settings))
 - A custom site can use `{secUid}`, `{deviceID}` and `{yt_dlp_dir}` in its arguments, but its device ID cannot be edited, because the field is for the TikTok site only
@@ -1393,6 +1397,11 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - It prefers FLV streams over HLS streams
     - It is loaded with `--plugin-dirs \"{yt_dlp_dir}/yt-dlp-custom\"` in the template's checker and recorder arguments. The `yt-dlp-custom` folder is the one next to the bundled yt-dlp executable, shared with the TikTok feed plugin (see [TikTok feed plugin](#tiktok-feed-plugin)). The app ships it in `bin/yt-dlp/windows`, `bin/yt-dlp/linux` and `bin/yt-dlp/macos`
     - Without the plugin folder, or without the argument, yt-dlp's own TikTok live extractor is used
+    - The plugin writes one line starting with `[jj-tiktoklive]` to yt-dlp's error output, once for each yt-dlp process, with the plugin version and the yt-dlp version. jj-dlp reads it to know the plugin is loaded
+- Log lines - Written to the Log tab
+    - `plugin jj-tiktok-live: found at <path>` - At launch and on **Re-check**, when the file is in place
+    - `[<site>] plugin jj-tiktok-live: loaded (v1)` - The first time a check of the site gets the plugin's line, and again if that changes
+    - `[<site>] plugin jj-tiktok-live was not loaded, so yt-dlp's own TikTok live extractor is used. It should be at <path>` - A finished check without errors or a stall did not get the plugin's line, which is only expected when the checker arguments contain `yt-dlp-custom`. Checks and recordings keep running with yt-dlp's own extractor
 
 ### TikTok photos scraper
 

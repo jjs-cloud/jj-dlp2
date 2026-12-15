@@ -10,6 +10,8 @@ mod notify_view;
 mod web_view;
 #[cfg(target_os = "linux")]
 mod desktop;
+#[cfg(windows)]
+mod winicon;
 mod posts;
 mod posts_view;
 pub mod prefs;
@@ -61,6 +63,8 @@ pub fn run(client: PolicyClient) -> iced::Result {
     let (win_w, win_h) = prefs::startup_window_size();
     #[cfg(target_os = "linux")]
     desktop::install();
+    #[cfg(windows)]
+    winicon::start();
     let (vsync, antialiasing) = (prefs::load_vsync(), prefs::load_antialiasing());
     crate::perf::note(&format!("graphics: vsync={vsync} antialiasing={antialiasing}"));
     let result = iced::application(move || App::new(client.clone()), App::update, App::view)

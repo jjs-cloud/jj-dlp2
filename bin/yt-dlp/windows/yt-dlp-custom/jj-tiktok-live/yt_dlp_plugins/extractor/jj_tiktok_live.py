@@ -1,3 +1,4 @@
+import json
 import re
 
 from yt_dlp.extractor.tiktok import TikTokLiveIE as TikTokLiveIE_
@@ -11,10 +12,22 @@ from yt_dlp.utils import (
     url_or_none,
 )
 from yt_dlp.utils.traversal import traverse_obj
+from yt_dlp.version import __version__ as YTDLP_VERSION
+
+PLUGIN_VERSION = 1
+DIAG_PREFIX = '[jj-tiktoklive] '
+_announced = False
 
 
 class TikTokLiveIE(TikTokLiveIE_, plugin_name='jj'):
     """TikTok live extractor that reads the api-live/user/room endpoint and prefers FLV over HLS."""
+
+    def _announce(self):
+        global _announced
+        if not _announced:
+            _announced = True
+            line = json.dumps({'plugin': PLUGIN_VERSION, 'ytdlp': YTDLP_VERSION}, separators=(',', ':'))
+            self._downloader.to_stderr(DIAG_PREFIX + line)
 
     def _call_api(self, url, room_id, query, key, status_path):
         response = traverse_obj(self._download_json(
@@ -90,6 +103,7 @@ class TikTokLiveIE(TikTokLiveIE_, plugin_name='jj'):
         return formats
 
     def _real_extract(self, url):
+        self._announce()
         uploader, room_id = self._match_valid_url(url).group('uploader', 'id')
         if not room_id:
             webpage = self._download_webpage(

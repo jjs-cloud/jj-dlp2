@@ -1,6 +1,6 @@
 //! Per-site checker: runs yt-dlp for all of a site's URLs and detects live streams.
 
-use super::{broadcast, diagnose, exepath, hide_window, logfile, template, Internal};
+use super::{broadcast, diagnose, exepath, hide_window, logfile, plugins, template, Internal};
 use crate::api::{now_secs, CheckGroup, CheckOutput, CheckPriority, Quality, Site, StreamChecker, StreamerId};
 use serde_json::Value;
 use std::process::{Output, Stdio};
@@ -72,6 +72,8 @@ pub struct CheckReport {
     pub errors: Vec<diagnose::Problem>,
     /// Set when the checker was stopped for going quiet before every streamer was checked.
     pub stall: Option<Stall>,
+    /// Whether the TikTok live plugin announced itself, for a site that expects it.
+    pub plugin: plugins::Seen,
 }
 
 /// A checker run stopped for going quiet.
@@ -155,10 +157,24 @@ async fn run_check(snap: &SiteSnapshot, slot: Slot, internal: &UnboundedSender<I
         return run_gallery_check(snap, slot, internal).await;
     }
     let Some(kind) = CheckOutput::detect(snap.site.checker_or_default()) else {
-        return Ok(CheckReport { entries: Vec::new(), problem: Some(diagnose::missing_output_flag()), errors: Vec::new(), stall: None });
+        return Ok(CheckReport { entries: Vec::new(), problem: Some(diagnose::missing_output_flag()), errors: Vec::new(), stall: None, plugin: plugins::Seen::Unknown });
     };
     let run = exec_ytdlp(snap, slot, &snap.urls, &snap.urls, kind, internal).await?;
-    Ok(report_of(run.entries, &run.stderr, run.success, run.code, run.stall))
+    let report = report_of(run.entries, &run.stderr, run.success, run.code, run.stall);
+    let plugin = live_plugin_seen(&snap.site, &run.stderr, &report);
+    Ok(CheckReport { plugin, ..report })
+}
+
+/// Whether the TikTok live plugin ran in a finished check; unknown when the check cannot tell.
+fn live_plugin_seen(site: &Site, stderr: &[String], report: &CheckReport) -> plugins::Seen {
+    if !plugins::live_expected(site) {
+        return plugins::Seen::Unknown;
+    }
+    match plugins::seen_version(stderr, plugins::Plugin::TiktokLive) {
+        Some(v) => plugins::Seen::Loaded(v),
+        None if report.problem.is_none() && report.stall.is_none() => plugins::judge(None),
+        None => plugins::Seen::Unknown,
+    }
 }
 
 /// The Rates row of a livestream check made by `tool`.
@@ -183,7 +199,7 @@ struct YtdlpRun {
 fn report_of(entries: Vec<LiveEntry>, stderr: &[String], success: bool, code: Option<i32>, stall: Option<Stall>) -> CheckReport {
     let problem = diagnose::check_problem(stderr, success, code, !entries.is_empty());
     let errors = diagnose::error_problems(stderr);
-    CheckReport { entries, problem, errors, stall }
+    CheckReport { entries, problem, errors, stall, plugin: plugins::Seen::Unknown }
 }
 
 /// The checker log of a site.
@@ -443,7 +459,7 @@ async fn list_broadcasts(snap: &SiteSnapshot, slot: Slot, profile_url: &str, int
 /// Checks a gallery-dl site: each streamer's newest posts are listed for broadcast links, and yt-dlp checks those links.
 async fn run_gallery_check(snap: &SiteSnapshot, slot: Slot, internal: &UnboundedSender<Internal>) -> Result<CheckReport, String> {
     let Some(kind) = CheckOutput::detect(snap.site.checker_or_default()) else {
-        return Ok(CheckReport { entries: Vec::new(), problem: Some(diagnose::missing_output_flag()), errors: Vec::new(), stall: None });
+        return Ok(CheckReport { entries: Vec::new(), problem: Some(diagnose::missing_output_flag()), errors: Vec::new(), stall: None, plugin: plugins::Seen::Unknown });
     };
     let mut lines: Vec<String> = Vec::new();
     let (mut entries, mut success, mut code) = (Vec::new(), true, Some(0));
@@ -621,6 +637,20 @@ pub fn norm_url(u: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn live_plugin_is_judged_from_its_marker() {
+        use crate::policy::{new_site, Preset};
+        let tiktok = new_site(Preset::Tiktok).into_site(1);
+        let marker = vec![r#"[jj-tiktoklive] {"plugin":1}"#.to_string()];
+        let clean = report_of(Vec::new(), &[], true, Some(0), None);
+        assert_eq!(live_plugin_seen(&tiktok, &marker, &clean), plugins::Seen::Loaded(1));
+        assert_eq!(live_plugin_seen(&tiktok, &[], &clean), plugins::Seen::Absent);
+        let failed = report_of(Vec::new(), &["ERROR: boom".to_string()], false, Some(1), None);
+        assert_eq!(live_plugin_seen(&tiktok, &[], &failed), plugins::Seen::Unknown);
+        let kick = new_site(Preset::Kick).into_site(2);
+        assert_eq!(live_plugin_seen(&kick, &[], &clean), plugins::Seen::Unknown);
+    }
 
     #[test]
     fn normalizes() {

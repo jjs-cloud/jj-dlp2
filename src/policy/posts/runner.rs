@@ -10,6 +10,7 @@ use super::xprofile;
 use crate::api::now_secs;
 use crate::engine::exepath;
 use crate::engine::logfile::{self, CmdLog};
+use crate::engine::plugins::{self, Plugin, Seen};
 use crate::policy::notify;
 use std::path::{Path, PathBuf};
 use std::collections::HashSet;
@@ -212,6 +213,21 @@ pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_vi
     CycleReport { site_ids: sites.iter().map(|s| s.id).collect(), accounts }
 }
 
+/// A plugin's state from a run's stderr; `Absent` only when `absent_counts` says the run should have used it.
+fn plugin_seen(plugin: Plugin, stderr: &str, absent_counts: bool) -> Seen {
+    let lines: Vec<String> = stderr.lines().map(str::to_string).collect();
+    match plugins::seen_version(&lines, plugin) {
+        Some(v) => Seen::Loaded(v),
+        None if absent_counts => Seen::Absent,
+        None => Seen::Unknown,
+    }
+}
+
+/// The log line for a plugin's state, when it changed.
+fn plugin_line(site: &PostSite, plugin: Plugin, seen: Seen) -> Option<String> {
+    plugins::note(plugin, seen).map(|l| format!("Posts: {}: {l}", site.name))
+}
+
 async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>, no_video: &HashSet<String>) -> AccountReport {
     let fail = |e: String| AccountReport { error: Some(e), ..AccountReport::blank(site, acct) };
     if site.is_disabled() {
@@ -251,12 +267,14 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
         entries = stdout.lines().filter_map(parse_entry).collect();
     }
     let channel_id = if acct.is_tiktok() { stdout.lines().find_map(channel_id_of).filter(|id| acct.channel_id.as_deref() != Some(id)) } else { None };
+    let seen = plugin_seen(Plugin::TiktokFeed, &String::from_utf8_lossy(&out.stderr), false);
+    let lookups: Vec<String> = plugin_line(site, Plugin::TiktokFeed, seen).into_iter().collect();
     if entries.is_empty() && !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr);
-        return fail(error_line(&stderr).unwrap_or_else(|| format!("yt-dlp exited with {}", out.status)));
+        return AccountReport { error: Some(error_line(&stderr).unwrap_or_else(|| format!("yt-dlp exited with {}", out.status))), lookups, ..AccountReport::blank(site, acct) };
     }
     let new_posts: Vec<Post> = entries.into_iter().filter(|e| !known.contains(&e.id)).map(|e| make_post(site, acct, e)).collect();
-    AccountReport { new_posts, channel_id, ..AccountReport::blank(site, acct) }
+    AccountReport { new_posts, channel_id, lookups, ..AccountReport::blank(site, acct) }
 }
 
 /// Checks an X account with the basic HTML scraper: lists its recent posts from the profile page and keeps those yt-dlp finds a video in.
@@ -360,12 +378,21 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
         Err(e) => return fail(report, e.replacen(TIMEOUT_PREFIX, "gallery-dl timed out", 1)),
     };
     let stderr = String::from_utf8_lossy(&out.stderr);
+    let mut module_absent = false;
+    if matches!(source, Source::Snapchat(_)) {
+        let ran = gallerydl::error_line(&stderr).is_none() && site.gallery_dl_args.contains("gallery-dl-custom");
+        let seen = plugin_seen(Plugin::SnapchatRsc, &stderr, ran);
+        module_absent = seen == Seen::Absent;
+        report.lookups.extend(plugin_line(site, Plugin::SnapchatRsc, seen));
+    }
     let listed = match gallerydl::parse_listing(&String::from_utf8_lossy(&out.stdout), source.user()) {
         Ok(t) => t,
         Err(e) => return fail(report, gallerydl::error_line(&stderr).unwrap_or(e)),
     };
     if listed.is_empty() {
-        let error = gallerydl::error_line(&stderr).or_else(|| gallerydl::module_warning(&stderr));
+        let error = gallerydl::error_line(&stderr)
+            .or_else(|| gallerydl::module_warning(&stderr))
+            .or_else(|| module_absent.then(|| SNAPCHAT_PLUGIN_MISSING.to_string()));
         if error.is_none() && matches!(source, Source::Snapchat(_)) && out.status.success() && !out.stdout.is_empty() {
             return report;
         }
