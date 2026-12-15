@@ -1,0 +1,117 @@
+export type ThemeKind = 'glass' | 'neon' | 'matrix' | 'soft';
+
+export const THEME_LABELS: Record<ThemeKind, string> = {
+  glass: 'Midnight Glass',
+  neon: 'Neon Cyberpunk',
+  matrix: 'Terminal Matrix',
+  soft: 'Soft Dark',
+};
+
+export type CheckPriority = 'Highest' | 'High' | 'Normal' | 'Low' | 'Lowest';
+
+export const CHECK_PRIORITIES: CheckPriority[] = ['Highest', 'High', 'Normal', 'Low', 'Lowest'];
+
+export type PostState = 'Remote' | 'Queued' | 'Downloading' | 'Ready' | 'Failed' | 'Removed';
+
+export type PostSection = 'unviewed' | 'viewed' | 'starred' | 'failed';
+
+export interface PostItem {
+  id: string;
+  site_id: number;
+  site_name: string;
+  site_key: string;
+  account: string;
+  title: string;
+  url: string;
+  posted_at: number | null;
+  duration: number | null;
+  found_at: number;
+  has_thumb: boolean;
+  has_media: boolean;
+  state: PostState;
+  error: string;
+  attempts: number;
+  viewed: boolean;
+  opened_at: number | null;
+  starred: boolean;
+  photo: boolean;
+  num: number;
+  hq: boolean;
+  hq_want: boolean;
+  wait_until: number | null;
+}
+
+export interface PostAccount {
+  name: string;
+  url: string;
+  enabled: boolean;
+  baselined: boolean;
+  priority: CheckPriority;
+  tikwm: boolean | null;
+  checking: boolean;
+  waiting_holder: string | null;
+  error: string | null;
+}
+
+export interface PostSiteSummary {
+  id: number;
+  name: string;
+  site_key: string;
+  paused: boolean;
+  use_tikwm: boolean;
+  checking: boolean;
+  next_check_at: number | null;
+  intervals: Record<CheckPriority, number>;
+  accounts: PostAccount[];
+}
+
+export interface AddSiteOption {
+  kind: 'site' | 'preset';
+  site_id?: number;
+  preset?: string;
+  name: string;
+  site_key: string;
+}
+
+export interface PostsStatusPayload {
+  generated_at: number;
+  all_paused: boolean;
+  sites: PostSiteSummary[];
+  add_options: AddSiteOption[];
+  posts: PostItem[];
+  notices: string[];
+  log: string[];
+}
+
+export type ConnectionHealth = 'connecting' | 'connected' | 'auth_error' | 'unreachable';
+
+export interface ConnectionSettings {
+  pollSecs: number;
+  skin: ThemeKind;
+  newestFirst: boolean;
+  cardWidth: number;
+}
+
+export type PostsActionPayload =
+  | { action: 'check_now' }
+  | { action: 'set_paused'; paused: boolean }
+  | { action: 'check_account'; site_id: number; name: string }
+  | { action: 'add_account'; site_id?: number; preset?: string; input: string }
+  | { action: 'remove_account'; site_id: number; name: string }
+  | { action: 'set_account_settings'; site_id: number; name: string; priority: CheckPriority; tikwm: boolean | null }
+  | { action: 'set_viewed'; ids: string[]; viewed: boolean }
+  | { action: 'set_starred'; id: string; starred: boolean }
+  | { action: 'download'; id: string }
+  | { action: 'download_hq'; id: string }
+  | { action: 'cancel_download'; id: string }
+  | { action: 'delete'; id: string }
+  | { action: 'dismiss'; id: string }
+  | { action: 'play'; id: string }
+  | { action: 'open_page'; id: string }
+  | { action: 'open_profile'; id: string };
+
+export interface ActionResponse {
+  ok: boolean;
+  message?: string;
+  error?: string;
+}

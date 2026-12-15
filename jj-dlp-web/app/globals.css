@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --font-display: 'Plus Jakarta Sans', 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: 'DM Sans', 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+:root,
+[data-skin="glass"] {
+  --jj-bg: #070b1a;
+  --jj-bg2: #111b3d;
+  --jj-surface: #0f1730;
+  --jj-surface-hi: #172347;
+  --jj-border: #28386d;
+  --jj-text: #eef2ff;
+  --jj-muted: #93a1cf;
+  --jj-accent: #6ea8ff;
+  --jj-accent2: #b08cff;
+  --jj-live: #4ade9a;
+  --jj-warn: #fbbf5b;
+  --jj-danger: #ff6b86;
+  --jj-radius: 14px;
+}
+
+[data-skin="neon"] {
+  --jj-bg: #0a0614;
+  --jj-bg2: #180a2e;
+  --jj-surface: #130d26;
+  --jj-surface-hi: #1d1340;
+  --jj-border: #3d2670;
+  --jj-text: #f3ebff;
+  --jj-muted: #9f92c8;
+  --jj-accent: #ff2bd6;
+  --jj-accent2: #19f0ff;
+  --jj-live: #39ff88;
+  --jj-warn: #ffd24a;
+  --jj-danger: #ff3b5c;
+  --jj-radius: 14px;
+}
+
+[data-skin="matrix"] {
+  --jj-bg: #020a04;
+  --jj-bg2: #04170b;
+  --jj-surface: #061a0c;
+  --jj-surface-hi: #0b2914;
+  --jj-border: #12562a;
+  --jj-text: #d0ffdb;
+  --jj-muted: #6cb981;
+  --jj-accent: #19ff6a;
+  --jj-accent2: #a6ff00;
+  --jj-live: #22d3ee;
+  --jj-warn: #e6ff3d;
+  --jj-danger: #ff5b4d;
+  --jj-radius: 6px;
+}
+
+[data-skin="soft"] {
+  --jj-bg: #1e1e2e;
+  --jj-bg2: #181825;
+  --jj-surface: #262637;
+  --jj-surface-hi: #313244;
+  --jj-border: #45475a;
+  --jj-text: #cdd6f4;
+  --jj-muted: #9da4be;
+  --jj-accent: #cba6f7;
+  --jj-accent2: #89b4fa;
+  --jj-live: #a6e3a1;
+  --jj-warn: #f9e2af;
+  --jj-danger: #f38ba8;
+  --jj-radius: 12px;
+}
+
+@layer base {
+  html {
+    background-color: var(--jj-bg);
+    color: var(--jj-text);
+    font-family: var(--font-sans), system-ui, sans-serif;
+  }
+
+  body {
+    background: linear-gradient(155deg, var(--jj-bg) 0%, var(--jj-bg2) 100%);
+    background-attachment: fixed;
+    color: var(--jj-text);
+  }
+
+  [data-skin="matrix"] body {
+    font-family: var(--font-mono), ui-monospace, monospace;
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: var(--font-display), var(--font-sans), system-ui, sans-serif;
+    letter-spacing: -0.015em;
+  }
+
+  .font-mono {
+    font-family: var(--font-mono), ui-monospace, monospace;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
