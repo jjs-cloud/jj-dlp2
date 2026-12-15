@@ -950,6 +950,11 @@ pub enum Msg {
     WebUserEdit(String),
     WebPassEdit(String),
     WebApply,
+    NextWebToggle(bool),
+    NextWebPortEdit(String),
+    NextWebUserEdit(String),
+    NextWebPassEdit(String),
+    NextWebApply,
     ToggleProc(RecorderId),
     SetWrapOutput(bool),
     CopyOutput(RecorderId),
@@ -1159,6 +1164,11 @@ pub struct App {
     web_user: String,
     /// A new web UI password being typed; never filled from the saved hash.
     web_pass: String,
+    next_web_status: crate::web::WebStatus,
+    next_web_port: String,
+    next_web_user: String,
+    /// A new Next.js web UI password being typed; never filled from the saved hash.
+    next_web_pass: String,
     phase: f32,
     /// True while the window has no visible size, so the pulse animation is paused.
     minimized: bool,
@@ -1275,6 +1285,10 @@ impl App {
             web_port: String::new(),
             web_user: String::new(),
             web_pass: String::new(),
+            next_web_status: crate::web::WebStatus::Off,
+            next_web_port: String::new(),
+            next_web_user: String::new(),
+            next_web_pass: String::new(),
             phase: 0.0,
             minimized: false,
             now: now_secs(),
@@ -1980,6 +1994,11 @@ impl App {
             Msg::WebUserEdit(v) => self.web_user = v,
             Msg::WebPassEdit(v) => self.web_pass = v,
             Msg::WebApply => self.send_web_config(self.settings.web.enabled),
+            Msg::NextWebToggle(on) => self.send_next_web_config(on),
+            Msg::NextWebPortEdit(v) => self.next_web_port = v.chars().filter(char::is_ascii_digit).take(5).collect(),
+            Msg::NextWebUserEdit(v) => self.next_web_user = v,
+            Msg::NextWebPassEdit(v) => self.next_web_pass = v,
+            Msg::NextWebApply => self.send_next_web_config(self.settings.web.next.enabled),
             Msg::SetSortItem(item) => {
                 match item {
                     prefs::SortItem::LiveFirst(_) => self.live_first = !self.live_first,
@@ -2206,6 +2225,10 @@ impl App {
                 self.web_status = status;
                 self.web_ip = crate::web::local_ip();
             }
+            PolicyEvent::NextWeb(status) => {
+                self.next_web_status = status;
+                self.web_ip = crate::web::local_ip();
+            }
             PolicyEvent::Posts(e) => self.posts_on_event(e),
             PolicyEvent::Log(line) => self.push_log(line),
             PolicyEvent::LogHistory(lines) => {
@@ -2300,6 +2323,18 @@ impl App {
         });
     }
 
+    /// Sends the typed mirrored Next.js web UI settings; a blank password keeps the saved one.
+    fn send_next_web_config(&mut self, enabled: bool) {
+        let port = self.next_web_port.trim().parse::<u16>().ok().filter(|p| *p > 0).unwrap_or(self.settings.web.next.port);
+        let password = std::mem::take(&mut self.next_web_pass);
+        self.client.send(PolicyCommand::SetNextWebConfig {
+            enabled,
+            port,
+            user: self.next_web_user.trim().to_string(),
+            new_password: (!password.is_empty()).then_some(password),
+        });
+    }
+
     fn on_settings(&mut self, s: Settings) {
         self.disks_dirty = true;
         if self.web_port.is_empty() || self.web_port == self.settings.web.port.to_string() {
@@ -2307,6 +2342,12 @@ impl App {
         }
         if self.web_user == self.settings.web.user {
             self.web_user = s.web.user.clone();
+        }
+        if self.next_web_port.is_empty() || self.next_web_port == self.settings.web.next.port.to_string() {
+            self.next_web_port = s.web.next.port.to_string();
+        }
+        if self.next_web_user == self.settings.web.next.user {
+            self.next_web_user = s.web.next.user.clone();
         }
         if self.global_out.is_empty() || self.global_out == self.settings.default_output_dir {
             self.global_out = s.default_output_dir.clone();

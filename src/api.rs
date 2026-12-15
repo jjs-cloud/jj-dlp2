@@ -712,6 +712,24 @@ pub struct StartupDelay {
 
 /// Port the web UI listens on unless changed.
 pub const DEFAULT_WEB_PORT: u16 = 8765;
+/// Port the mirrored Next.js web UI listens on unless changed.
+pub const DEFAULT_NEXT_WEB_PORT: u16 = 8766;
+
+/// Settings of the mirrored Next.js web UI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NextWebConfig {
+    pub enabled: bool,
+    pub port: u16,
+    pub user: String,
+    /// Salted password hash; blank means no password is set.
+    pub pass_hash: String,
+}
+
+impl Default for NextWebConfig {
+    fn default() -> Self {
+        Self { enabled: false, port: DEFAULT_NEXT_WEB_PORT, user: String::new(), pass_hash: String::new() }
+    }
+}
 
 /// Settings of the optional web UI.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -721,11 +739,19 @@ pub struct WebConfig {
     pub user: String,
     /// Salted password hash; blank means no password is set.
     pub pass_hash: String,
+    /// Mirrored Next.js web UI settings.
+    pub next: NextWebConfig,
 }
 
 impl Default for WebConfig {
     fn default() -> Self {
-        Self { enabled: false, port: DEFAULT_WEB_PORT, user: String::new(), pass_hash: String::new() }
+        Self {
+            enabled: false,
+            port: DEFAULT_WEB_PORT,
+            user: String::new(),
+            pass_hash: String::new(),
+            next: NextWebConfig::default(),
+        }
     }
 }
 
