@@ -8,7 +8,7 @@ mod state;
 pub use auth::hash_password;
 
 use crate::api::{NextWebConfig, Settings, WebConfig};
-use crate::policy::{PolicyClient, PolicyEvent};
+use crate::policy::PolicyClient;
 use std::net::UdpSocket;
 use std::sync::Arc;
 
@@ -61,11 +61,6 @@ impl Web {
     /// Cheap clone of the shared snapshot so background forwarders can observe policy events.
     pub fn shared(&self) -> Arc<state::Shared> {
         self.shared.clone()
-    }
-
-    /// Feeds a policy event into the shared snapshot.
-    pub fn observe(&self, ev: &PolicyEvent) {
-        self.shared.observe(ev);
     }
 
     /// Makes the built-in Web UI listener match `cfg`, restarting it when the port or login changed.

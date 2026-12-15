@@ -1,3 +1,9 @@
+## v2.0.6
+- Expanded the capabilities of the Web UI. 
+    - In Settings > Web UI, added a section called "NEXT.JS WEB UI".
+    - You can now view and watch posts from the web ui.
+    - Eventually the full app will be replicated in the web ui.
+
 ## v2.0.5
 Major changes:
 - Livestreams are now checked every 3 minutes by default. You can adjust this per-streamer in the streamer settings.

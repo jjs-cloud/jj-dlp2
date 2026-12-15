@@ -369,9 +369,7 @@ pub fn start() -> PolicyParts {
             rt.spawn(async move {
                 while let Some(ev) = raw_ev_rx.recv().await {
                     web_shared.observe(&ev);
-                    if ev_tx.send(ev).is_err() {
-                        break;
-                    }
+                    let _ = ev_tx.send(ev);
                 }
             });
             rt.block_on(policy.run(cmd_rx, events, done_rx, upd_rx, file_rx, gql_rx, posts_rx));

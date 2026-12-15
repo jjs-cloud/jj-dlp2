@@ -17,10 +17,12 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
-const COOKIE: &str = "jj_dlp_session";
-const MAX_BODY: usize = 65_536;
 const MAX_USERNAME: usize = 100;
 const MAX_INFLIGHT: usize = 32;
+const MAX_MEDIA_INFLIGHT: usize = 8;
+const MEDIA_PREFIX: &str = "/api/posts/media/";
+const SECURITY_HEADERS: [(&str, &str); 3] =
+    [("X-Frame-Options", "DENY"), ("Content-Security-Policy", "frame-ancestors 'none'"), ("Referrer-Policy", "no-referrer")];
 
 /// Selects which surface a listener serves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +31,27 @@ pub enum ServerMode {
     Legacy,
     /// JSON + media API for the mirrored Next.js Posts Web GUI.
     NextGui,
+}
+
+/// The session cookie name; each listener has its own so both can share one host.
+fn cookie_name(mode: ServerMode) -> &'static str {
+    match mode {
+        ServerMode::Legacy => "jj_dlp_session",
+        ServerMode::NextGui => "jj_dlp_gui_session",
+    }
+}
+
+/// The Set-Cookie value that starts a session.
+fn session_cookie(mode: ServerMode, token: &str) -> String {
+    format!("{}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}", cookie_name(mode))
+}
+
+/// The largest JSON request body a listener accepts.
+fn max_body(mode: ServerMode) -> usize {
+    match mode {
+        ServerMode::Legacy => 4_096,
+        ServerMode::NextGui => 65_536,
+    }
 }
 
 /// Everything a request handler needs.
@@ -75,18 +98,21 @@ pub fn spawn(port: u16, ctx: Ctx) -> Result<Listener, String> {
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let inflight = Arc::new(AtomicUsize::new(0));
+    let media_inflight = Arc::new(AtomicUsize::new(0));
     let thread = std::thread::Builder::new()
         .name(name.into())
         .spawn(move || {
             while !flag.load(Ordering::Relaxed) {
                 match server.recv_timeout(Duration::from_millis(250)) {
                     Ok(Some(req)) => {
-                        if inflight.load(Ordering::Relaxed) >= MAX_INFLIGHT {
+                        let (pool, limit) =
+                            if req.url().starts_with(MEDIA_PREFIX) { (&media_inflight, MAX_MEDIA_INFLIGHT) } else { (&inflight, MAX_INFLIGHT) };
+                        if pool.load(Ordering::Relaxed) >= limit {
                             let _ = req.respond(Response::empty(503));
                             continue;
                         }
-                        inflight.fetch_add(1, Ordering::Relaxed);
-                        let guard = Inflight(inflight.clone());
+                        pool.fetch_add(1, Ordering::Relaxed);
+                        let guard = Inflight(pool.clone());
                         let ctx = ctx.clone();
                         std::thread::spawn(move || {
                             let _guard = guard;
@@ -109,7 +135,7 @@ fn header_of(req: &Request, name: &str) -> Option<String> {
 fn send(req: Request, status: u16, body: Vec<u8>, content_type: &str, extra: &[(&str, String)]) {
     let mut resp = Response::from_data(body).with_status_code(status);
     let fixed = [("Content-Type", content_type), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")];
-    for (k, v) in fixed.into_iter().chain(extra.iter().map(|(k, v)| (*k, v.as_str()))) {
+    for (k, v) in fixed.into_iter().chain(SECURITY_HEADERS).chain(extra.iter().map(|(k, v)| (*k, v.as_str()))) {
         if let Ok(h) = Header::from_bytes(k.as_bytes(), v.as_bytes()) {
             resp.add_header(h);
         }
@@ -134,8 +160,8 @@ fn require_auth(req: Request) {
 }
 
 /// The session token in a Cookie header value.
-fn session_token(cookie: &str) -> Option<String> {
-    cookie.split(';').find_map(|part| part.trim().strip_prefix(&format!("{COOKIE}=")).map(str::to_string))
+fn session_token(cookie: &str, name: &str) -> Option<String> {
+    cookie.split(';').find_map(|part| part.trim().strip_prefix(&format!("{name}=")).map(str::to_string))
 }
 
 /// Whether an Origin or Referer value names the same host as the Host header; blank passes.
@@ -165,7 +191,7 @@ fn handle(mut req: Request, ctx: &Ctx) {
     let range_header = header_of(&req, "range");
     let body_len = req.body_length();
 
-    let has_session = cookie.as_deref().and_then(session_token).is_some_and(|t| ctx.sessions.validate(&t));
+    let has_session = cookie.as_deref().and_then(|c| session_token(c, cookie_name(ctx.mode))).is_some_and(|t| ctx.sessions.validate(&t));
     let basic_ok = !has_session
         && auth_header
             .as_deref()
@@ -181,7 +207,7 @@ fn handle(mut req: Request, ctx: &Ctx) {
                 let mut extra = Vec::new();
                 if !has_session {
                     if let Some(token) = ctx.sessions.create() {
-                        extra.push(("Set-Cookie", format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}")));
+                        extra.push(("Set-Cookie", session_cookie(ctx.mode, &token)));
                     }
                 }
                 send(req, 200, INDEX_HTML.as_bytes().to_vec(), "text/html; charset=utf-8", &extra);
@@ -192,8 +218,9 @@ fn handle(mut req: Request, ctx: &Ctx) {
                 if !same_origin(&host, &origin) {
                     return json_error(req, 403, "cross-origin request rejected");
                 }
-                let Some(payload) = read_json_body(&mut req, body_len) else {
-                    return;
+                let payload = match read_json_body(&mut req, body_len, max_body(ctx.mode)) {
+                    Ok(v) => v,
+                    Err((status, message)) => return json_error(req, status, message),
                 };
                 match streamer_action(ctx, &payload, &ip) {
                     Ok(message) => send_json(req, 200, json!({ "ok": true, "message": message })),
@@ -215,7 +242,7 @@ fn handle(mut req: Request, ctx: &Ctx) {
                 let mut extra = Vec::new();
                 if !has_session {
                     if let Some(token) = ctx.sessions.create() {
-                        extra.push(("Set-Cookie", format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}")));
+                        extra.push(("Set-Cookie", session_cookie(ctx.mode, &token)));
                     }
                 }
                 send_json_with(req, 200, posts_status_json(&ctx.shared), &extra);
@@ -224,8 +251,9 @@ fn handle(mut req: Request, ctx: &Ctx) {
                 if !same_origin(&host, &origin) {
                     return json_error(req, 403, "cross-origin request rejected");
                 }
-                let Some(payload) = read_json_body(&mut req, body_len) else {
-                    return;
+                let payload = match read_json_body(&mut req, body_len, max_body(ctx.mode)) {
+                    Ok(v) => v,
+                    Err((status, message)) => return json_error(req, status, message),
                 };
                 match posts_action(ctx, &payload, &ip) {
                     Ok(message) => send_json(req, 200, json!({ "ok": true, "message": message })),
@@ -261,7 +289,7 @@ fn handle(mut req: Request, ctx: &Ctx) {
                 let mut extra = Vec::new();
                 if !has_session && (p == "/" || p == "/index.html") {
                     if let Some(token) = ctx.sessions.create() {
-                        extra.push(("Set-Cookie", format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}")));
+                        extra.push(("Set-Cookie", session_cookie(ctx.mode, &token)));
                     }
                 }
                 serve_next_static(req, p, &extra);
@@ -356,7 +384,7 @@ fn serve_next_static(req: Request, req_path: &str, extra: &[(&str, String)]) {
         ("Cache-Control", cache),
         ("X-Content-Type-Options", "nosniff"),
     ];
-    for (k, v) in fixed.into_iter().chain(extra.iter().map(|(k, v)| (*k, v.as_str()))) {
+    for (k, v) in fixed.into_iter().chain(SECURITY_HEADERS).chain(extra.iter().map(|(k, v)| (*k, v.as_str()))) {
         if let Ok(h) = Header::from_bytes(k.as_bytes(), v.as_bytes()) {
             resp.add_header(h);
         }
@@ -364,16 +392,18 @@ fn serve_next_static(req: Request, req_path: &str, extra: &[(&str, String)]) {
     let _ = req.respond(resp);
 }
 
-fn read_json_body(req: &mut Request, body_len: Option<usize>) -> Option<Value> {
+/// Reads a JSON body of at most `max` bytes, or the status and message to reject it with.
+fn read_json_body(req: &mut Request, body_len: Option<usize>, max: usize) -> Result<Value, (u16, &'static str)> {
     let len = match body_len {
-        Some(n) if n > 0 && n <= MAX_BODY => n,
-        _ => return None,
+        Some(n) if n > max => return Err((413, "request body too large")),
+        Some(n) if n > 0 => n,
+        _ => return Err((400, "missing request body")),
     };
     let mut raw = Vec::with_capacity(len);
-    if req.as_reader().take(MAX_BODY as u64).read_to_end(&mut raw).is_err() {
-        return None;
+    if req.as_reader().take(max as u64).read_to_end(&mut raw).is_err() {
+        return Err((400, "unreadable request body"));
     }
-    serde_json::from_slice::<Value>(&raw).ok()
+    serde_json::from_slice::<Value>(&raw).map_err(|_| (400, "invalid JSON"))
 }
 
 fn percent_decode(input: &str) -> String {
@@ -469,6 +499,11 @@ fn serve_file(req: Request, path: &Path, content_type: &str, range_header: Optio
                 headers.push(h);
             }
         }
+        for (k, v) in SECURITY_HEADERS {
+            if let Ok(h) = Header::from_bytes(k.as_bytes(), v.as_bytes()) {
+                headers.push(h);
+            }
+        }
         let resp = Response::new(StatusCode(206), headers, file.take(len), Some(len as usize), None);
         let _ = req.respond(resp);
         return;
@@ -481,6 +516,11 @@ fn serve_file(req: Request, path: &Path, content_type: &str, range_header: Optio
         ("X-Content-Type-Options", "nosniff".to_string()),
         ("Cache-Control", "private, max-age=30".to_string()),
     ] {
+        if let Ok(h) = Header::from_bytes(k.as_bytes(), v.as_bytes()) {
+            resp.add_header(h);
+        }
+    }
+    for (k, v) in SECURITY_HEADERS {
         if let Ok(h) = Header::from_bytes(k.as_bytes(), v.as_bytes()) {
             resp.add_header(h);
         }
@@ -540,6 +580,17 @@ fn post_state_str(s: PostState) -> &'static str {
     }
 }
 
+/// The URL when it is http(s), else an empty string.
+fn http_url_or_empty(url: &str) -> &str {
+    let url = url.trim();
+    let lower = url.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        url
+    } else {
+        ""
+    }
+}
+
 /// Full Posts status snapshot in the shape the Next.js GUI consumes.
 fn posts_status_json(shared: &Shared) -> Value {
     let snap = shared.lock();
@@ -559,7 +610,7 @@ fn posts_status_json(shared: &Shared) -> Value {
                     let key = (site.id, a.name.clone());
                     json!({
                         "name": a.name,
-                        "url": a.url,
+                        "url": http_url_or_empty(&a.url),
                         "enabled": a.enabled,
                         "baselined": a.baselined,
                         "priority": a.priority.to_string(),
@@ -638,13 +689,12 @@ fn posts_status_json(shared: &Shared) -> Value {
                 "site_key": site.map_or("", |s| s.site_key.as_str()),
                 "account": p.account,
                 "title": p.title,
-                "url": p.url,
+                "url": http_url_or_empty(&p.url),
                 "posted_at": p.posted_at,
                 "duration": p.duration,
                 "found_at": p.found_at,
                 "has_thumb": has_thumb,
                 "has_media": has_media,
-                "file": p.file,
                 "state": post_state_str(p.state),
                 "error": p.error,
                 "attempts": p.attempts,
@@ -753,16 +803,6 @@ fn posts_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionEr
             let count = ids.len();
             ctx.client.send(PolicyCommand::Posts(PostsCommand::SetViewed { ids, viewed }));
             if viewed { format!("Marked {count} viewed") } else { format!("Marked {count} unviewed") }
-        }
-        "mark_all_viewed" => {
-            let ids: Vec<String> = payload
-                .get("ids")
-                .and_then(Value::as_array)
-                .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect())
-                .ok_or_else(|| bad(400, "missing ids array"))?;
-            let count = ids.len();
-            ctx.client.send(PolicyCommand::Posts(PostsCommand::SetViewed { ids, viewed: true }));
-            format!("Marked {count} as viewed")
         }
         "set_starred" => {
             let id = get_id()?;
@@ -891,8 +931,9 @@ mod tests {
 
     #[test]
     fn cookie_token_is_found() {
-        assert_eq!(session_token("a=b; jj_dlp_session=abc123; c=d").as_deref(), Some("abc123"));
-        assert_eq!(session_token("a=b"), None);
+        assert_eq!(session_token("a=b; jj_dlp_session=abc123; c=d", "jj_dlp_session").as_deref(), Some("abc123"));
+        assert_eq!(session_token("a=b; jj_dlp_session=abc123", "jj_dlp_gui_session"), None);
+        assert_eq!(session_token("a=b", "jj_dlp_session"), None);
     }
 
     #[test]
