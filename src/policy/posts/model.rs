@@ -54,6 +54,8 @@ const YOUTUBE_VIDEOS_URL_TEMPLATE: &str = "https://www.youtube.com/@{username}";
 const YOUTUBE_VIDEOS_CHECKER_ARGS: &str = "--verbose --print-traffic --no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 1 {url}/videos";
 const YOUTUBE_VIDEOS_AUTO_DOWNLOAD_LIMIT_MB: u64 = 1000;
 const YOUTUBE_VIDEOS_AUTO_DOWNLOAD_SECS: u64 = 120;
+const TIKTOK_AUTO_DOWNLOAD_LIMIT_MB: u64 = 30;
+const TIKTOK_AUTO_DOWNLOAD_SECS: u64 = 120;
 const YOUTUBE_SHORTS_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
 const TWITTER_X_CHECKER_ARGS: &str = "--verbose --print-traffic --cookies-from-browser firefox --no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 5 {url}";
 const TWITTER_X_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(display_id)s.%(ext)s" {url}"#;
@@ -462,6 +464,8 @@ impl PostSite {
                 download_args: TIKTOK_DOWNLOAD_ARGS.into(),
                 url_template: TIKTOK_URL_TEMPLATE.into(),
                 use_tiktok_photos: true,
+                auto_download_limit_mb: Some(TIKTOK_AUTO_DOWNLOAD_LIMIT_MB),
+                auto_download_secs: Some(TIKTOK_AUTO_DOWNLOAD_SECS),
                 ..Default::default()
             },
             Preset::YoutubeShorts => PostSite {
@@ -1213,10 +1217,14 @@ mod tests {
     }
 
     #[test]
-    fn auto_download_limits_default_except_youtube_videos_and_size_becomes_an_argument() {
+    fn auto_download_limits_default_except_tiktok_and_youtube_videos_and_size_becomes_an_argument() {
         for preset in Preset::NAMED.into_iter().chain([Preset::Blank]) {
             let site = PostSite::from_preset(preset);
-            let want = if preset == Preset::YoutubeVideos { (Some(1000), Some(120)) } else { (Some(15), Some(30)) };
+            let want = match preset {
+                Preset::YoutubeVideos => (Some(1000), Some(120)),
+                Preset::Tiktok => (Some(30), Some(120)),
+                _ => (Some(15), Some(30)),
+            };
             assert_eq!((site.auto_download_limit_mb, site.auto_download_secs), want);
         }
         let dl = download_cmd(&tiktok(), "u", "d", Path::new("s.txt"), Some(15));

@@ -33,7 +33,7 @@ fn short_label(d: &DiskInfo) -> String {
 }
 
 /// A tooltip bubble holding `text`.
-fn tip<'a>(s: Skin, text: String) -> Element<'a, Msg> {
+pub(super) fn tip<'a>(s: Skin, text: String) -> Element<'a, Msg> {
     container(iced::widget::text(text).font(s.font).size(12).color(s.text))
         .padding([4.0, 8.0])
         .style(skin::card(s, None))

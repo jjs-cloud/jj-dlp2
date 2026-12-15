@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 23;
+pub const CONFIG_REV: u32 = 24;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -132,6 +132,9 @@ pub const RESETS: &[Reset] = &[
     Reset::always(23, Key::Gui(GuiField::LogErrorWords)),
     Reset::always(23, Key::Gui(GuiField::LogErrorNotWords)),
     Reset::always(23, Key::Gui(GuiField::LogWarnWords)),
+    // Sets the TikTok posts site's automatic download limits to the template values (30 MB, 120 seconds).
+    Reset::always(24, Key::Posts(PostsField::AutoDownloadLimitMb)).site(SiteKey::Tiktok),
+    Reset::always(24, Key::Posts(PostsField::AutoDownloadSecs)).site(SiteKey::Tiktok),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -962,6 +965,16 @@ mod tests {
         assert_eq!((s.sites[0].checker_args.as_str(), s.sites[0].recorder_args.as_str()), (want.checker_args.as_str(), want.recorder_args.as_str()));
         assert!(want.checker_args.contains("{yt_dlp_dir}/yt-dlp-custom") && want.recorder_args.contains("{yt_dlp_dir}/yt-dlp-custom"));
         assert_eq!(s.sites[1].checker_args, "--mine {urls}");
+    }
+
+    #[test]
+    fn rev_24_sets_the_tiktok_posts_auto_download_limits_only() {
+        let mut cfg = PostsConfig { sites: vec![post_site("TikTok"), post_site("Twitter/X")] };
+        let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 24).collect();
+        assert_eq!(rs.len(), 2);
+        reset_posts(&mut cfg, &rs);
+        assert_eq!((cfg.sites[0].auto_download_limit_mb, cfg.sites[0].auto_download_secs), (Some(30), Some(120)));
+        assert_eq!((cfg.sites[1].auto_download_limit_mb, cfg.sites[1].auto_download_secs), (Some(15), Some(30)));
     }
 
     #[test]

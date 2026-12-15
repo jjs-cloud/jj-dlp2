@@ -1,5 +1,6 @@
 //! Views of the Posts monitor and its settings.
 
+use super::drives::tip;
 use super::posts::{AccountDraft, AccountField, AccountKey, AddOption, AddTarget, PostsMsg, Section, SiteDraft, SiteField, NEW_SITE};
 use super::prefs;
 use super::skin::{self, BtnKind, Skin};
@@ -9,7 +10,7 @@ use crate::api::CheckPriority;
 use crate::policy::posts::{self, PhotoDownloader, Post, PostLister, PostSite, PostState, Preset, VideoDownloader};
 use iced::widget::text::Wrapping;
 use iced::widget::text_editor::{self, Action};
-use iced::widget::{Column, Row, Space, button, column, container, pick_list, row, scrollable, slider, stack, text_editor as editor, text_input, toggler};
+use iced::widget::{Column, Row, Space, button, column, container, pick_list, row, scrollable, slider, stack, text_editor as editor, text_input, toggler, tooltip};
 use iced::{Alignment, Background, Border, Color, ContentFit, Element, Length};
 
 const SIDEBAR_W: f32 = 210.0;
@@ -17,11 +18,42 @@ const GAP: f32 = 10.0;
 const CARD_PAD: f32 = 8.0;
 /// One 13px line at the default 1.3 line height plus 5px padding top and bottom.
 const ARGS_BOX_H: f32 = 13.0 * 1.3 + 10.0;
+/// Width of the "ago" label on a card's top line.
+const AGO_W: f32 = 46.0;
+/// Narrowest room left for an account name.
+const NAME_MIN_W: f32 = 24.0;
+/// Average width of one 12px character.
+const NAME_CHAR_W: f32 = 6.5;
 /// Window width taken by the page padding, the sidebar gap and the scrollbar.
 const CHROME_W: f32 = 36.0 + 12.0 + 26.0;
 
 fn send(m: PostsMsg) -> Msg {
     Msg::Posts(m)
+}
+
+/// Pixels left for the account name on a card's top line.
+fn name_room(iw: f32, has_icon: bool, has_hq: bool) -> f32 {
+    let icon = if has_icon { 20.0 } else { 0.0 };
+    let hq = if has_hq { 30.0 } else { 0.0 };
+    (iw - icon - hq - AGO_W - 6.0).max(NAME_MIN_W)
+}
+
+/// `text` cut with a trailing … to fit `budget` character widths; non-ASCII characters count double.
+fn clip_wide(text: &str, budget: usize) -> String {
+    let weight = |c: char| if c.is_ascii() { 1 } else { 2 };
+    if text.chars().map(weight).sum::<usize>() <= budget {
+        return text.to_string();
+    }
+    let (mut used, mut out) = (0, String::new());
+    for c in text.chars() {
+        if used + weight(c) >= budget {
+            break;
+        }
+        used += weight(c);
+        out.push(c);
+    }
+    out.push('…');
+    out
 }
 
 /// A small button of the account settings popup; disabled without a message.
@@ -470,19 +502,25 @@ impl App {
 
         let ago = fmt_ago(self.now.saturating_sub(post.sort_time()));
         let site_icon = self.posts.cfg.sites.iter().find(|x| x.id == post.site_id).and_then(|x| site_icon(&x.site_key));
+        let has_hq = !(post.photo || !post.url.to_ascii_lowercase().contains("tiktok.com"));
+        let room = name_room(iw, site_icon.is_some(), has_hq);
+        let shown = clip_wide(&post.account, (room / NAME_CHAR_W) as usize);
+        let name_btn = button(iced::widget::text(shown.clone()).font(s.font).size(12).color(s.accent2).wrapping(Wrapping::None))
+            .on_press(send(PostsMsg::OpenProfile(post.id.clone())))
+            .padding(0)
+            .style(skin::link_btn(s));
+        let name_box: Element<'a, Msg> = container(name_btn).max_width(room).clip(true).into();
+        let name: Element<'a, Msg> = if shown == post.account {
+            name_box
+        } else {
+            tooltip(name_box, tip(s, post.account.clone()), tooltip::Position::Bottom).into()
+        };
         let mut meta = Row::new().spacing(6).align_y(Alignment::Center);
         if let Some(icon) = site_icon {
             meta = meta.push(icon);
         }
-        let meta = meta
-            .push(
-                button(iced::widget::text(clip(&post.account, 14)).font(s.font).size(12).color(s.accent2))
-                    .on_press(send(PostsMsg::OpenProfile(post.id.clone())))
-                    .padding(0)
-                    .style(skin::link_btn(s)),
-            )
-            .push(muted(&s, ago).size(11));
-        let meta = (if post.photo || !post.url.to_ascii_lowercase().contains("tiktok.com") {
+        let meta = meta.push(name).push(muted(&s, ago).size(11));
+        let meta = (if !has_hq {
             meta
         } else {
             let lit = post.hq || post.hq_want;
@@ -534,7 +572,13 @@ impl App {
 
         let mut body = Column::new().spacing(6).push(thumb).push(meta).push(title);
         if post.state == PostState::Failed && !post.error.is_empty() {
-            body = body.push(warn_text(&s, clip(&post.error, 60)).size(10));
+            let line = clip_wide(&post.error, (iw / 5.5) as usize);
+            let err = container(warn_text(&s, line.clone()).size(10).wrapping(Wrapping::None)).width(Length::Fill).clip(true);
+            body = body.push(if line == post.error {
+                Element::from(err)
+            } else {
+                tooltip(err, tip(s, clip(&post.error, 200)), tooltip::Position::Top).into()
+            });
         }
         container(body.push(row1).push(row2)).padding(CARD_PAD).width(w).style(skin::card(s, None)).into()
     }
