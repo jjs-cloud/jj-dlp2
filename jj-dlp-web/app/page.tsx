@@ -180,7 +180,7 @@ export default function HomePage() {
           showToast(json.error || `Action failed (HTTP ${res.status})`, false);
           return;
         }
-        showToast(json.message || 'Done', true);
+        if (payload.action !== 'set_opened') showToast(json.message || 'Done', true);
         await fetchStatus();
       } catch {
         showToast('Failed to reach jj-dlp host', false);
@@ -215,7 +215,7 @@ export default function HomePage() {
   const navItems: Array<{ key: NavTab; label: string; icon: typeof Layers; badge?: number }> = [
     { key: 'posts', label: 'Posts', icon: Layers, badge: unviewedTotal },
     { key: 'accounts', label: 'Accounts', icon: Users },
-    { key: 'logs', label: 'Logs', icon: FileText },
+    { key: 'logs', label: 'Log', icon: FileText },
     { key: 'settings', label: 'Settings', icon: Settings },
   ];
 
@@ -292,7 +292,7 @@ export default function HomePage() {
                 : activeTab === 'accounts'
                   ? 'Monitored Accounts'
                   : activeTab === 'logs'
-                    ? 'Engine Log'
+                    ? 'Engine'
                     : 'Settings · Web UI'}
             </span>
             <span className="flex items-center gap-1.5 text-xs text-[var(--jj-muted)] lg:hidden">

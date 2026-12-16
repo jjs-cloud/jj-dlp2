@@ -53,11 +53,10 @@ interface FeedSlideProps {
   active: boolean;
   near: boolean;
   muted: boolean;
-  onForceMute: () => void;
   onAction: (payload: PostsActionPayload) => Promise<void>;
 }
 
-function FeedSlide({ post, active, near, muted, onForceMute, onAction }: FeedSlideProps) {
+function FeedSlide({ post, active, near, muted, onAction }: FeedSlideProps) {
   if (!post) {
     return (
       <section className={`${SLIDE_CLASS} flex items-center justify-center`}>
@@ -71,7 +70,6 @@ function FeedSlide({ post, active, near, muted, onForceMute, onAction }: FeedSli
       post={post}
       active={active}
       muted={muted}
-      onForceMute={onForceMute}
       onAction={onAction}
     />
   );
@@ -81,13 +79,14 @@ interface FeedSlideBodyProps {
   post: PostItem;
   active: boolean;
   muted: boolean;
-  onForceMute: () => void;
   onAction: (payload: PostsActionPayload) => Promise<void>;
 }
 
-function FeedSlideBody({ post, active, muted, onForceMute, onAction }: FeedSlideBodyProps) {
+function FeedSlideBody({ post, active, muted, onAction }: FeedSlideBodyProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [paused, setPaused] = useState(false);
+  const activeNow = useRef(active);
+  activeNow.current = active;
 
   const streamable = canStream(post);
   const isVideo = !post.photo;
@@ -105,11 +104,8 @@ function FeedSlideBody({ post, active, muted, onForceMute, onAction }: FeedSlide
     if (!v) return;
     if (active) {
       v.muted = muted;
-      v.play().catch(() => {
-        if (v.muted) return;
-        v.muted = true;
-        onForceMute();
-        v.play().catch(() => {});
+      v.play().catch((err: unknown) => {
+        if (err instanceof DOMException && err.name === 'NotAllowedError' && activeNow.current) setPaused(true);
       });
     } else {
       v.pause();
@@ -120,8 +116,10 @@ function FeedSlideBody({ post, active, muted, onForceMute, onAction }: FeedSlide
   const togglePlay = () => {
     const v = videoRef.current;
     if (!v) return;
-    if (v.paused) v.play().catch(() => {});
-    else v.pause();
+    if (v.paused) {
+      v.muted = muted;
+      v.play().catch(() => {});
+    } else v.pause();
   };
 
   return (
@@ -174,6 +172,9 @@ function FeedSlideBody({ post, active, muted, onForceMute, onAction }: FeedSlide
           </p>
           {!streamable && (
             <p className="mt-0.5 text-xs font-medium text-white/80">{stateNote(post)}</p>
+          )}
+          {!streamable && post.error && (
+            <p className="mt-0.5 line-clamp-3 text-xs text-[var(--jj-danger)]">{post.error}</p>
           )}
           <p className="mt-1 line-clamp-3 text-sm leading-snug text-white/90">
             {post.title || '(no caption)'}
@@ -336,7 +337,6 @@ export function PostFeedViewer({
             active={i === active}
             near={Math.abs(i - active) <= 1}
             muted={muted}
-            onForceMute={() => setMuted(true)}
             onAction={onAction}
           />
         ))}
@@ -346,7 +346,7 @@ export function PostFeedViewer({
         <button
           type="button"
           onClick={onExit}
-          aria-label="Back to post details"
+          aria-label="Back to posts"
           className={RAIL_BTN_CLASS}
         >
           <ChevronLeft className="h-6 w-6" />

@@ -42,6 +42,8 @@ pub enum PostsCommand {
     /// Stops a queued or running download.
     CancelDownload(String),
     SetViewed { ids: Vec<String>, viewed: bool },
+    /// Marks unviewed posts as opened so they dim until marked viewed.
+    SetOpened(Vec<String>),
     SetStarred { id: String, starred: bool },
     /// Adds a site; its id and accounts are ignored.
     AddSite(PostSite),

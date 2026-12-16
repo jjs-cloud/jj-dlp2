@@ -2206,18 +2206,19 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - **Remove** - Asks **Remove <name>?** to confirm, then deletes the streamer from the list. It is not kept as blocked
     - Log - The last 100 lines of the log, for all sites, at the bottom of the page. Every line starts with a `YYYY-MM-DD HH:MM:SS` timestamp. It stays at the newest line unless it is scrolled up
     - A message under the add row shows the result of the last action, or why it was refused
-- Posts viewer - Tapping a post card on the Posts page opens the details of the post, and tapping the picture there opens a full-screen feed
-    - Details - Shows the caption, the state and the buttons of the post. The picture is a still preview, with a play icon on a video
-    - Full-screen feed - Starts on the post that was open and holds the posts of the list as it was when the card was tapped, in the same order, so the order does not change while posts become viewed
+- Posts viewer - Tapping a post card on the Posts page opens a full-screen feed
+    - Full-screen feed - Starts on the post that was tapped and holds the posts of the list as it was when the card was tapped, in the same order, so the order does not change while posts are opened
         - Swipe up or down - Goes to the next or the previous post. Arrow Up and Arrow Down, and the arrow buttons shown on a wide screen, do the same
-        - Swipe right - Goes back to the details of the post that is showing. The back arrow at the top left, Arrow Left and Esc do the same
+        - Swipe right - Closes the feed and goes back to the Posts page. The back arrow at the top left, Arrow Left and Esc do the same
         - Video - Plays when it becomes the post that is showing, starts with the sound on and repeats. If the browser blocks playing with sound, the video starts muted and the speaker button shows it. Tapping it pauses or plays it. The speaker button at the top right turns the sound on or off for every post
         - Photo - Shown whole, to fit the screen
-        - Viewed - A post is marked viewed when it becomes the post that is showing
+        - Opened - A post is dimmed when it becomes the post that is showing, and stays in the **Unviewed** list until the list is switched to **Viewed**, **Starred** or **Failed**, or the Posts page is left for another page. Then every opened post is moved to the viewed posts. The dimming is shared with the app (see [Posts](#posts))
+            - Only applies while **Mark a post viewed when it is opened** is on for the site
         - Star button - At the bottom right, stars or unstars the post that is showing
         - **Save** button - Shown above the star button for a post that is `Not saved` or `Failed`, and downloads it
-        - A post that is not downloaded shows its preview, its state and its caption instead of a video or a photo
+        - A post that is not downloaded shows its preview, its state, its error if it has one, and its caption instead of a video or a photo
 - Every action made on the page is added to the log as `[WebUI <address of the browser>] <what was done>`
+    - Marking a post opened or viewed is not added to the log
 - Changing the port, the username or the password restarts the server at once. Switching it off closes the port
 - A request from another site's page is refused, and a request body over 4 KB is refused
 - Settings - `web_ui`, `web_ui_port`, `web_ui_user` and `web_ui_pass` in `settings.json`. `web_ui_pass` holds the hash, so set the password from the Web UI page and not by hand (see [Settings](#settings))

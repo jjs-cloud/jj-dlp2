@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownToLine, Check, Copy, Search, X } from 'lucide-react';
+import { ArrowUpToLine, Check, Copy, Search, X } from 'lucide-react';
 
 interface LogsPanelProps {
   lines: string[];
@@ -22,15 +22,15 @@ export function LogsPanel({ lines }: LogsPanelProps) {
   useEffect(() => {
     const el = boxRef.current;
     if (!el || !pinned) return;
-    el.scrollTop = el.scrollHeight;
+    el.scrollTop = 0;
   }, [filtered, pinned]);
 
   const handleScroll = () => {
     const el = boxRef.current;
     if (!el) return;
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 16;
-    if (atBottom !== pinned) {
-      setPinned(atBottom);
+    const atTop = el.scrollTop <= 16;
+    if (atTop !== pinned) {
+      setPinned(atTop);
     }
   };
 
@@ -48,7 +48,7 @@ export function LogsPanel({ lines }: LogsPanelProps) {
     <div className="flex h-full flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-[var(--jj-text)]">Engine Log</h2>
+          <h2 className="text-lg font-semibold text-[var(--jj-text)]">Engine</h2>
           <p className="text-xs text-[var(--jj-muted)] tabular-nums">
             Showing {filtered.length} of {lines.length} recent lines
           </p>
@@ -81,7 +81,7 @@ export function LogsPanel({ lines }: LogsPanelProps) {
             onClick={() => {
               setPinned(true);
               if (boxRef.current) {
-                boxRef.current.scrollTop = boxRef.current.scrollHeight;
+                boxRef.current.scrollTop = 0;
               }
             }}
             className={`flex min-h-[44px] items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors whitespace-nowrap ${
@@ -90,7 +90,7 @@ export function LogsPanel({ lines }: LogsPanelProps) {
                 : 'border-[var(--jj-border)] bg-[var(--jj-surface)] text-[var(--jj-text)]'
             }`}
           >
-            <ArrowDownToLine className="h-4 w-4" />
+            <ArrowUpToLine className="h-4 w-4" />
             <span className="hidden sm:inline">{pinned ? 'Auto-scroll' : 'Jump latest'}</span>
           </button>
 

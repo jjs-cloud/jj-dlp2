@@ -100,13 +100,13 @@ export type PostsActionPayload =
   | { action: 'remove_account'; site_id: number; name: string }
   | { action: 'set_account_settings'; site_id: number; name: string; priority: CheckPriority; tikwm: boolean | null }
   | { action: 'set_viewed'; ids: string[]; viewed: boolean }
+  | { action: 'set_opened'; ids: string[] }
   | { action: 'set_starred'; id: string; starred: boolean }
   | { action: 'download'; id: string }
   | { action: 'download_hq'; id: string }
   | { action: 'cancel_download'; id: string }
   | { action: 'delete'; id: string }
   | { action: 'dismiss'; id: string }
-  | { action: 'play'; id: string }
   | { action: 'open_page'; id: string }
   | { action: 'open_profile'; id: string };
 

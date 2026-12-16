@@ -837,6 +837,20 @@ impl PostsMonitor {
                 self.save_lib();
                 self.emit_changed(&ids);
             }
+            PostsCommand::SetOpened(ids) => {
+                let cfg = &self.cfg;
+                let mut changed = Vec::new();
+                for p in self.posts.iter_mut().filter(|p| ids.contains(&p.id) && !p.viewed && p.opened_at.is_none()) {
+                    if cfg.site(p.site_id).is_none_or(|s| s.mark_on_open) {
+                        p.opened_at = Some(now_secs());
+                        changed.push(p.id.clone());
+                    }
+                }
+                if !changed.is_empty() {
+                    self.save_lib();
+                    self.emit_changed(&changed);
+                }
+            }
             PostsCommand::SetStarred { id, starred } => {
                 if let Some(p) = self.post_mut(&id) {
                     p.starred = starred;
@@ -1607,6 +1621,21 @@ mod tests {
         let evs = drain(&mut rx);
         assert!(evs.iter().any(|e| matches!(e, PostsEvent::Removed(ids) if ids == &["p1".to_string()])));
         assert!(m.posts.is_empty());
+    }
+
+    #[test]
+    fn set_opened_dims_without_marking_viewed() {
+        let _sb = Sandbox::new("posts-opened");
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let _guard = rt.enter();
+        let (mut m, mut rx) = monitor();
+        m.handle(PostsCommand::AddSite(paused_site("Test")));
+        let site_id = m.cfg.sites.last().unwrap().id;
+        m.posts.push(Post { id: "p1".into(), site_id, account: "someone".into(), ..Default::default() });
+        drain(&mut rx);
+        m.handle(PostsCommand::SetOpened(vec!["p1".into()]));
+        let evs = drain(&mut rx);
+        assert!(evs.iter().any(|e| matches!(e, PostsEvent::Changed(p) if !p[0].viewed && p[0].opened_at.is_some())));
     }
 
     #[test]

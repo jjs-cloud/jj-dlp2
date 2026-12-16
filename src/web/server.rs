@@ -717,7 +717,7 @@ fn posts_status_json(shared: &Shared) -> Value {
         "add_options": add_options,
         "posts": posts,
         "notices": snap.posts_notices.iter().collect::<Vec<_>>(),
-        "log": snap.log.iter().collect::<Vec<_>>(),
+        "log": snap.log.iter().rev().collect::<Vec<_>>(),
     })
 }
 
@@ -743,6 +743,13 @@ fn posts_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionEr
     let action = payload.get("action").and_then(Value::as_str).unwrap_or("");
     let get_str = |k: &str| payload.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
     let get_id = || get_str("id").ok_or_else(|| bad(400, "missing post id"));
+    let get_ids = || -> Result<Vec<String>, ActionError> {
+        payload
+            .get("ids")
+            .and_then(Value::as_array)
+            .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .ok_or_else(|| bad(400, "missing ids array"))
+    };
 
     let message = match action {
         "check_now" => {
@@ -795,14 +802,15 @@ fn posts_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionEr
         }
         "set_viewed" => {
             let viewed = payload.get("viewed").and_then(Value::as_bool).ok_or_else(|| bad(400, "missing viewed flag"))?;
-            let ids: Vec<String> = payload
-                .get("ids")
-                .and_then(Value::as_array)
-                .map(|arr| arr.iter().filter_map(Value::as_str).map(str::to_string).collect())
-                .ok_or_else(|| bad(400, "missing ids array"))?;
+            let ids = get_ids()?;
             let count = ids.len();
             ctx.client.send(PolicyCommand::Posts(PostsCommand::SetViewed { ids, viewed }));
             if viewed { format!("Marked {count} viewed") } else { format!("Marked {count} unviewed") }
+        }
+        "set_opened" => {
+            let ids = get_ids()?;
+            ctx.client.send(PolicyCommand::Posts(PostsCommand::SetOpened(ids)));
+            "Marked opened".to_string()
         }
         "set_starred" => {
             let id = get_id()?;
@@ -835,11 +843,6 @@ fn posts_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionEr
             ctx.client.send(PolicyCommand::Posts(PostsCommand::Dismiss(id)));
             "Dismissed post".to_string()
         }
-        "play" => {
-            let id = get_id()?;
-            ctx.client.send(PolicyCommand::Posts(PostsCommand::Play(id)));
-            "Opened post on host PC".to_string()
-        }
         "open_page" => {
             let id = get_id()?;
             ctx.client.send(PolicyCommand::Posts(PostsCommand::OpenPage(id)));
@@ -852,7 +855,9 @@ fn posts_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionEr
         }
         _ => return Err(bad(400, "unsupported posts action")),
     };
-    ctx.client.send(PolicyCommand::WebLog(format!("[NextWebUI {ip}] {message}")));
+    if !matches!(action, "set_viewed" | "set_opened") {
+        ctx.client.send(PolicyCommand::WebLog(format!("[NextWebUI {ip}] {message}")));
+    }
     Ok(message)
 }
 

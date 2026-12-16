@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -27,7 +27,6 @@ import {
 } from '@/lib/jjdlp-types';
 import { safeHttpUrl } from '@/lib/jjdlp-url';
 import { AccountsPanel } from './AccountsPanel';
-import { MediaLightboxModal } from './MediaLightboxModal';
 import { PostFeedViewer } from './PostFeedViewer';
 import { PostThumbPreview } from './PostThumbPreview';
 
@@ -144,10 +143,6 @@ export function PostsWorkspace({
   }, [status.posts, section, selectedAccount, search, newestFirst]);
 
   const shownPosts = visiblePosts.slice(0, limit);
-  const viewerPost = useMemo(
-    () => (viewerPostId ? status.posts.find((p) => p.id === viewerPostId) ?? null : null),
-    [status.posts, viewerPostId]
-  );
 
   const sections: Array<{ key: PostSection; label: string; count: number }> = [
     { key: 'unviewed', label: 'Unviewed', count: counts.unviewed },
@@ -158,19 +153,40 @@ export function PostsWorkspace({
       : []),
   ];
 
-  const handleOpenPost = async (post: PostItem) => {
+  const handleOpenPost = (post: PostItem) => {
     setFeedIds(visiblePosts.map((p) => p.id));
     setViewerPostId(post.id);
-    if (!post.viewed) {
-      await onAction({ action: 'set_viewed', ids: [post.id], viewed: true });
-    }
+    setFeedOpen(true);
   };
 
   const handleFeedActive = (post: PostItem) => {
     setViewerPostId(post.id);
-    if (!post.viewed) {
-      void onAction({ action: 'set_viewed', ids: [post.id], viewed: true });
+    if (!post.viewed && post.opened_at === null) {
+      void onAction({ action: 'set_opened', ids: [post.id] });
     }
+  };
+
+  const openedIdsRef = useRef<string[]>([]);
+  openedIdsRef.current = status.posts.filter((p) => p.opened_at !== null && !p.viewed).map((p) => p.id);
+  const onActionRef = useRef(onAction);
+  onActionRef.current = onAction;
+
+  // Marks opened posts viewed when leaving the Posts tab.
+  useEffect(
+    () => () => {
+      const ids = openedIdsRef.current;
+      if (ids.length > 0) void onActionRef.current({ action: 'set_viewed', ids, viewed: true });
+    },
+    []
+  );
+
+  // Marks opened posts viewed when switching sections.
+  const handleSetSection = (next: PostSection) => {
+    if (next !== section && openedIdsRef.current.length > 0) {
+      void onAction({ action: 'set_viewed', ids: openedIdsRef.current, viewed: true });
+    }
+    setSection(next);
+    setLimit(40);
   };
 
   const closeViewer = () => {
@@ -207,10 +223,7 @@ export function PostsWorkspace({
                   <button
                     key={item.key}
                     type="button"
-                    onClick={() => {
-                      setSection(item.key);
-                      setLimit(40);
-                    }}
+                    onClick={() => handleSetSection(item.key)}
                     className={`flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap sm:flex-initial ${
                       active
                         ? 'bg-[var(--jj-accent)] text-[#060913]'
@@ -602,16 +615,6 @@ export function PostsWorkspace({
         )}
       </div>
 
-      {/* Media Lightbox */}
-      <MediaLightboxModal
-        post={viewerPost}
-        onClose={closeViewer}
-        onAction={onAction}
-        onAskDelete={(p) => setDeleteTarget(p)}
-        onOpenFeed={() => setFeedOpen(true)}
-        feedOpen={feedOpen}
-      />
-
       {/* Full-screen swipe feed */}
       <AnimatePresence>
         {feedOpen && viewerPostId && (
@@ -621,7 +624,7 @@ export function PostsWorkspace({
             startId={viewerPostId}
             posts={status.posts}
             onActiveChange={handleFeedActive}
-            onExit={() => setFeedOpen(false)}
+            onExit={closeViewer}
             onAction={onAction}
           />
         )}
