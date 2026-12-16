@@ -281,6 +281,7 @@ pub enum FilesMsg {
     SetGroup(GroupBy),
     ToggleDeleteEmpty(bool),
     ToggleHidePosts(bool),
+    SyncPosts,
     ExpandAll,
     CollapseAll,
     OpenSelected,
@@ -620,6 +621,9 @@ impl App {
                 self.files.save_prefs();
                 self.files.stale = true;
                 self.files.last_scan = None;
+            }
+            FilesMsg::SyncPosts => {
+                self.client.send(crate::policy::PolicyCommand::Posts(crate::policy::posts::PostsCommand::SyncFiles));
             }
             FilesMsg::ExpandAll => {
                 self.files.collapsed.clear();

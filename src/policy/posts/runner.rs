@@ -13,7 +13,7 @@ use crate::engine::logfile::{self, CmdLog};
 use crate::engine::plugins::{self, Plugin, Seen};
 use crate::policy::notify;
 use std::path::{Path, PathBuf};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -540,6 +540,75 @@ pub(super) fn find_by_id(dir: &Path, id: &str, depth: u32) -> Option<PathBuf> {
     None
 }
 
+/// Folder depth searched below each download folder when re-linking posts to files.
+const SYNC_DEPTH: u32 = 8;
+
+/// Adds every file under `dir`, down to `depth` folder levels, to `out`.
+fn collect_files(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for path in entries.flatten().map(|e| e.path()) {
+        if path.is_dir() {
+            if depth > 0 {
+                collect_files(&path, depth - 1, out);
+            }
+        } else {
+            out.push(path);
+        }
+    }
+}
+
+/// The longest known id that appears in `name` as a whole token.
+fn longest_id_in<'a>(name: &str, ids: &HashMap<&'a str, bool>) -> Option<&'a str> {
+    let mut starts = vec![0];
+    let mut ends = Vec::new();
+    for (i, c) in name.char_indices() {
+        if !c.is_alphanumeric() {
+            ends.push(i);
+            starts.push(i + c.len_utf8());
+        }
+    }
+    ends.push(name.len());
+    let mut best: Option<&'a str> = None;
+    for &s in &starts {
+        for &e in ends.iter().filter(|&&e| e > s) {
+            if let Some((id, _)) = ids.get_key_value(&name[s..e]) {
+                if best.is_none_or(|b| id.len() > b.len()) {
+                    best = Some(*id);
+                }
+            }
+        }
+    }
+    best
+}
+
+/// Matches files under `roots` to posts by the id in the file name; `posts` holds (id, is photo, wants a file) and the oldest of several matching files wins.
+pub(super) fn find_files_by_id(roots: &[PathBuf], posts: &[(String, bool, bool)]) -> Vec<(String, String)> {
+    const SKIP: [&str; 12] = ["part", "ytdl", "json", "jpg", "jpeg", "webp", "png", "gif", "temp", "tmp", "vtt", "srt"];
+    let ids: HashMap<&str, bool> = posts.iter().filter(|(id, ..)| !id.is_empty()).map(|(id, photo, _)| (id.as_str(), *photo)).collect();
+    let wanted: HashSet<&str> = posts.iter().filter(|(_, _, wants)| *wants).map(|(id, ..)| id.as_str()).collect();
+    let mut files = Vec::new();
+    for root in roots {
+        collect_files(&std::path::absolute(root).unwrap_or_else(|_| root.clone()), SYNC_DEPTH, &mut files);
+    }
+    files.sort();
+    files.dedup();
+    let mut best: HashMap<&str, (std::time::SystemTime, PathBuf)> = HashMap::new();
+    for path in files {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let Some(id) = longest_id_in(&name, &ids).filter(|id| wanted.contains(id)) else { continue };
+        let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let fits = if ids[id] { is_image_file(&path) } else { !SKIP.contains(&ext.as_str()) && !is_format_fragment(&path) };
+        if !fits {
+            continue;
+        }
+        let when = std::fs::metadata(&path).and_then(|m| m.modified()).unwrap_or_else(|_| std::time::SystemTime::now());
+        if best.get(id).is_none_or(|(old, _)| when < *old) {
+            best.insert(id, (when, path));
+        }
+    }
+    best.into_iter().map(|(id, (_, path))| (id.to_string(), path.to_string_lossy().into_owned())).collect()
+}
+
 /// True when `name` contains `id` as a whole token, not inside a longer id.
 fn has_id_token(name: &str, id: &str) -> bool {
     name.match_indices(id).any(|(i, _)| {
@@ -1008,6 +1077,27 @@ mod tests {
         let names = |stem: &str| gallery_files(&dir, stem).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect::<Vec<_>>();
         assert_eq!(names("a"), ["a_1.jpg"]);
         assert_eq!(names("a_2"), ["a_2_1.mp4", "a_2_2.jpg"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sync_matches_files_to_posts_by_id_token() {
+        let dir = std::env::temp_dir().join(format!("jj-sync-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("moved")).unwrap();
+        for name in ["bob_20260101_111_720p.mp4", "bob_20260101_111_720p.webp", "moved/bob_20260101_222.mp4", "bob_20260101_333_1.jpg", "bob_20260101_333_2.jpg", "bob_20260101_4440.mp4"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        let post = |id: &str, photo: bool| (id.to_string(), photo, true);
+        let posts = [post("111", false), post("222", false), post("333", true), post("333_2", true), post("444", false)];
+        let mut found: Vec<(String, String)> = find_files_by_id(&[dir.clone()], &posts);
+        found.sort();
+        let name = |p: &str| Path::new(p).file_name().unwrap().to_string_lossy().into_owned();
+        let got: Vec<(String, String)> = found.iter().map(|(id, p)| (id.clone(), name(p))).collect();
+        assert_eq!(
+            got,
+            [("111".into(), "bob_20260101_111_720p.mp4".into()), ("222".into(), "bob_20260101_222.mp4".into()), ("333".into(), "bob_20260101_333_1.jpg".into()), ("333_2".into(), "bob_20260101_333_2.jpg".into())]
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

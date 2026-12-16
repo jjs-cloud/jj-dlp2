@@ -142,6 +142,7 @@ impl App {
             container(status).width(Length::Fill),
             flag("Delete empty folders", f.delete_empty, FilesMsg::ToggleDeleteEmpty),
             flag("Hide posts", f.hide_posts, FilesMsg::ToggleHidePosts),
+            small_act(s, "Sync Posts", Some(FilesMsg::SyncPosts), BtnKind::Ghost),
         ]
         .spacing(16)
         .align_y(Alignment::Center);

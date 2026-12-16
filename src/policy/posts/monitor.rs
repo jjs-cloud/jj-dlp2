@@ -523,6 +523,7 @@ impl PostsMonitor {
                 }
             }
             PostsMsg::Downloaded(id, outcome) => self.on_downloaded(&id, outcome),
+            PostsMsg::FilesSynced(found) => self.on_files_synced(found),
             PostsMsg::Stream { id, result: Ok(url) } => self.open_stream(&id, &url),
             PostsMsg::Stream { result: Err(e), .. } => {
                 self.notice(format!("Could not get the stream link: {e}"));
@@ -743,6 +744,51 @@ impl PostsMonitor {
         added
     }
 
+    /// True when the post has no usable file on disk and may be re-linked to one.
+    fn needs_file(p: &Post) -> bool {
+        match p.state {
+            PostState::Remote | PostState::Failed => true,
+            PostState::Ready => !p.file.as_deref().is_some_and(|f| Path::new(f).is_file()),
+            _ => false,
+        }
+    }
+
+    /// Scans the download folders in the background for files whose names hold the ids of posts that are not saved.
+    fn sync_files(&self) {
+        let mut roots: Vec<std::path::PathBuf> = self.cfg.sites.iter().map(|s| s.output_folder(&self.global_dir)).collect();
+        roots.sort();
+        roots.dedup();
+        let posts: Vec<(String, bool, bool)> = self.posts.iter().map(|p| (p.id.clone(), p.photo, Self::needs_file(p))).collect();
+        self.notice("Syncing posts with the files on disk…");
+        let tx = self.tx.clone();
+        tokio::task::spawn_blocking(move || {
+            let _ = tx.send(PostsMsg::FilesSynced(runner::find_files_by_id(&roots, &posts)));
+        });
+    }
+
+    /// Marks the posts that are still unsaved as saved at the files the scan found.
+    fn on_files_synced(&mut self, found: Vec<(String, String)>) {
+        let mut changed = Vec::new();
+        for (id, path) in found {
+            let Some(p) = self.post_mut(&id).filter(|p| Self::needs_file(&**p)) else { continue };
+            p.file = Some(path);
+            p.state = PostState::Ready;
+            p.error.clear();
+            p.error_at = None;
+            p.attempts = 0;
+            changed.push(id);
+        }
+        if !changed.is_empty() {
+            self.save_lib();
+            self.emit_changed(&changed);
+        }
+        self.notice(match changed.len() {
+            0 => "Sync finished: no posts were re-linked".to_string(),
+            1 => "Sync finished: 1 post was re-linked to its file".to_string(),
+            n => format!("Sync finished: {n} posts were re-linked to their files"),
+        });
+    }
+
     /// Applies a command from a front end.
     pub fn handle(&mut self, cmd: PostsCommand) {
         match cmd {
@@ -866,6 +912,7 @@ impl PostsMonitor {
             PostsCommand::RemoveAccount { site_id, name } => self.remove_account(site_id, &name),
             PostsCommand::CheckAccount { site_id, name } => self.check_account_now(site_id, &name),
             PostsCommand::SetLog { site_id, target, stderr, on } => self.set_log(site_id, &target, stderr, on),
+            PostsCommand::SyncFiles => self.sync_files(),
             PostsCommand::OpenOutputDir(id) => {
                 if let Some(site) = self.cfg.site(id) {
                     let dir = site.output_folder(&self.global_dir);

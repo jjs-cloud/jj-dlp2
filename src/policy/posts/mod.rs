@@ -41,6 +41,8 @@ pub enum PostsCommand {
     DownloadHq(String),
     /// Stops a queued or running download.
     CancelDownload(String),
+    /// Re-links posts that are not saved to files in the download folders, matching the post id in the file name.
+    SyncFiles,
     SetViewed { ids: Vec<String>, viewed: bool },
     /// Marks unviewed posts as opened so they dim until marked viewed.
     SetOpened(Vec<String>),
@@ -123,6 +125,8 @@ pub(crate) enum PostsMsg {
     /// The group that has the website's turn while an account's scheduled check waits for it; `None` when it stops waiting.
     Waiting { site_id: SiteId, name: String, holder: Option<String> },
     Downloaded(String, DownloadOutcome),
+    /// Post ids with the path of the file found for each by a folder scan.
+    FilesSynced(Vec<(String, String)>),
     Stream { id: String, result: Result<String, String> },
     Notified(Vec<String>),
     ChannelResolved { site_id: SiteId, user: String, profile: String, result: Result<String, String> },

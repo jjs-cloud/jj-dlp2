@@ -1,8 +1,8 @@
 ## v2.0.6
-- Expanded the capabilities of the Web UI. 
-    - In Settings > Web UI, added a section called "NEXT.JS WEB UI".
-    - You can now view and watch posts from the web ui.
-    - Eventually the full app will be replicated in the web ui.
+Major changes:
+- Expanded the capabilities of the Web UI. You can now view posts directly in the web app.
+Minor changes:
+- In the Files tab, added a "Sync posts" button. This allows the app to "find" your posts again if you move your Posts folder.
 
 ## v2.0.5
 Major changes:

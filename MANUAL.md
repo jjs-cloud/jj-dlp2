@@ -74,6 +74,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Fixup, Trim and Move - Repairs a recording, cuts a section out of it, or moves it to any folder you choose
 - Cancel - Stops a running Fixup, Trim or Move and removes the partly written file
 - Hide posts - Hides the files of downloaded posts from the list, so they do not show up when a posts folder is also a recording folder (see [Files tab](#files-tab))
+- Sync Posts - Links posts that show `Not saved` back to their files by the post id in the file name, after files were moved or renamed (see [Files tab](#files-tab))
 
 ### Logging
 
@@ -1527,6 +1528,12 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - A file that is still being downloaded for a post is hidden as well
         - It applies within about a second of turning it on or off
     - The switches are saved
+    - **Sync Posts** - A button to the right of **Hide posts**. Looks through the download folders of the Posts sites, including their subfolders, for files whose name holds the id of a post, and links each post that is `Not saved` or `Failed`, or whose saved file is missing, to the file it found
+        - Use it after moving or renaming downloaded files, or after moving the posts folder and changing the output folder. Files can have any name and sit in any subfolder, as long as the post's id is in the name
+        - When several files have the same post id, the oldest one is used
+        - Photo posts are matched to image files, and other posts to video files. Thumbnails, subtitles and unfinished downloads are ignored
+        - Posts that are already saved with a file that exists, `Queued`, `Downloading…` or removed are left as they are
+        - A message is shown when the scan starts and when it finishes, with the number of posts that were linked
 - Buttons - Shown in a row under the title
     - **Expand all** and **Collapse all** - Open or close every group at once. **Expand all** is only available while a group is collapsed, **Collapse all** is only available while a group is open, and both need **Group by** to be something other than **None**
     - **Group by** - A list shown to the right of **Collapse all**. Chooses how the files are grouped, with groups that collapse and expand (see below). It is saved
