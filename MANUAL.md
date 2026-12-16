@@ -2221,7 +2221,9 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - **Remove** - Asks **Remove <name>?** to confirm, then deletes the streamer from the list
         - A setup problem that blocks the streamer's recording is shown under the row
     - Every action made on the page is added to the log as `[WebUI <address of the browser>] <what was done>`
-- Accounts and Posts pages - The Posts page holds only the post library. The account list, **Check all now**, **Pause all** and **Add Account** are on the Accounts page, and the Posts page links to it when there are no accounts
+- Feed and Accounts - The top bar of the Posts page and the Accounts page holds a **Feed** button and an **Accounts** button, which share the width of the page below them, with the page that is showing highlighted. The bottom bar and the sidebar have no **Accounts** button, and **Posts** stays highlighted there while Accounts is showing
+    - Feed - The post library, with no account list. The username on a post card opens the account's page in the browser. A post card has no **Page** button
+    - Accounts - The account list, **Check all now**, **Pause all** and **Add Account**. Choosing an account shows its posts on Feed
 - Posts viewer - Tapping a post card on the Posts page opens a full-screen feed
     - Full-screen feed - Starts on the post that was tapped and holds the posts of the list as it was when the card was tapped, in the same order, so the order does not change while posts are opened
         - Swipe up or down - Goes to the next or the previous post. Arrow Up and Arrow Down, and the arrow buttons shown on a wide screen, do the same

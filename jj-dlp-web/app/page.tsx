@@ -6,9 +6,7 @@ import {
   FileText,
   Layers,
   Radio,
-  RefreshCw,
   Settings,
-  Users,
 } from 'lucide-react';
 import { AccountsPanel } from '@/components/AccountsPanel';
 import { LivestreamsPanel } from '@/components/LivestreamsPanel';
@@ -222,10 +220,12 @@ export default function HomePage() {
   const navItems: Array<{ key: NavTab; label: string; icon: typeof Layers; badge?: number }> = [
     { key: 'livestreams', label: 'Livestreams', icon: Radio },
     { key: 'posts', label: 'Posts', icon: Layers, badge: unviewedTotal },
-    { key: 'accounts', label: 'Accounts', icon: Users },
     { key: 'logs', label: 'Log', icon: FileText },
     { key: 'settings', label: 'Settings', icon: Settings },
   ];
+
+  const navActive: NavTab = activeTab === 'accounts' ? 'posts' : activeTab;
+  const feedSection = activeTab === 'posts' || activeTab === 'accounts';
 
   return (
     <div className="flex min-h-dvh flex-col lg:flex-row">
@@ -240,7 +240,7 @@ export default function HomePage() {
         <nav className="mt-6 flex-1 space-y-1.5" aria-label="Main navigation">
           {navItems.map((item) => {
             const Icon = item.icon;
-            const active = activeTab === item.key;
+            const active = navActive === item.key;
             return (
               <button
                 key={item.key}
@@ -288,44 +288,58 @@ export default function HomePage() {
 
       {/* Main Shell Column */}
       <div className="flex min-w-0 flex-1 flex-col pb-20 lg:pb-0">
-        {/* Compact Sticky Header (52px on mobile) */}
-        <header className="sticky top-0 z-30 flex h-[52px] items-center justify-between gap-4 border-b border-[var(--jj-border)] bg-[var(--jj-bg)]/90 px-4 backdrop-blur-md lg:h-16 lg:px-8">
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="font-display text-base font-bold text-[var(--jj-text)] whitespace-nowrap lg:hidden">
-              jj-dlp
-            </span>
-            <span className="hidden text-base font-semibold text-[var(--jj-text)] lg:inline">
-              {activeTab === 'livestreams'
-                ? 'Livestreams'
-                : activeTab === 'posts'
-                  ? 'Posts Library'
-                  : activeTab === 'accounts'
-                    ? 'Monitored Accounts'
-                    : activeTab === 'logs'
-                      ? 'Engine'
-                      : 'Settings · Web UI'}
-            </span>
-            <span className="flex items-center gap-1.5 text-xs text-[var(--jj-muted)] lg:hidden">
-              <span
-                className="h-2 w-2 rounded-full"
-                style={{ backgroundColor: connectionColor }}
-                aria-hidden="true"
-              />
-              <span className="truncate">
-                {health === 'connected' ? 'Live' : health}
-              </span>
-            </span>
+        {/* Sticky Header: Feed/Accounts switch on those pages, page title elsewhere */}
+        <header className="sticky top-0 z-30 border-b border-[var(--jj-border)] bg-[var(--jj-bg)]/90 backdrop-blur-md">
+          <div className="mx-auto flex h-[52px] w-full max-w-7xl items-center px-4 lg:h-16 lg:px-8">
+            {feedSection ? (
+              <div
+                className={`mx-auto grid w-full grid-cols-2 gap-2 ${activeTab === 'accounts' ? 'max-w-2xl' : ''}`}
+                role="group"
+                aria-label="Feed or Accounts"
+              >
+                {(
+                  [
+                    { key: 'posts', label: 'Feed' },
+                    { key: 'accounts', label: 'Accounts' },
+                  ] as const
+                ).map((item) => {
+                  const active = activeTab === item.key;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setActiveTab(item.key)}
+                      className={`min-h-[40px] rounded-lg border px-3 text-sm transition-colors whitespace-nowrap ${
+                        active
+                          ? 'border-[var(--jj-accent)] bg-[var(--jj-accent)] font-semibold text-[#060913]'
+                          : 'border-[var(--jj-border)] bg-[var(--jj-surface)] font-medium text-[var(--jj-text)] hover:border-[var(--jj-accent)]'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="font-display text-base font-bold text-[var(--jj-text)] whitespace-nowrap lg:hidden">
+                  jj-dlp
+                </span>
+                <span className="hidden text-base font-semibold text-[var(--jj-text)] lg:inline">
+                  {activeTab === 'livestreams' ? 'Livestreams' : activeTab === 'logs' ? 'Engine' : 'Settings · Web UI'}
+                </span>
+                <span className="flex items-center gap-1.5 text-xs text-[var(--jj-muted)] lg:hidden">
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: connectionColor }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{health === 'connected' ? 'Live' : health}</span>
+                </span>
+              </div>
+            )}
           </div>
-
-          <button
-            type="button"
-            onClick={() => fetchStatus()}
-            disabled={health === 'connecting'}
-            className="flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--jj-border)] bg-[var(--jj-surface)] px-3.5 text-xs font-medium text-[var(--jj-text)] transition-colors hover:border-[var(--jj-accent)] whitespace-nowrap shrink-0"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${health === 'connecting' ? 'animate-spin' : ''}`} />
-            <span>Sync</span>
-          </button>
         </header>
 
         {/* Inline Toast Banner */}
@@ -372,7 +386,6 @@ export default function HomePage() {
               selectedAccount={selectedAccount}
               onSelectAccount={setSelectedAccount}
               onAction={handleAction}
-              onOpenAccountsTab={() => setActiveTab('accounts')}
             />
           )}
 
@@ -417,11 +430,11 @@ export default function HomePage() {
       {/* Mobile Fixed Bottom Navigation Bar (56px + safe area) */}
       <nav
         aria-label="Mobile navigation"
-        className="pb-safe fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-5 border-t border-[var(--jj-border)] bg-[var(--jj-bg)]/95 backdrop-blur-md lg:hidden"
+        className="pb-safe fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-4 border-t border-[var(--jj-border)] bg-[var(--jj-bg)]/95 backdrop-blur-md lg:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
-          const active = activeTab === item.key;
+          const active = navActive === item.key;
           return (
             <button
               key={item.key}

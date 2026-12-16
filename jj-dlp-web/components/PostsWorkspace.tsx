@@ -7,10 +7,8 @@ import {
   ArrowDownUp,
   CheckCheck,
   Download,
-  ExternalLink,
   Eye,
   EyeOff,
-  FolderOpen,
   Image as ImageIcon,
   RotateCcw,
   Search,
@@ -36,7 +34,6 @@ interface PostsWorkspaceProps {
   selectedAccount: { siteId: number; name: string } | null;
   onSelectAccount: (acc: { siteId: number; name: string } | null) => void;
   onAction: (payload: PostsActionPayload) => Promise<void>;
-  onOpenAccountsTab: () => void;
 }
 
 function formatDuration(secs: number): string {
@@ -76,8 +73,14 @@ export function PostsWorkspace({
   selectedAccount,
   onSelectAccount,
   onAction,
-  onOpenAccountsTab,
 }: PostsWorkspaceProps) {
+  const accountUrls = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const site of status.sites) {
+      for (const acct of site.accounts) map.set(`${site.id}:${acct.name.toLowerCase()}`, acct.url);
+    }
+    return map;
+  }, [status.sites]);
   const [section, setSection] = useState<PostSection>('unviewed');
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(40);
@@ -316,18 +319,9 @@ export function PostsWorkspace({
             </p>
             <p className="mt-1.5 max-w-md text-sm text-[var(--jj-muted)]">
               {status.sites.every((s) => s.accounts.length === 0)
-                ? 'Add a TikTok, YouTube Shorts, Twitter/X, Instagram, or Snapchat account to start monitoring new posts.'
+                ? 'Add a TikTok, YouTube Shorts, Twitter/X, Instagram, or Snapchat account from the Accounts button above to start monitoring new posts.'
                 : 'Try switching sections, clearing filters, or checking accounts now.'}
             </p>
-            {status.sites.every((s) => s.accounts.length === 0) && (
-              <button
-                type="button"
-                onClick={onOpenAccountsTab}
-                className="mt-4 min-h-[44px] rounded-lg bg-[var(--jj-accent)] px-5 text-sm font-semibold text-[#060913]"
-              >
-                Add an Account
-              </button>
-            )}
           </div>
         ) : (
           <>
@@ -416,20 +410,23 @@ export function PostsWorkspace({
                     {/* Unboxed Metadata Row */}
                     <div className="mt-2.5 flex items-center justify-between gap-2 px-1 text-xs text-[var(--jj-muted)]">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onSelectAccount(
-                              selectedAccount?.siteId === post.site_id &&
-                                selectedAccount.name.toLowerCase() === post.account.toLowerCase()
-                                ? null
-                                : { siteId: post.site_id, name: post.account }
-                            )
-                          }
-                          className="truncate font-medium text-[var(--jj-accent2)] hover:underline"
-                        >
-                          @{post.account}
-                        </button>
+                        {(() => {
+                          const href = safeHttpUrl(
+                            accountUrls.get(`${post.site_id}:${post.account.toLowerCase()}`) ?? ''
+                          );
+                          return href ? (
+                            <a
+                              href={href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="truncate font-medium text-[var(--jj-accent2)] hover:underline"
+                            >
+                              @{post.account}
+                            </a>
+                          ) : (
+                            <span className="truncate font-medium text-[var(--jj-accent2)]">@{post.account}</span>
+                          );
+                        })()}
                         <span aria-hidden="true">·</span>
                         <span className="truncate">{post.site_name}</span>
                         <span aria-hidden="true">·</span>
@@ -489,7 +486,7 @@ export function PostsWorkspace({
                         </button>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-1.5">
+                      <div className="grid grid-cols-2 gap-1.5">
                         <button
                           type="button"
                           onClick={() =>
@@ -507,73 +504,40 @@ export function PostsWorkspace({
                         </button>
 
                         {post.state === 'Ready' && (
-                          <>
-                            <a
-                              href={safeHttpUrl(post.url)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex min-h-[42px] items-center justify-center gap-1 rounded-lg border border-[var(--jj-border)] bg-[var(--jj-bg)]/40 px-2 text-xs font-medium text-[var(--jj-muted)] transition-colors hover:text-[var(--jj-text)] whitespace-nowrap"
-                            >
-                              <FolderOpen className="h-3.5 w-3.5" />
-                              Page
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(post)}
-                              className="flex min-h-[42px] items-center justify-center gap-1 rounded-lg border border-[var(--jj-danger)]/40 bg-[var(--jj-danger)]/10 px-2 text-xs font-medium text-[var(--jj-danger)] transition-colors hover:bg-[var(--jj-danger)]/20 whitespace-nowrap"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                              Delete
-                            </button>
-                          </>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(post)}
+                            className="flex min-h-[42px] items-center justify-center gap-1 rounded-lg border border-[var(--jj-danger)]/40 bg-[var(--jj-danger)]/10 px-2 text-xs font-medium text-[var(--jj-danger)] transition-colors hover:bg-[var(--jj-danger)]/20 whitespace-nowrap"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
+                          </button>
                         )}
 
                         {(post.state === 'Remote' || post.state === 'Failed') && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => onAction({ action: 'download', id: post.id })}
-                              className="flex min-h-[42px] items-center justify-center gap-1 rounded-lg border border-[var(--jj-border)] bg-[var(--jj-bg)]/40 px-2 text-xs font-medium text-[var(--jj-text)] transition-colors hover:border-[var(--jj-accent)] whitespace-nowrap"
-                            >
-                              {post.state === 'Failed' ? (
-                                <RotateCcw className="h-3.5 w-3.5" />
-                              ) : (
-                                <Download className="h-3.5 w-3.5" />
-                              )}
-                              {post.state === 'Failed' ? 'Retry' : 'Save'}
-                            </button>
-                            <a
-                              href={safeHttpUrl(post.url)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex min-h-[42px] items-center justify-center gap-1 rounded-lg border border-[var(--jj-border)] bg-[var(--jj-bg)]/40 px-2 text-xs font-medium text-[var(--jj-muted)] transition-colors hover:text-[var(--jj-text)] whitespace-nowrap"
-                            >
-                              <ExternalLink className="h-3.5 w-3.5" />
-                              Page
-                            </a>
-                          </>
+                          <button
+                            type="button"
+                            onClick={() => onAction({ action: 'download', id: post.id })}
+                            className="flex min-h-[42px] items-center justify-center gap-1 rounded-lg border border-[var(--jj-border)] bg-[var(--jj-bg)]/40 px-2 text-xs font-medium text-[var(--jj-text)] transition-colors hover:border-[var(--jj-accent)] whitespace-nowrap"
+                          >
+                            {post.state === 'Failed' ? (
+                              <RotateCcw className="h-3.5 w-3.5" />
+                            ) : (
+                              <Download className="h-3.5 w-3.5" />
+                            )}
+                            {post.state === 'Failed' ? 'Retry' : 'Save'}
+                          </button>
                         )}
 
                         {(post.state === 'Queued' || post.state === 'Downloading') && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => onAction({ action: 'cancel_download', id: post.id })}
-                              className="flex min-h-[42px] items-center justify-center gap-1 rounded-lg border border-[var(--jj-border)] bg-[var(--jj-bg)]/40 px-2 text-xs font-medium text-[var(--jj-text)] transition-colors hover:border-[var(--jj-warn)] whitespace-nowrap"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                              Cancel
-                            </button>
-                            <a
-                              href={safeHttpUrl(post.url)}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex min-h-[42px] items-center justify-center gap-1 rounded-lg border border-[var(--jj-border)] bg-[var(--jj-bg)]/40 px-2 text-xs font-medium text-[var(--jj-muted)] transition-colors hover:text-[var(--jj-text)] whitespace-nowrap"
-                            >
-                              <ExternalLink className="h-3.5 w-3.5" />
-                              Page
-                            </a>
-                          </>
+                          <button
+                            type="button"
+                            onClick={() => onAction({ action: 'cancel_download', id: post.id })}
+                            className="flex min-h-[42px] items-center justify-center gap-1 rounded-lg border border-[var(--jj-border)] bg-[var(--jj-bg)]/40 px-2 text-xs font-medium text-[var(--jj-text)] transition-colors hover:border-[var(--jj-warn)] whitespace-nowrap"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            Cancel
+                          </button>
                         )}
                       </div>
                     </div>
