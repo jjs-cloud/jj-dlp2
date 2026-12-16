@@ -1,8 +1,8 @@
 //! The live view of settings, statuses, posts and log lines that the web endpoints read.
 
-use crate::api::{Event, Settings, SiteId, StreamerId, StreamerStatus};
+use crate::api::{CheckPriority, Event, Quality, Settings, SiteId, StreamerId, StreamerOptions, StreamerStatus};
 use crate::policy::posts::{Post, PostsConfig, PostsEvent, SiteId as PostSiteId};
-use crate::policy::PolicyEvent;
+use crate::policy::{PolicyEvent, Warnings};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Mutex, MutexGuard};
 
@@ -15,6 +15,18 @@ pub struct SiteInfo {
     pub id: SiteId,
     pub name: String,
     pub url_template: String,
+    pub paused: bool,
+    pub color: Option<String>,
+    pub logging: bool,
+    /// Check interval in seconds for each priority, Highest first.
+    pub intervals: [u64; 5],
+    pub restart_threshold: u32,
+    pub end_after_minutes: u64,
+    pub warnings_enabled: bool,
+    pub warn_stalled: bool,
+    pub warn_restarts: bool,
+    pub warn_interrupts: bool,
+    pub warn_errors: bool,
 }
 
 pub struct StreamerInfo {
@@ -23,6 +35,14 @@ pub struct StreamerInfo {
     pub name: String,
     pub url: String,
     pub enabled: bool,
+    pub options: StreamerOptions,
+}
+
+/// The latest check of a site.
+pub struct SiteCheck {
+    pub at: u64,
+    pub ok: bool,
+    pub problem: Option<String>,
 }
 
 #[derive(Default)]
@@ -31,6 +51,17 @@ pub struct Snapshot {
     pub streamers: Vec<StreamerInfo>,
     pub statuses: HashMap<StreamerId, StreamerStatus>,
     pub live_since: HashMap<StreamerId, u64>,
+    pub last_live: HashMap<StreamerId, u64>,
+    pub skipping: HashSet<StreamerId>,
+    pub resolutions: HashMap<StreamerId, Quality>,
+    pub restarts: HashMap<StreamerId, u32>,
+    pub stalls: HashMap<StreamerId, u32>,
+    pub warnings: HashMap<StreamerId, Warnings>,
+    pub checks: HashMap<SiteId, SiteCheck>,
+    pub issues: HashMap<StreamerId, String>,
+    pub checking: HashSet<StreamerId>,
+    pub waiting: HashMap<(SiteId, CheckPriority), String>,
+    pub disable_warnings: bool,
     pub log: VecDeque<String>,
     pub posts_hidden: HashSet<PostSiteId>,
     pub posts_cfg: PostsConfig,
@@ -48,13 +79,36 @@ impl Snapshot {
         self.sites = s
             .sites
             .iter()
-            .map(|x| SiteInfo { id: x.id, name: x.name.clone(), url_template: x.url_template.clone() })
+            .map(|x| SiteInfo {
+                id: x.id,
+                name: x.name.clone(),
+                url_template: x.url_template.clone(),
+                paused: x.paused,
+                color: x.color.clone(),
+                logging: x.log_checker_stdout || x.log_checker_stderr,
+                intervals: CheckPriority::ALL.map(|p| x.interval_for(p)),
+                restart_threshold: x.restart_threshold_or_default(),
+                end_after_minutes: x.end_after_or_default(),
+                warnings_enabled: x.warnings_enabled,
+                warn_stalled: x.warn_stalled,
+                warn_restarts: x.warn_restarts,
+                warn_interrupts: x.warn_interrupts,
+                warn_errors: x.warn_errors,
+            })
             .collect();
         self.streamers = s
             .streamers
             .iter()
-            .map(|x| StreamerInfo { id: x.id, site_id: x.site_id, name: x.name.clone(), url: x.url.clone(), enabled: x.enabled })
+            .map(|x| StreamerInfo {
+                id: x.id,
+                site_id: x.site_id,
+                name: x.name.clone(),
+                url: x.url.clone(),
+                enabled: x.enabled,
+                options: x.options.clone(),
+            })
             .collect();
+        self.disable_warnings = s.notifications.disable_warnings;
     }
 
     /// Appends a log line; `stamp` prefixes the current time (history lines already carry one).
@@ -149,7 +203,41 @@ impl Shared {
                     g.push_log(line, false);
                 }
             }
+            PolicyEvent::Engine(Event::SiteChecked { id, at, ok, problem }) => {
+                self.lock().checks.insert(*id, SiteCheck { at: *at, ok: *ok, problem: problem.clone() });
+            }
+            PolicyEvent::Engine(Event::StreamerIssue { id, issue }) => {
+                let mut g = self.lock();
+                match issue {
+                    Some(text) => {
+                        g.issues.insert(*id, text.clone());
+                    }
+                    None => {
+                        g.issues.remove(id);
+                    }
+                }
+            }
+            PolicyEvent::Engine(Event::Checking(ids)) => self.lock().checking = ids.iter().copied().collect(),
+            PolicyEvent::Engine(Event::Waiting(groups)) => {
+                self.lock().waiting = groups.iter().map(|g| ((g.site_id, g.priority), g.holder.clone())).collect();
+            }
             PolicyEvent::LiveSince(map) => self.lock().live_since = map.clone(),
+            PolicyEvent::LastLive(map) => self.lock().last_live = map.clone(),
+            PolicyEvent::Skipping(set) => self.lock().skipping = set.clone(),
+            PolicyEvent::Resolution(id, size) => {
+                let mut g = self.lock();
+                match size {
+                    Some(q) => {
+                        g.resolutions.insert(*id, *q);
+                    }
+                    None => {
+                        g.resolutions.remove(id);
+                    }
+                }
+            }
+            PolicyEvent::Restarts(map) => self.lock().restarts = map.clone(),
+            PolicyEvent::Stalls(map) => self.lock().stalls = map.clone(),
+            PolicyEvent::Warnings(map) => self.lock().warnings = map.clone(),
             PolicyEvent::Posts(pev) => self.lock().apply_posts_event(pev),
             _ => {}
         }

@@ -29,7 +29,7 @@ const SECURITY_HEADERS: [(&str, &str); 3] =
 pub enum ServerMode {
     /// Built-in mobile HTML page for Livestreams.
     Legacy,
-    /// JSON + media API for the mirrored Next.js Posts Web GUI.
+    /// JSON + media API for the mirrored Next.js Web GUI (Livestreams and Posts).
     NextGui,
 }
 
@@ -256,6 +256,28 @@ fn handle(mut req: Request, ctx: &Ctx) {
                     Err((status, message)) => return json_error(req, status, message),
                 };
                 match posts_action(ctx, &payload, &ip) {
+                    Ok(message) => send_json(req, 200, json!({ "ok": true, "message": message })),
+                    Err((status, message)) => json_error(req, status, &message),
+                }
+            }
+            (Method::Get, "/api/live/status") => {
+                let mut extra = Vec::new();
+                if !has_session {
+                    if let Some(token) = ctx.sessions.create() {
+                        extra.push(("Set-Cookie", session_cookie(ctx.mode, &token)));
+                    }
+                }
+                send_json_with(req, 200, super::live::live_status_json(&ctx.shared), &extra);
+            }
+            (Method::Post, "/api/live/action") => {
+                if !same_origin(&host, &origin) {
+                    return json_error(req, 403, "cross-origin request rejected");
+                }
+                let payload = match read_json_body(&mut req, body_len, max_body(ctx.mode)) {
+                    Ok(v) => v,
+                    Err((status, message)) => return json_error(req, status, message),
+                };
+                match super::live::live_action(ctx, &payload, &ip) {
                     Ok(message) => send_json(req, 200, json!({ "ok": true, "message": message })),
                     Err((status, message)) => json_error(req, status, &message),
                 }
@@ -721,13 +743,13 @@ fn posts_status_json(shared: &Shared) -> Value {
     })
 }
 
-type ActionError = (u16, String);
+pub(super) type ActionError = (u16, String);
 
-fn bad(status: u16, message: impl Into<String>) -> ActionError {
+pub(super) fn bad(status: u16, message: impl Into<String>) -> ActionError {
     (status, message.into())
 }
 
-fn parse_priority(raw: &str) -> Option<CheckPriority> {
+pub(super) fn parse_priority(raw: &str) -> Option<CheckPriority> {
     match raw {
         "Highest" => Some(CheckPriority::Highest),
         "High" => Some(CheckPriority::High),
@@ -862,7 +884,7 @@ fn posts_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionEr
 }
 
 /// Checks an add, enable, disable or remove request and sends it to the policy layer (legacy Web UI).
-fn streamer_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionError> {
+pub(super) fn streamer_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionError> {
     let action = payload.get("action").and_then(Value::as_str).unwrap_or("");
     let message = match action {
         "add" => {

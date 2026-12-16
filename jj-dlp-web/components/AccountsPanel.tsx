@@ -29,7 +29,6 @@ interface AccountsPanelProps {
   onSelectAccount: (acc: { siteId: number; name: string } | null) => void;
   onAction: (payload: PostsActionPayload) => Promise<void>;
   busyKey: string | null;
-  compact?: boolean;
 }
 
 function formatCountdown(nextAt: number | null, paused: boolean, checking: boolean): string {
@@ -48,7 +47,6 @@ export function AccountsPanel({
   onSelectAccount,
   onAction,
   busyKey,
-  compact = false,
 }: AccountsPanelProps) {
   const [selectedSiteKey, setSelectedSiteKey] = useState<string>('');
   const [newInput, setNewInput] = useState('');
@@ -121,7 +119,7 @@ export function AccountsPanel({
         className="rounded-xl border border-[var(--jj-border)] bg-[var(--jj-surface)] p-3.5"
       >
         <p className="mb-2.5 text-xs font-medium text-[var(--jj-muted)]">Add Account</p>
-        <div className={`flex gap-2 ${compact ? 'flex-col' : 'flex-col sm:flex-row'}`}>
+        <div className="flex flex-col gap-2 sm:flex-row">
           <select
             aria-label="Site or preset"
             value={

@@ -26,7 +26,6 @@ import {
   PostsStatusPayload,
 } from '@/lib/jjdlp-types';
 import { safeHttpUrl } from '@/lib/jjdlp-url';
-import { AccountsPanel } from './AccountsPanel';
 import { PostFeedViewer } from './PostFeedViewer';
 import { PostThumbPreview } from './PostThumbPreview';
 
@@ -38,7 +37,6 @@ interface PostsWorkspaceProps {
   onSelectAccount: (acc: { siteId: number; name: string } | null) => void;
   onAction: (payload: PostsActionPayload) => Promise<void>;
   onOpenAccountsTab: () => void;
-  busyKey: string | null;
 }
 
 function formatDuration(secs: number): string {
@@ -79,7 +77,6 @@ export function PostsWorkspace({
   onSelectAccount,
   onAction,
   onOpenAccountsTab,
-  busyKey,
 }: PostsWorkspaceProps) {
   const [section, setSection] = useState<PostSection>('unviewed');
   const [search, setSearch] = useState('');
@@ -195,22 +192,7 @@ export function PostsWorkspace({
   };
 
   return (
-    <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-      {/* Desktop Accounts Sidebar */}
-      <aside className="hidden w-72 shrink-0 lg:block">
-        <AccountsPanel
-          status={status}
-          selectedAccount={selectedAccount}
-          onSelectAccount={(acc) => {
-            onSelectAccount(acc);
-            setLimit(40);
-          }}
-          onAction={onAction}
-          busyKey={busyKey}
-          compact
-        />
-      </aside>
-
+    <div className="flex flex-col gap-5">
       {/* Main Posts Viewport */}
       <div className="min-w-0 flex-1 space-y-4">
         {/* Library Sections + Toolbar */}
@@ -341,7 +323,7 @@ export function PostsWorkspace({
               <button
                 type="button"
                 onClick={onOpenAccountsTab}
-                className="mt-4 min-h-[44px] rounded-lg bg-[var(--jj-accent)] px-5 text-sm font-semibold text-[#060913] lg:hidden"
+                className="mt-4 min-h-[44px] rounded-lg bg-[var(--jj-accent)] px-5 text-sm font-semibold text-[#060913]"
               >
                 Add an Account
               </button>

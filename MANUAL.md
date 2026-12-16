@@ -2206,6 +2206,22 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - **Remove** - Asks **Remove <name>?** to confirm, then deletes the streamer from the list. It is not kept as blocked
     - Log - The last 100 lines of the log, for all sites, at the bottom of the page. Every line starts with a `YYYY-MM-DD HH:MM:SS` timestamp. It stays at the newest line unless it is scrolled up
     - A message under the add row shows the result of the last action, or why it was refused
+- Livestreams page - The first page of the Next.js web page, and the page it opens on. It shows the streamers of the Livestreams tab and refreshes at the poll interval set on the Settings page of the web page
+    - Add row - A site list, a username box and an **Add** button at the top, with the same rules as the add row of the page above
+    - Summary - How many streamers are live, how many are recording and how many there are in total. **Clear warnings** is shown beside it only while a warning chip is showing, and hides every chip and keeps the counts, as in the app (see [Output warnings](#output-warnings))
+    - Problems - A site whose last check failed is shown at the top with the reason (see [Problems](#problems))
+    - **Live** panel - The streamers that are live, the most recently live first, above the site panels. It is not shown while no streamer is live (see [Sorting](#sorting))
+    - Site panels - One panel for each site that has a streamer that is not live, in the order set in the app, with the site name in the site color, `LOGGING` and `PAUSED` chips and the time to the next check, which reads `checking…`, `paused` or `waiting for first check` when there is no time to show
+        - **▲** and **▼** - Move the site up or down, as in the app (see [Livestreams tab](#livestreams-tab))
+    - Streamer row - The dot, the name, the resolution, the `live for` time, the skip message, the stream URL with the `last live` time, the status chips, the **Record** switch, the check interval button and the **Remove** button
+        - Chips - `RECORDING`, `STALLED N×`, `LIVE`, `OFFLINE`, `PAUSED`, `SCHEDULED`, `RESTARTED N×`, `INTERRUPT N×`, `ERROR N×` and `LOGGING`, shown in the same cases as in the app. Clicking a chip does nothing on this page (see [Livestreams tab](#livestreams-tab))
+        - Row border - Red while `STALLED N×` is shown, amber while `RESTARTED N×`, `INTERRUPT N×` or `ERROR N×` is shown
+        - **Record** - Switches the streamer on or off, in the same way as the switch in the app
+        - Check interval button - Shows the interval of the streamer's check priority, with an amber outline while the streamer's check group is waiting for its website's turn. Opens the **Check priority** popup with the five priorities and their intervals, which sets the priority at once, and a **Pause checking** or **Resume checking** button (see [Priority](#priority))
+        - **Remove** - Asks **Remove <name>?** to confirm, then deletes the streamer from the list
+        - A setup problem that blocks the streamer's recording is shown under the row
+    - Every action made on the page is added to the log as `[WebUI <address of the browser>] <what was done>`
+- Accounts and Posts pages - The Posts page holds only the post library. The account list, **Check all now**, **Pause all** and **Add Account** are on the Accounts page, and the Posts page links to it when there are no accounts
 - Posts viewer - Tapping a post card on the Posts page opens a full-screen feed
     - Full-screen feed - Starts on the post that was tapped and holds the posts of the list as it was when the card was tapped, in the same order, so the order does not change while posts are opened
         - Swipe up or down - Goes to the next or the previous post. Arrow Up and Arrow Down, and the arrow buttons shown on a wide screen, do the same

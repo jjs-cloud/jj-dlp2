@@ -110,6 +110,67 @@ export type PostsActionPayload =
   | { action: 'open_page'; id: string }
   | { action: 'open_profile'; id: string };
 
+export interface LiveSiteCheck {
+  ok: boolean;
+  problem: string | null;
+  at: number;
+  next_at: number;
+  checking: boolean;
+}
+
+export interface LiveSite {
+  id: number;
+  name: string;
+  color: string | null;
+  paused: boolean;
+  logging: boolean;
+  can_add: boolean;
+  intervals: Record<CheckPriority, number>;
+  check: LiveSiteCheck | null;
+}
+
+export interface LiveStreamer {
+  id: number;
+  site_id: number;
+  name: string;
+  url: string;
+  enabled: boolean;
+  live: boolean;
+  recording: boolean;
+  checking_paused: boolean;
+  scheduled: boolean;
+  logging: boolean;
+  priority: CheckPriority;
+  pause_checking: boolean;
+  live_since: number | null;
+  last_live: number | null;
+  resolution: string | null;
+  skipping: boolean;
+  skip_ends_at: number | null;
+  waiting_on: string | null;
+  issue: string | null;
+  stalls: number;
+  restarts: number;
+  interrupts: number;
+  errors: number;
+}
+
+export interface LiveStatusPayload {
+  generated_at: number;
+  any_warning: boolean;
+  problems: string[];
+  sites: LiveSite[];
+  streamers: LiveStreamer[];
+}
+
+export type LiveActionPayload =
+  | { action: 'add'; site_id: number; username: string }
+  | { action: 'enable' | 'disable' | 'remove'; streamer_id: number }
+  | { action: 'set_priority'; streamer_id: number; priority: CheckPriority }
+  | { action: 'set_pause_checking'; streamer_id: number; paused: boolean }
+  | { action: 'swap_sites'; a: number; b: number }
+  | { action: 'clear_warnings' };
+
 export interface ActionResponse {
   ok: boolean;
   message?: string;

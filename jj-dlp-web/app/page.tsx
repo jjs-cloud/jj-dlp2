@@ -5,11 +5,13 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   FileText,
   Layers,
+  Radio,
   RefreshCw,
   Settings,
   Users,
 } from 'lucide-react';
 import { AccountsPanel } from '@/components/AccountsPanel';
+import { LivestreamsPanel } from '@/components/LivestreamsPanel';
 import { LogsPanel } from '@/components/LogsPanel';
 import { PostsWorkspace } from '@/components/PostsWorkspace';
 import { SettingsWebUiView } from '@/components/SettingsWebUiView';
@@ -27,7 +29,7 @@ import {
   PostsStatusPayload,
 } from '@/lib/jjdlp-types';
 
-type NavTab = 'posts' | 'accounts' | 'logs' | 'settings';
+type NavTab = 'livestreams' | 'posts' | 'accounts' | 'logs' | 'settings';
 type PollOutcome = 'connected' | 'retry' | 'auth_error';
 
 const EMPTY_STATUS: PostsStatusPayload = {
@@ -52,7 +54,7 @@ export default function HomePage() {
     getConnectionSettingsSnapshot,
     getServerSettingsSnapshot
   );
-  const [activeTab, setActiveTab] = useState<NavTab>('posts');
+  const [activeTab, setActiveTab] = useState<NavTab>('livestreams');
   const [status, setStatus] = useState<PostsStatusPayload>(EMPTY_STATUS);
   const [health, setHealth] = useState<ConnectionHealth>('connecting');
   const [statusDetail, setStatusDetail] = useState('');
@@ -212,7 +214,13 @@ export default function HomePage() {
         ? 'var(--jj-warn)'
         : 'var(--jj-danger)';
 
+  const handleLiveAuthError = useCallback(() => {
+    setHealth('auth_error');
+    setStatusDetail('Authentication required — reload page to sign in');
+  }, []);
+
   const navItems: Array<{ key: NavTab; label: string; icon: typeof Layers; badge?: number }> = [
+    { key: 'livestreams', label: 'Livestreams', icon: Radio },
     { key: 'posts', label: 'Posts', icon: Layers, badge: unviewedTotal },
     { key: 'accounts', label: 'Accounts', icon: Users },
     { key: 'logs', label: 'Log', icon: FileText },
@@ -287,13 +295,15 @@ export default function HomePage() {
               jj-dlp
             </span>
             <span className="hidden text-base font-semibold text-[var(--jj-text)] lg:inline">
-              {activeTab === 'posts'
-                ? 'Posts Library'
-                : activeTab === 'accounts'
-                  ? 'Monitored Accounts'
-                  : activeTab === 'logs'
-                    ? 'Engine'
-                    : 'Settings · Web UI'}
+              {activeTab === 'livestreams'
+                ? 'Livestreams'
+                : activeTab === 'posts'
+                  ? 'Posts Library'
+                  : activeTab === 'accounts'
+                    ? 'Monitored Accounts'
+                    : activeTab === 'logs'
+                      ? 'Engine'
+                      : 'Settings · Web UI'}
             </span>
             <span className="flex items-center gap-1.5 text-xs text-[var(--jj-muted)] lg:hidden">
               <span
@@ -344,6 +354,14 @@ export default function HomePage() {
 
         {/* Active Page Content */}
         <main className="mx-auto w-full max-w-7xl flex-1 p-4 lg:p-8">
+          {activeTab === 'livestreams' && (
+            <LivestreamsPanel
+              pollSecs={settings.pollSecs}
+              onToast={showToast}
+              onAuthError={handleLiveAuthError}
+            />
+          )}
+
           {activeTab === 'posts' && (
             <PostsWorkspace
               status={status}
@@ -355,7 +373,6 @@ export default function HomePage() {
               onSelectAccount={setSelectedAccount}
               onAction={handleAction}
               onOpenAccountsTab={() => setActiveTab('accounts')}
-              busyKey={busyKey}
             />
           )}
 
@@ -400,7 +417,7 @@ export default function HomePage() {
       {/* Mobile Fixed Bottom Navigation Bar (56px + safe area) */}
       <nav
         aria-label="Mobile navigation"
-        className="pb-safe fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-4 border-t border-[var(--jj-border)] bg-[var(--jj-bg)]/95 backdrop-blur-md lg:hidden"
+        className="pb-safe fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-5 border-t border-[var(--jj-border)] bg-[var(--jj-bg)]/95 backdrop-blur-md lg:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;

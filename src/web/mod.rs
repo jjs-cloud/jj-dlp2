@@ -1,6 +1,7 @@
-//! Optional HTTP servers for the built-in mobile UI (streamers) and mirrored Next.js Web UI (posts).
+//! Optional HTTP servers for the built-in mobile UI (streamers) and mirrored Next.js Web UI (livestreams and posts).
 
 mod auth;
+mod live;
 mod page;
 mod server;
 mod state;
