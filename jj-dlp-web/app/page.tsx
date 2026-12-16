@@ -293,7 +293,7 @@ export default function HomePage() {
           <div className="mx-auto flex h-[52px] w-full max-w-7xl items-center px-4 lg:h-16 lg:px-8">
             {feedSection ? (
               <div
-                className={`mx-auto grid w-full grid-cols-2 gap-2 ${activeTab === 'accounts' ? 'max-w-2xl' : ''}`}
+                className="mx-auto grid w-full max-w-2xl grid-cols-2 gap-2"
                 role="group"
                 aria-label="Feed or Accounts"
               >
@@ -377,16 +377,18 @@ export default function HomePage() {
           )}
 
           {activeTab === 'posts' && (
-            <PostsWorkspace
-              status={status}
-              newestFirst={settings.newestFirst}
-              onToggleSort={() =>
-                handleSaveSettings({ ...settings, newestFirst: !settings.newestFirst })
-              }
-              selectedAccount={selectedAccount}
-              onSelectAccount={setSelectedAccount}
-              onAction={handleAction}
-            />
+            <div className="mx-auto max-w-2xl">
+              <PostsWorkspace
+                status={status}
+                newestFirst={settings.newestFirst}
+                onToggleSort={() =>
+                  handleSaveSettings({ ...settings, newestFirst: !settings.newestFirst })
+                }
+                selectedAccount={selectedAccount}
+                onSelectAccount={setSelectedAccount}
+                onAction={handleAction}
+              />
+            </div>
           )}
 
           {activeTab === 'accounts' && (
