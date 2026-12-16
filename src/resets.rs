@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 24;
+pub const CONFIG_REV: u32 = 25;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -135,6 +135,8 @@ pub const RESETS: &[Reset] = &[
     // Sets the TikTok posts site's automatic download limits to the template values (30 MB, 120 seconds).
     Reset::always(24, Key::Posts(PostsField::AutoDownloadLimitMb)).site(SiteKey::Tiktok),
     Reset::always(24, Key::Posts(PostsField::AutoDownloadSecs)).site(SiteKey::Tiktok),
+    // Sets the YouTube Shorts posts site's downloader arguments to the template value (prefers H.264/AAC MP4).
+    Reset::always(25, Key::Posts(PostsField::DownloadArgs)).site(SiteKey::YoutubeShorts),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -975,6 +977,23 @@ mod tests {
         reset_posts(&mut cfg, &rs);
         assert_eq!((cfg.sites[0].auto_download_limit_mb, cfg.sites[0].auto_download_secs), (Some(30), Some(120)));
         assert_eq!((cfg.sites[1].auto_download_limit_mb, cfg.sites[1].auto_download_secs), (Some(15), Some(30)));
+    }
+
+    #[test]
+    fn rev_25_sets_the_youtube_shorts_download_arguments_only() {
+        let mut shorts = post_site(posts::Preset::YoutubeShorts.label());
+        shorts.download_args = "--old {url}".into();
+        let mut videos = post_site(posts::Preset::YoutubeVideos.label());
+        videos.download_args = "--old {url}".into();
+        let mut cfg = PostsConfig { sites: vec![shorts, videos] };
+        let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 25).collect();
+        assert_eq!(rs.len(), 1);
+        reset_posts(&mut cfg, &rs);
+        let want = posts::PostSite::from_preset(posts::Preset::YoutubeShorts);
+        assert_eq!(cfg.sites[0].download_args, want.download_args);
+        assert!(want.download_args.contains("vcodec:h264") && want.download_args.contains("--merge-output-format mp4"));
+        assert_eq!(cfg.sites[1].download_args, "--old {url}");
+        assert!(!posts::PostSite::from_preset(posts::Preset::YoutubeVideos).download_args.contains("vcodec:h264"));
     }
 
     #[test]

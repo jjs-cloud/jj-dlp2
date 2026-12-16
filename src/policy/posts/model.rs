@@ -56,7 +56,9 @@ const YOUTUBE_VIDEOS_AUTO_DOWNLOAD_LIMIT_MB: u64 = 1000;
 const YOUTUBE_VIDEOS_AUTO_DOWNLOAD_SECS: u64 = 120;
 const TIKTOK_AUTO_DOWNLOAD_LIMIT_MB: u64 = 30;
 const TIKTOK_AUTO_DOWNLOAD_SECS: u64 = 120;
-const YOUTUBE_SHORTS_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
+/// Shorts download arguments; prefer H.264/AAC and merge to MP4 so iPhones can play the file.
+const YOUTUBE_SHORTS_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --no-playlist --no-simulate --no-part -S "vcodec:h264,res,acodec:m4a" --merge-output-format mp4 -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
+const YOUTUBE_VIDEOS_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
 const TWITTER_X_CHECKER_ARGS: &str = "--verbose --print-traffic --cookies-from-browser firefox --no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 5 {url}";
 const TWITTER_X_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(display_id)s.%(ext)s" {url}"#;
 const TWITTER_X_URL_TEMPLATE: &str = "https://x.com/{username}";
@@ -478,7 +480,7 @@ impl PostSite {
             Preset::YoutubeVideos => PostSite {
                 name: Preset::YoutubeVideos.label().into(),
                 checker_args: YOUTUBE_VIDEOS_CHECKER_ARGS.into(),
-                download_args: YOUTUBE_SHORTS_DOWNLOAD_ARGS.into(),
+                download_args: YOUTUBE_VIDEOS_DOWNLOAD_ARGS.into(),
                 url_template: YOUTUBE_VIDEOS_URL_TEMPLATE.into(),
                 auto_download_limit_mb: Some(YOUTUBE_VIDEOS_AUTO_DOWNLOAD_LIMIT_MB),
                 auto_download_secs: Some(YOUTUBE_VIDEOS_AUTO_DOWNLOAD_SECS),
