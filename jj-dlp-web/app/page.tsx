@@ -4,11 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { AnimatePresence, motion } from 'motion/react';
 import {
   FileText,
+  FolderOpen,
   Layers,
   Radio,
   Settings,
 } from 'lucide-react';
 import { AccountsPanel } from '@/components/AccountsPanel';
+import { FilesPanel } from '@/components/FilesPanel';
 import { LivestreamsPanel } from '@/components/LivestreamsPanel';
 import { LogsPanel } from '@/components/LogsPanel';
 import { PostsWorkspace } from '@/components/PostsWorkspace';
@@ -27,7 +29,7 @@ import {
   PostsStatusPayload,
 } from '@/lib/jjdlp-types';
 
-type NavTab = 'livestreams' | 'posts' | 'accounts' | 'logs' | 'settings';
+type NavTab = 'livestreams' | 'posts' | 'accounts' | 'files' | 'logs' | 'settings';
 type PollOutcome = 'connected' | 'retry' | 'auth_error';
 
 const EMPTY_STATUS: PostsStatusPayload = {
@@ -220,6 +222,7 @@ export default function HomePage() {
   const navItems: Array<{ key: NavTab; label: string; icon: typeof Layers; badge?: number }> = [
     { key: 'livestreams', label: 'Livestreams', icon: Radio },
     { key: 'posts', label: 'Posts', icon: Layers, badge: unviewedTotal },
+    { key: 'files', label: 'Files', icon: FolderOpen },
     { key: 'logs', label: 'Log', icon: FileText },
     { key: 'settings', label: 'Settings', icon: Settings },
   ];
@@ -293,7 +296,7 @@ export default function HomePage() {
           <div className="mx-auto flex h-[52px] w-full max-w-7xl items-center px-4 lg:h-16 lg:px-8">
             {feedSection ? (
               <div
-                className="mx-auto grid w-full max-w-2xl grid-cols-2 gap-2"
+                className={`mx-auto grid w-full grid-cols-2 gap-2 ${activeTab === 'accounts' ? 'max-w-2xl' : ''}`}
                 role="group"
                 aria-label="Feed or Accounts"
               >
@@ -327,7 +330,13 @@ export default function HomePage() {
                   jj-dlp
                 </span>
                 <span className="hidden text-base font-semibold text-[var(--jj-text)] lg:inline">
-                  {activeTab === 'livestreams' ? 'Livestreams' : activeTab === 'logs' ? 'Engine' : 'Settings · Web UI'}
+                  {activeTab === 'livestreams'
+                    ? 'Livestreams'
+                    : activeTab === 'files'
+                      ? 'Files'
+                      : activeTab === 'logs'
+                        ? 'Engine'
+                        : 'Settings · Web UI'}
                 </span>
                 <span className="flex items-center gap-1.5 text-xs text-[var(--jj-muted)] lg:hidden">
                   <span
@@ -377,18 +386,16 @@ export default function HomePage() {
           )}
 
           {activeTab === 'posts' && (
-            <div className="mx-auto max-w-2xl">
-              <PostsWorkspace
-                status={status}
-                newestFirst={settings.newestFirst}
-                onToggleSort={() =>
-                  handleSaveSettings({ ...settings, newestFirst: !settings.newestFirst })
-                }
-                selectedAccount={selectedAccount}
-                onSelectAccount={setSelectedAccount}
-                onAction={handleAction}
-              />
-            </div>
+            <PostsWorkspace
+              status={status}
+              newestFirst={settings.newestFirst}
+              onToggleSort={() =>
+                handleSaveSettings({ ...settings, newestFirst: !settings.newestFirst })
+              }
+              selectedAccount={selectedAccount}
+              onSelectAccount={setSelectedAccount}
+              onAction={handleAction}
+            />
           )}
 
           {activeTab === 'accounts' && (
@@ -405,6 +412,8 @@ export default function HomePage() {
               />
             </div>
           )}
+
+          {activeTab === 'files' && <FilesPanel onAuthError={handleLiveAuthError} />}
 
           {activeTab === 'logs' && <LogsPanel lines={status.log} />}
 
@@ -432,7 +441,7 @@ export default function HomePage() {
       {/* Mobile Fixed Bottom Navigation Bar (56px + safe area) */}
       <nav
         aria-label="Mobile navigation"
-        className="pb-safe fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-4 border-t border-[var(--jj-border)] bg-[var(--jj-bg)]/95 backdrop-blur-md lg:hidden"
+        className="pb-safe fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-5 border-t border-[var(--jj-border)] bg-[var(--jj-bg)]/95 backdrop-blur-md lg:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;

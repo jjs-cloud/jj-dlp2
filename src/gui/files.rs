@@ -6,11 +6,10 @@ use crate::filemgr::jobs::{self, FixupSpec, MoveSpec, Outcome, Token, TrimSpec};
 use crate::filemgr::ops::{self, DeleteMode};
 use crate::filemgr::owners::{self, Who};
 use crate::filemgr::player::{self, Kind};
+use crate::filemgr::postfiles::{path_key, PostFiles};
 use crate::filemgr::rows::{self, GroupBy, Row, Sel, Sort, SortKey};
 use crate::filemgr::scan::{self, FileRec, Root, ScanResult};
 use crate::filemgr::file_name;
-use crate::policy::layout;
-use crate::policy::posts::{Post, PostState};
 use iced::widget::scrollable::{AbsoluteOffset, Viewport};
 use iced::{Task, keyboard};
 use std::collections::{HashMap, HashSet};
@@ -240,36 +239,6 @@ impl FilesState {
     }
 }
 
-/// Files that belong to posts, so the Files tab can hide them.
-struct PostFiles {
-    done: HashSet<String>,
-    downloading: Vec<String>,
-}
-
-/// A path as a comparison key: forward slashes, lower case on Windows.
-fn path_key(p: &Path) -> String {
-    let s = p.to_string_lossy().replace('\\', "/");
-    if cfg!(windows) { s.to_lowercase() } else { s }
-}
-
-impl PostFiles {
-    fn new(posts: &[Post]) -> Self {
-        PostFiles {
-            done: posts.iter().filter_map(|p| p.file.as_deref()).map(|f| path_key(Path::new(f))).collect(),
-            downloading: posts.iter().filter(|p| p.state == PostState::Downloading && !p.id.is_empty()).map(|p| p.id.clone()).collect(),
-        }
-    }
-
-    /// True for a finished post file, or a file of a post that is still downloading.
-    fn hides(&self, path: &Path) -> bool {
-        if self.done.contains(&path_key(path)) {
-            return true;
-        }
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        self.downloading.iter().any(|id| name.contains(id.as_str()))
-    }
-}
-
 #[derive(Debug, Clone)]
 pub enum FilesMsg {
     Scanned(ScanResult),
@@ -311,19 +280,7 @@ pub fn key_msg(e: keyboard::Event) -> Msg {
 impl App {
     /// The distinct output folders of all sites, labelled with the first site using each.
     fn files_roots(&self) -> Vec<Root> {
-        let mut roots: Vec<Root> = Vec::new();
-        for site in &self.settings.sites {
-            let dir = layout::base_dir(&site.output_dir, &self.settings.default_output_dir);
-            if dir.is_empty() {
-                continue;
-            }
-            let p = PathBuf::from(dir);
-            let p = std::path::absolute(&p).unwrap_or(p);
-            if !roots.iter().any(|r| r.dir == p) {
-                roots.push(Root { label: site.name.clone(), dir: p });
-            }
-        }
-        roots
+        scan::settings_roots(&self.settings)
     }
 
     /// Starts a rescan once a second while the Files tab is shown.
@@ -339,12 +296,7 @@ impl App {
         let moving = self.files.moving.as_ref().map(|m| m.tmp.clone());
         self.files.scanning = true;
         self.files.last_scan = Some(now);
-        let known: Vec<(String, String)> = self
-            .settings
-            .streamers
-            .iter()
-            .filter_map(|st| Some((st.name.clone(), self.settings.sites.iter().find(|x| x.id == st.site_id)?.name.clone())))
-            .collect();
+        let known = owners::known_streamers(&self.settings);
         self.files.stale |= self.files.roots != roots || self.files.known != known;
         self.files.known = known;
         self.files.roots = roots.clone();

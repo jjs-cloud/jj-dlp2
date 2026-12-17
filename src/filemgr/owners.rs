@@ -1,5 +1,6 @@
 //! Which streamer and site each recorded file came from, kept in file_owners.json.
 
+use crate::api::Settings;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -127,6 +128,15 @@ fn match_known(path: &Path, root: &Path, known: &[(String, String)]) -> Who {
     let same: Vec<&str> = best.iter().filter(|h| h.2.eq_ignore_ascii_case(name)).map(|h| h.3).collect();
     let site = (same.len() == 1).then(|| same[0].to_string());
     Who { streamer: Some(name.to_string()), site }
+}
+
+/// Each current streamer's name paired with its site's name.
+pub fn known_streamers(settings: &Settings) -> Vec<(String, String)> {
+    settings
+        .streamers
+        .iter()
+        .filter_map(|st| Some((st.name.clone(), settings.sites.iter().find(|x| x.id == st.site_id)?.name.clone())))
+        .collect()
 }
 
 /// Resolves a file's streamer and site: the stored owner first, else a match against current streamers.

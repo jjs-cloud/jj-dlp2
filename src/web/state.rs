@@ -1,6 +1,7 @@
 //! The live view of settings, statuses, posts and log lines that the web endpoints read.
 
 use crate::api::{CheckPriority, Event, Quality, Settings, SiteId, StreamerId, StreamerOptions, StreamerStatus};
+use crate::filemgr::scan::Root;
 use crate::policy::posts::{Post, PostsConfig, PostsEvent, SiteId as PostSiteId};
 use crate::policy::{PolicyEvent, Warnings};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -62,6 +63,8 @@ pub struct Snapshot {
     pub checking: HashSet<StreamerId>,
     pub waiting: HashMap<(SiteId, CheckPriority), String>,
     pub disable_warnings: bool,
+    pub files_roots: Vec<Root>,
+    pub files_known: Vec<(String, String)>,
     pub log: VecDeque<String>,
     pub posts_hidden: HashSet<PostSiteId>,
     pub posts_cfg: PostsConfig,
@@ -109,6 +112,8 @@ impl Snapshot {
             })
             .collect();
         self.disable_warnings = s.notifications.disable_warnings;
+        self.files_roots = crate::filemgr::scan::settings_roots(s);
+        self.files_known = crate::filemgr::owners::known_streamers(s);
     }
 
     /// Appends a log line; `stamp` prefixes the current time (history lines already carry one).

@@ -176,3 +176,25 @@ export interface ActionResponse {
   message?: string;
   error?: string;
 }
+
+export interface FileItem {
+  id: string;
+  name: string;
+  size: number;
+  mtime: number;
+  site: string | null;
+  streamer: string | null;
+  fixing: boolean;
+}
+
+export interface FileJob {
+  name: string;
+  state: 'running' | 'done' | 'cancelled' | 'failed';
+  message: string;
+}
+
+export interface FilesListPayload {
+  ok: boolean;
+  files: FileItem[];
+  jobs: FileJob[];
+}

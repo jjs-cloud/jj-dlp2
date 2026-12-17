@@ -21,6 +21,7 @@ const MAX_USERNAME: usize = 100;
 const MAX_INFLIGHT: usize = 32;
 const MAX_MEDIA_INFLIGHT: usize = 8;
 const MEDIA_PREFIX: &str = "/api/posts/media/";
+const FILES_MEDIA_PREFIX: &str = "/api/files/media/";
 const SECURITY_HEADERS: [(&str, &str); 3] =
     [("X-Frame-Options", "DENY"), ("Content-Security-Policy", "frame-ancestors 'none'"), ("Referrer-Policy", "no-referrer")];
 
@@ -29,7 +30,7 @@ const SECURITY_HEADERS: [(&str, &str); 3] =
 pub enum ServerMode {
     /// Built-in mobile HTML page for Livestreams.
     Legacy,
-    /// JSON + media API for the mirrored Next.js Web GUI (Livestreams and Posts).
+    /// JSON + media API for the mirrored Next.js Web GUI (Livestreams, Posts and Files).
     NextGui,
 }
 
@@ -106,7 +107,7 @@ pub fn spawn(port: u16, ctx: Ctx) -> Result<Listener, String> {
                 match server.recv_timeout(Duration::from_millis(250)) {
                     Ok(Some(req)) => {
                         let (pool, limit) =
-                            if req.url().starts_with(MEDIA_PREFIX) { (&media_inflight, MAX_MEDIA_INFLIGHT) } else { (&inflight, MAX_INFLIGHT) };
+                            if is_media_url(req.url()) { (&media_inflight, MAX_MEDIA_INFLIGHT) } else { (&inflight, MAX_INFLIGHT) };
                         if pool.load(Ordering::Relaxed) >= limit {
                             let _ = req.respond(Response::empty(503));
                             continue;
@@ -126,6 +127,11 @@ pub fn spawn(port: u16, ctx: Ctx) -> Result<Listener, String> {
         })
         .map_err(|e| e.to_string())?;
     Ok(Listener { stop, thread })
+}
+
+/// True for the URLs that stream media files and share the smaller connection pool.
+fn is_media_url(url: &str) -> bool {
+    url.starts_with(MEDIA_PREFIX) || url.starts_with(FILES_MEDIA_PREFIX)
 }
 
 fn header_of(req: &Request, name: &str) -> Option<String> {
@@ -281,6 +287,36 @@ fn handle(mut req: Request, ctx: &Ctx) {
                     Ok(message) => send_json(req, 200, json!({ "ok": true, "message": message })),
                     Err((status, message)) => json_error(req, status, &message),
                 }
+            }
+            (Method::Get, "/api/files/list") => {
+                let mut extra = Vec::new();
+                if !has_session {
+                    if let Some(token) = ctx.sessions.create() {
+                        extra.push(("Set-Cookie", session_cookie(ctx.mode, &token)));
+                    }
+                }
+                send_json_with(req, 200, super::files::list_json(&ctx.shared), &extra);
+            }
+            (Method::Post, "/api/files/action") => {
+                if !same_origin(&host, &origin) {
+                    return json_error(req, 403, "cross-origin request rejected");
+                }
+                let payload = match read_json_body(&mut req, body_len, max_body(ctx.mode)) {
+                    Ok(v) => v,
+                    Err((status, message)) => return json_error(req, status, message),
+                };
+                match super::files::files_action(ctx, &payload, &ip) {
+                    Ok(message) => send_json(req, 200, json!({ "ok": true, "message": message })),
+                    Err((status, message)) => json_error(req, status, &message),
+                }
+            }
+            (Method::Get, p) if p.starts_with(FILES_MEDIA_PREFIX) => {
+                let id = p.strip_prefix(FILES_MEDIA_PREFIX).unwrap_or("");
+                let Some(file) = super::files::resolve(&ctx.shared, id) else {
+                    return send(req, 404, b"media file not found".to_vec(), "text/plain", &[]);
+                };
+                let mime = mime_for_path(&file);
+                serve_file(req, &file, mime, range_header.as_deref());
             }
             (Method::Get, p) if p.starts_with("/api/posts/thumb/") => {
                 let raw_id = p.strip_prefix("/api/posts/thumb/").unwrap_or("");
@@ -466,6 +502,15 @@ fn mime_for_path(path: &Path) -> &'static str {
         "webm" => "video/webm",
         "mov" => "video/quicktime",
         "mkv" => "video/x-matroska",
+        "ts" | "m2ts" | "mts" => "video/mp2t",
+        "flv" => "video/x-flv",
+        "avi" => "video/x-msvideo",
+        "mp3" => "audio/mpeg",
+        "m4a" => "audio/mp4",
+        "aac" => "audio/aac",
+        "ogg" | "opus" => "audio/ogg",
+        "wav" => "audio/wav",
+        "flac" => "audio/flac",
         "jpg" | "jpeg" => "image/jpeg",
         "png" => "image/png",
         "webp" => "image/webp",

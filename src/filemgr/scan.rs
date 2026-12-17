@@ -1,5 +1,7 @@
 //! Walks the output folders and tracks per-file size changes.
 
+use crate::api::Settings;
+use crate::policy::layout;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -12,6 +14,23 @@ pub const IDLE_AFTER: Duration = Duration::from_secs(3);
 pub struct Root {
     pub label: String,
     pub dir: PathBuf,
+}
+
+/// The distinct output folders of all sites, labelled with the first site using each.
+pub fn settings_roots(settings: &Settings) -> Vec<Root> {
+    let mut roots: Vec<Root> = Vec::new();
+    for site in &settings.sites {
+        let dir = layout::base_dir(&site.output_dir, &settings.default_output_dir);
+        if dir.is_empty() {
+            continue;
+        }
+        let p = PathBuf::from(dir);
+        let p = std::path::absolute(&p).unwrap_or(p);
+        if !roots.iter().any(|r| r.dir == p) {
+            roots.push(Root { label: site.name.clone(), dir: p });
+        }
+    }
+    roots
 }
 
 /// One file found by a scan.
