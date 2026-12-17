@@ -185,7 +185,6 @@ export interface FileItem {
   site: string | null;
   streamer: string | null;
   fixing: boolean;
-  live: boolean;
 }
 
 export interface FileJob {

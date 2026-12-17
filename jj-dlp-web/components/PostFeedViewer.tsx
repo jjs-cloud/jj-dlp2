@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent, RefObject } from 'react';
+import type { PointerEvent as ReactPointerEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronDown,
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { PostItem, PostsActionPayload } from '@/lib/jjdlp-types';
 import { PostThumbPreview } from './PostThumbPreview';
+import { ScrubBar } from './ScrubBar';
 
 interface PostFeedViewerProps {
   ids: string[];
@@ -39,88 +40,6 @@ const HOLD_ZONE_START = 0.62;
 const HOLD_SLOP_PX = 10;
 const FAST_RATE = 2;
 const PILL_MS = 1000;
-
-function formatTime(secs: number): string {
-  const total = Math.max(0, Math.floor(secs));
-  return `${Math.floor(total / 60)}:${(total % 60).toString().padStart(2, '0')}`;
-}
-
-interface ScrubBarProps {
-  videoRef: RefObject<HTMLVideoElement | null>;
-}
-
-/** Thin always-visible progress line that can be dragged to seek. */
-function ScrubBar({ videoRef }: ScrubBarProps) {
-  const trackRef = useRef<HTMLDivElement>(null);
-  const fillRef = useRef<HTMLDivElement>(null);
-  const draggingRef = useRef(false);
-  const [drag, setDrag] = useState<{ time: number; total: number } | null>(null);
-
-  useEffect(() => {
-    let raf = 0;
-    const tick = () => {
-      const v = videoRef.current;
-      const fill = fillRef.current;
-      if (v && fill && !draggingRef.current) {
-        const d = v.duration;
-        const frac = Number.isFinite(d) && d > 0 ? v.currentTime / d : 0;
-        fill.style.width = `${Math.min(1, Math.max(0, frac)) * 100}%`;
-      }
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [videoRef]);
-
-  const seek = (clientX: number) => {
-    const v = videoRef.current;
-    const track = trackRef.current;
-    if (!v || !track || !Number.isFinite(v.duration) || v.duration <= 0) return;
-    const rect = track.getBoundingClientRect();
-    const frac = rect.width > 0 ? Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) : 0;
-    v.currentTime = frac * v.duration;
-    if (fillRef.current) fillRef.current.style.width = `${frac * 100}%`;
-    setDrag({ time: frac * v.duration, total: v.duration });
-  };
-
-  const endDrag = () => {
-    draggingRef.current = false;
-    setDrag(null);
-  };
-
-  return (
-    <div
-      className="pointer-events-auto absolute inset-x-0 bottom-[env(safe-area-inset-bottom)] flex h-6 touch-none items-end"
-      onPointerDown={(e) => {
-        e.stopPropagation();
-        e.currentTarget.setPointerCapture(e.pointerId);
-        draggingRef.current = true;
-        seek(e.clientX);
-      }}
-      onPointerMove={(e) => {
-        if (draggingRef.current) seek(e.clientX);
-      }}
-      onPointerUp={(e) => {
-        e.stopPropagation();
-        endDrag();
-      }}
-      onPointerCancel={endDrag}
-      onClick={(e) => e.stopPropagation()}
-    >
-      {drag && (
-        <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 rounded-md bg-black/70 px-2 py-0.5 text-xs tabular-nums text-white">
-          {formatTime(drag.time)} / {formatTime(drag.total)}
-        </div>
-      )}
-      <div
-        ref={trackRef}
-        className={`w-full bg-white/25 transition-[height] duration-100 ${drag ? 'h-1.5' : 'h-0.5'}`}
-      >
-        <div ref={fillRef} className="h-full bg-white" style={{ width: '0%' }} />
-      </div>
-    </div>
-  );
-}
 
 function stateNote(post: PostItem): string {
   switch (post.state) {
@@ -354,7 +273,9 @@ function FeedSlideBody({ post, active, muted, rate, onToggleRate, onAction }: Fe
           </button>
         </div>
 
-        {active && isVideo && streamable && <ScrubBar videoRef={videoRef} />}
+        {active && isVideo && streamable && (
+          <ScrubBar videoRef={videoRef} className="pointer-events-none absolute inset-x-0 bottom-[env(safe-area-inset-bottom)]" />
+        )}
       </div>
     </section>
   );

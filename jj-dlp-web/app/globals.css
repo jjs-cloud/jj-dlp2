@@ -118,3 +118,11 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Hides the browser's own timeline on the Files player, which has its own scrub bar. */
+.file-video::-webkit-media-controls-timeline,
+.file-video::-webkit-media-controls-current-time-display,
+.file-video::-webkit-media-controls-time-remaining-display,
+.file-video::-webkit-media-controls-status-display {
+  display: none;
+}
