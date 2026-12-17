@@ -22,6 +22,7 @@ const MAX_INFLIGHT: usize = 32;
 const MAX_MEDIA_INFLIGHT: usize = 8;
 const MEDIA_PREFIX: &str = "/api/posts/media/";
 const FILES_MEDIA_PREFIX: &str = "/api/files/media/";
+const FILES_HLS_PREFIX: &str = "/api/files/hls/";
 const SECURITY_HEADERS: [(&str, &str); 3] =
     [("X-Frame-Options", "DENY"), ("Content-Security-Policy", "frame-ancestors 'none'"), ("Referrer-Policy", "no-referrer")];
 
@@ -131,7 +132,7 @@ pub fn spawn(port: u16, ctx: Ctx) -> Result<Listener, String> {
 
 /// True for the URLs that stream media files and share the smaller connection pool.
 fn is_media_url(url: &str) -> bool {
-    url.starts_with(MEDIA_PREFIX) || url.starts_with(FILES_MEDIA_PREFIX)
+    url.starts_with(MEDIA_PREFIX) || url.starts_with(FILES_MEDIA_PREFIX) || url.starts_with(FILES_HLS_PREFIX)
 }
 
 fn header_of(req: &Request, name: &str) -> Option<String> {
@@ -317,6 +318,22 @@ fn handle(mut req: Request, ctx: &Ctx) {
                 };
                 let mime = mime_for_path(&file);
                 serve_file(req, &file, mime, range_header.as_deref());
+            }
+            (Method::Get, p) if p.starts_with(FILES_HLS_PREFIX) => {
+                let rest = p.strip_prefix(FILES_HLS_PREFIX).unwrap_or("");
+                let Some((id, name)) = rest.split_once('/') else {
+                    return send(req, 404, b"not found".to_vec(), "text/plain", &[]);
+                };
+                if name == "index.m3u8" {
+                    match super::hls::playlist(&ctx.shared, id) {
+                        Ok(body) => send(req, 200, body, "application/vnd.apple.mpegurl", &[]),
+                        Err((status, message)) => send(req, status, message.into_bytes(), "text/plain; charset=utf-8", &[]),
+                    }
+                } else if let Some(file) = super::hls::segment(id, name) {
+                    serve_file(req, &file, "video/mp2t", None);
+                } else {
+                    send(req, 404, b"segment not found".to_vec(), "text/plain", &[]);
+                }
             }
             (Method::Get, p) if p.starts_with("/api/posts/thumb/") => {
                 let raw_id = p.strip_prefix("/api/posts/thumb/").unwrap_or("");

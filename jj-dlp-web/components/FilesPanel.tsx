@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Play, RefreshCw, Wrench, X } from 'lucide-react';
 import type { FileItem, FileJob, FilesListPayload } from '@/lib/jjdlp-types';
+import { FileVideo } from './FileVideo';
 
 interface FilesPanelProps {
   onAuthError: () => void;
@@ -363,14 +364,7 @@ export function FilesPanel({ onAuthError }: FilesPanelProps) {
             </button>
           </div>
           <div className="flex min-h-0 flex-1 items-center justify-center">
-            <video
-              key={playing.id}
-              src={`/api/files/media/${playing.id}`}
-              controls
-              autoPlay
-              preload="metadata"
-              className="max-h-full w-full"
-            />
+            <FileVideo key={playing.id} file={playing} />
           </div>
         </div>
       )}

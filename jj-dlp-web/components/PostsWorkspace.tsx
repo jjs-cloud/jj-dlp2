@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -24,7 +24,7 @@ import {
   PostsStatusPayload,
 } from '@/lib/jjdlp-types';
 import { safeHttpUrl } from '@/lib/jjdlp-url';
-import { PostFeedViewer } from './PostFeedViewer';
+import { PostFeedViewer, canStream } from './PostFeedViewer';
 import { PostThumbPreview } from './PostThumbPreview';
 
 interface PostsWorkspaceProps {
@@ -161,7 +161,7 @@ export function PostsWorkspace({
 
   const handleFeedActive = (post: PostItem) => {
     setViewerPostId(post.id);
-    if (!post.viewed && post.opened_at === null) {
+    if (!post.viewed && post.opened_at === null && canStream(post)) {
       void onAction({ action: 'set_opened', ids: [post.id] });
     }
   };
@@ -189,10 +189,26 @@ export function PostsWorkspace({
     setLimit(40);
   };
 
+  const scrollTargetRef = useRef<string | null>(null);
+
   const closeViewer = () => {
+    if (viewerPostId) {
+      scrollTargetRef.current = viewerPostId;
+      const idx = visiblePosts.findIndex((p) => p.id === viewerPostId);
+      if (idx >= limit) setLimit(Math.ceil((idx + 1) / 40) * 40);
+    }
     setFeedOpen(false);
     setViewerPostId(null);
   };
+
+  // Scrolls the grid to the post that was showing when the viewer closed.
+  useLayoutEffect(() => {
+    const id = scrollTargetRef.current;
+    if (!id || feedOpen) return;
+    scrollTargetRef.current = null;
+    const card = Array.from(document.querySelectorAll<HTMLElement>('[data-post-id]')).find((el) => el.dataset.postId === id);
+    card?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }, [feedOpen, limit]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -325,7 +341,7 @@ export function PostsWorkspace({
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {shownPosts.map((post) => {
                 const seen = post.viewed || post.opened_at !== null;
                 const isTiktokVideo = !post.photo && post.url.toLowerCase().includes('tiktok.com');
@@ -352,6 +368,7 @@ export function PostsWorkspace({
                 return (
                   <article
                     key={post.id}
+                    data-post-id={post.id}
                     className="flex flex-col overflow-hidden rounded-2xl border border-[var(--jj-border)] bg-[var(--jj-surface)] p-2.5 transition-colors hover:border-[var(--jj-accent)]/50"
                   >
                     {/* Thumbnail trigger */}

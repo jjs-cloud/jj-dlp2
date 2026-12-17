@@ -2,6 +2,7 @@
 
 mod auth;
 mod files;
+mod hls;
 mod live;
 mod page;
 mod server;
@@ -157,6 +158,13 @@ impl Web {
     pub fn stop(&mut self) {
         self.stop_legacy();
         self.stop_next();
+        hls::stop_all();
+    }
+}
+
+impl Drop for Web {
+    fn drop(&mut self) {
+        hls::stop_all();
     }
 }
 

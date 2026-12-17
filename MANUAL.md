@@ -168,9 +168,11 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - If ffmpeg is missing, jj-dlp shows a setup notice with the command to install it (see [Setup notices](#setup-notices))
     - The Files tab runs ffmpeg for Fixup, Trim and Move, and only looks for it on your `PATH` (see [Files tab](#files-tab))
     - The Posts tab runs ffmpeg from your `PATH` to make a thumbnail for a downloaded post that has no preview image (see [Posts](#posts))
+    - The Files page of the Next.js web page runs ffmpeg to play a recording that is still being written (see [Web UI](#web-ui))
 - ffprobe - Comes with ffmpeg, and is used to read the resolution and frame rate of a recording (see [Resolution](#resolution))
     - If ffprobe is not on your `PATH`, no resolution is shown and a message is written to the Log tab
     - Upgrade quality needs ffprobe to read the recording (see [Upgrade quality](#upgrade-quality))
+    - The Files page of the Next.js web page needs ffprobe to read the codecs of a recording before it is played
 - gallery-dl - Needed for the **gallery-dl** post lister and for downloading with gallery-dl (X, Instagram and Snapchat). A copy is bundled for Windows and Linux (see [gallery-dl path](#gallery-dl-path))
 - [firefox](https://www.firefox.com/) - Firefox is needed so yt-dlp and gallery-dl can use your cookie for each site
     - Open Firefox at least once so it creates its profile, and log in to each site if you want it's cookies
@@ -2234,11 +2236,14 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Posts viewer - Tapping a post card on the Posts page opens a full-screen feed
     - Full-screen feed - Starts on the post that was tapped and holds the posts of the list as it was when the card was tapped, in the same order, so the order does not change while posts are opened
         - Swipe up or down - Goes to the next or the previous post. Arrow Up and Arrow Down, and the arrow buttons shown on a wide screen, do the same
-        - Swipe right - Closes the feed and goes back to the Posts page. The back arrow at the top left, Arrow Left and Esc do the same
+        - Swipe right - Closes the feed and goes back to the Posts page, scrolled to the post that was showing. The back arrow at the top left, Arrow Left and Esc do the same
         - Video - Plays when it becomes the post that is showing, starts with the sound on and repeats. If the browser blocks playing with sound, the video starts muted and the speaker button shows it. Tapping it pauses or plays it. The speaker button at the top right turns the sound on or off for every post
+        - 2x speed - Touching and holding the right side of a video for about a third of a second switches between normal and 2x speed, and a small `2x` or `1x` label shows for a second. The speed stays until it is switched again, also on the next posts, and goes back to normal when the feed is closed. A tap on the video still pauses or plays it
+        - Progress line - A thin line at the bottom of a video shows how far it has played. Touching and dragging it seeks, with the time shown above it while it is dragged. A photo has no line
         - Photo - Shown whole, to fit the screen
-        - Opened - A post is dimmed when it becomes the post that is showing, and stays in the **Unviewed** list until the list is switched to **Viewed**, **Starred** or **Failed**, or the Posts page is left for another page. Then every opened post is moved to the viewed posts. The dimming is shared with the app (see [Posts](#posts))
+        - Opened - A downloaded post is dimmed when it becomes the post that is showing, and stays in the **Unviewed** list until the list is switched to **Viewed**, **Starred** or **Failed**, or the Posts page is left for another page. Then every opened post is moved to the viewed posts. The dimming is shared with the app (see [Posts](#posts))
             - Only applies while **Mark a post viewed when it is opened** is on for the site
+            - A post that is `Queued`, `Downloading`, `Not saved` or `Failed` is not marked opened while it is showing. A post that finishes downloading while it is showing is marked opened then
         - Star button - At the bottom right, stars or unstars the post that is showing
         - **Save** button - Shown above the star button for a post that is `Not saved` or `Failed`, and downloads it
         - A post that is not downloaded shows its preview, its state, its error if it has one, and its caption instead of a video or a photo
@@ -2246,7 +2251,13 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Groups - A **Site** header and a **Streamer** header under it, each with its file count. Tapping a header collapses or expands it. Files whose site or streamer is not known are in **Other**, listed last. The sorting and the streamer and site of each file are the same as on the Files tab of the app (see [Files tab](#files-tab))
     - Post files - Files of downloaded posts are not listed, as with **Hide posts** on the Files tab
     - File menu - Tapping a file opens a menu with **Play**, **Fixup** and **Close**. Tapping outside the menu also closes it
-    - **Play** - Opens the file in the browser's own player with its controls and full-screen button, and starts it. On an iPhone this is the native iOS player. **✕** closes it. A file the browser cannot play, such as a `.ts` or `.mkv` recording on iOS, does not play. Run **Fixup** on it first
+    - **Play** - Opens the file in the browser's own player with its controls and full-screen button, and starts it. On an iPhone this is the native iOS player. **✕** closes it. A file the browser cannot play directly, such as a `.ts` recording, is played through jj-dlp's own stream instead (see **Recordings in progress** below). Other files the browser cannot play, such as an `.mkv` recording on iOS, do not play. Run **Fixup** on them first
+    - Recordings in progress - A recording that is still being written, or a file the browser cannot play directly, is played as a stream that ffmpeg makes on the PC running jj-dlp, with a few seconds of delay. A recording that is still being written starts a few seconds before its newest part, and the stream can be moved back through what is already recorded. **Go live** is shown at the top right of the player while the player is more than 12 seconds behind, and jumps to the newest part
+        - ffmpeg and ffprobe - Both must be in the PATH of the PC running jj-dlp. ffprobe reads the codecs of the file first
+        - Copy or re-encode - H.264 video and AAC or MP3 audio are copied without re-encoding. Any other video, such as HEVC, AV1 or VP9, and 10-bit or 4:4:4 H.264, is re-encoded to H.264 with the `ultrafast` preset. Other audio is re-encoded to AAC. Re-encoding uses more of the PC's processor, so it runs at a lower priority, and only one re-encoded stream can be open at a time
+        - Length - A recording that is still being written is streamed from its last 30 minutes, or from its last 3 minutes while its video is re-encoded. A finished file is streamed from its start
+        - Limits - At most 3 streams are open at a time. A stream that is not asked for is closed after 45 seconds, and **✕** closes it at once. Its temporary files are in a `jj-dlp-hls` folder in the PC's temporary folder, and are deleted when the stream closes and when jj-dlp starts or quits
+        - A stream of a recording ends about 30 seconds after the recording stops growing
     - **Fixup** - Runs Fixup on the file with **Delete original when finished** and **Convert to MP4 (no re-encode)** both on, as the defaults of the Fixup panel on the Files tab. The first tap changes the button to **Tap again to Fixup**, and a second tap within 4 seconds starts it. Only one Fixup runs at a time
     - Fixup status - A status line above the list shows the running job and, for 2 minutes, the result. **Cancel** on the status line stops the running Fixup and keeps the original, until it starts its final steps, after which it can no longer be cancelled, as on the Files tab. The list refreshes by itself while a Fixup runs, and the fixed file replaces the original in it. Starting, cancelling and finishing a Fixup are added to the log as `[WebUI <address of the browser>] <what was done>`. ffmpeg must be in the PATH of the PC running jj-dlp
     - **Refresh** - Reads the folders again. The list is read when the page opens, and does not refresh by itself except while a Fixup runs

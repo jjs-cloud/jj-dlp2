@@ -6,6 +6,7 @@
     "build": "next build"
   },
   "dependencies": {
+    "hls.js": "1.7.4",
     "lucide-react": "^0.553.0",
     "motion": "^12.23.24",
     "next": "^15.4.9",

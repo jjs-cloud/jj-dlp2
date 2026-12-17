@@ -1,4 +1,4 @@
-//! The Files tab API of the Next.js Web UI: lists recorded media, runs Fixup and resolves a file id back to its path.
+//! The Files tab API of the Next.js Web UI: lists recorded media, runs Fixup, ends live playback and resolves a file id back to its path.
 
 use super::server::{bad, ActionError, Ctx};
 use super::state::Shared;
@@ -103,6 +103,7 @@ pub fn list_json(shared: &Shared) -> Value {
                 "mtime": f.mtime,
                 "site": who.site,
                 "streamer": who.streamer,
+                "live": super::hls::is_live(f.mtime),
             }))
         })
         .collect();
@@ -127,11 +128,16 @@ pub fn resolve(shared: &Shared, id: &str) -> Option<PathBuf> {
     (canon.starts_with(&canon_root) && canon.is_file() && Kind::of(&canon) == Some(Kind::Video)).then_some(canon)
 }
 
-/// Runs a Files action from the Next.js GUI: `fixup` or `cancel`.
+/// Runs a Files action from the Next.js GUI: `fixup`, `cancel` or `hls_stop`.
 pub(super) fn files_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionError> {
     match payload.get("action").and_then(Value::as_str) {
         Some("fixup") => start_fixup(ctx, payload, ip),
         Some("cancel") => cancel_fixup(ctx, ip),
+        Some("hls_stop") => {
+            let id = payload.get("id").and_then(Value::as_str).ok_or_else(|| bad(400, "missing file"))?;
+            super::hls::stop(id);
+            Ok(String::new())
+        }
         _ => Err(bad(400, "unknown files action")),
     }
 }
