@@ -2242,7 +2242,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Star button - At the bottom right, stars or unstars the post that is showing
         - **Save** button - Shown above the star button for a post that is `Not saved` or `Failed`, and downloads it
         - A post that is not downloaded shows its preview, its state, its error if it has one, and its caption instead of a video or a photo
-- Files page - Lists the video and audio recordings in every site's output folder, grouped by site and then by streamer, with the files of each group sorted by name
+- Files page - Lists the video and audio recordings in every site's output folder, grouped by site and then by streamer, with the files of each group sorted by name. The size of each file is shown at the right of its name
     - Groups - A **Site** header and a **Streamer** header under it, each with its file count. Tapping a header collapses or expands it. Files whose site or streamer is not known are in **Other**, listed last. The sorting and the streamer and site of each file are the same as on the Files tab of the app (see [Files tab](#files-tab))
     - Post files - Files of downloaded posts are not listed, as with **Hide posts** on the Files tab
     - File menu - Tapping a file opens a menu with **Play**, **Fixup** and **Close**. Tapping outside the menu also closes it

@@ -26,6 +26,15 @@ const JOB_POLL_MS = 2000;
 const CONFIRM_MS = 4000;
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
+function humanSize(bytes: number): string {
+  let size = bytes;
+  for (const unit of ['B', 'KB', 'MB', 'GB', 'TB']) {
+    if (size < 1024) return unit === 'B' ? `${Math.floor(size)} B` : `${size.toFixed(1)} ${unit}`;
+    size /= 1024;
+  }
+  return `${size.toFixed(1)} PB`;
+}
+
 function compareGroupNames(a: string, b: string): number {
   if (a === b) return 0;
   if (a === OTHER) return 1;
@@ -288,6 +297,9 @@ export function FilesPanel({ onAuthError }: FilesPanelProps) {
                           >
                             <Play className="h-3.5 w-3.5 shrink-0 text-[var(--jj-muted)]" />
                             <span className="min-w-0 flex-1 break-words">{file.name}</span>
+                            <span className="shrink-0 font-mono text-xs text-[var(--jj-muted)] tabular-nums">
+                              {humanSize(file.size)}
+                            </span>
                           </button>
                         ))}
                     </div>
