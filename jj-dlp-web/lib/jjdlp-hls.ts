@@ -1,20 +1,70 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 
 export type HlsScope = 'files' | 'posts';
 
+/** How a video is played: as the file, or as an HLS stream the host makes by copying or re-encoding it. */
+export type Method = 'direct' | 'copy' | 'encode';
+export type StreamMethod = 'copy' | 'encode';
+
 export interface PlayInfo {
-  hls: boolean;
+  /** The method to use until the person picks another one. */
+  method: Method;
   growing: boolean;
   duration: number | null;
+  canCopy: boolean;
+  /** Identifies the kind of media, for remembering a method per kind. */
+  mediaKey: string;
+  /** The kind of media in words, such as `HEVC · 10-bit · 4:2:0 · AAC · MP4`. */
+  mediaLabel: string;
 }
 
-const DIRECT: PlayInfo = { hls: false, growing: false, duration: null };
+const DIRECT: PlayInfo = {
+  method: 'direct',
+  growing: false,
+  duration: null,
+  canCopy: true,
+  mediaKey: 'unknown',
+  mediaLabel: 'Unknown format',
+};
+const PREFS_KEY = 'jjdlp_play_methods_v1';
 const BUSY_RETRIES = 3;
 const BUSY_DELAY_MS = 1000;
 const END_SLACK_SECS = 5;
+
+function isMethod(value: unknown): value is Method {
+  return value === 'direct' || value === 'copy' || value === 'encode';
+}
+
+function readPrefs(): Record<string, Method> {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? '{}');
+    if (typeof parsed !== 'object' || parsed === null) return {};
+    const prefs: Record<string, Method> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (isMethod(value)) prefs[key] = value;
+    }
+    return prefs;
+  } catch {
+    return {};
+  }
+}
+
+/** The method the person picked for a kind of media, if any. */
+export function loadMethodPref(mediaKey: string): Method | null {
+  return readPrefs()[mediaKey] ?? null;
+}
+
+/** Remembers the method the person picked for a kind of media. */
+export function saveMethodPref(mediaKey: string, method: Method): void {
+  try {
+    window.localStorage.setItem(PREFS_KEY, JSON.stringify({ ...readPrefs(), [mediaKey]: method }));
+  } catch {
+    // Storage can be unavailable; the choice then lasts until the page is closed.
+  }
+}
 
 function prefersNativeHls(): boolean {
   const ua = navigator.userAgent;
@@ -25,31 +75,72 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
-/** Asks the host how a file should be played: directly, or as a stream it makes with ffmpeg. */
+/** Asks the host how a file should be played, and what kind of media it is. */
 export async function fetchPlayInfo(scope: HlsScope, id: string): Promise<PlayInfo> {
   try {
     const res = await fetch(`/api/${scope}/play/${encodeURIComponent(id)}`, { cache: 'no-store', credentials: 'same-origin' });
     if (!res.ok) return DIRECT;
-    const data = (await res.json()) as { mode?: string; growing?: boolean; duration?: number | null };
+    const data = (await res.json()) as {
+      method?: string;
+      growing?: boolean;
+      duration?: number | null;
+      can_copy?: boolean;
+      media?: { key?: string; label?: string };
+    };
     return {
-      hls: data.mode === 'hls',
+      method: isMethod(data.method) ? data.method : 'direct',
       growing: data.growing === true,
       duration: typeof data.duration === 'number' ? data.duration : null,
+      canCopy: data.can_copy !== false,
+      mediaKey: data.media?.key ?? DIRECT.mediaKey,
+      mediaLabel: data.media?.label ?? DIRECT.mediaLabel,
     };
   } catch {
     return DIRECT;
   }
 }
 
-/** Tells the host to stop the stream of a file and delete its segments. */
-export function stopHls(scope: HlsScope, id: string): void {
+/** Tells the host to stop a stream and delete its segments. */
+export function stopHls(scope: HlsScope, id: string, method: StreamMethod): void {
   void fetch('/api/hls/stop', {
     method: 'POST',
     credentials: 'same-origin',
     keepalive: true,
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ scope, id }),
+    body: JSON.stringify({ scope, id, method }),
   }).catch(() => {});
+}
+
+/** Looks up how a file is played and lets the person change it; a change is remembered for that kind of media. */
+export function usePlayMethod(scope: HlsScope, id: string, enabled: boolean) {
+  const [info, setInfo] = useState<PlayInfo | null>(null);
+  const [chosen, setChosen] = useState<Method | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    void fetchPlayInfo(scope, id).then((found) => {
+      if (cancelled) return;
+      setInfo(found);
+      setChosen(loadMethodPref(found.mediaKey));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [scope, id, enabled]);
+
+  const requested = chosen ?? info?.method ?? null;
+  const method: Method | null = info && requested ? (requested === 'copy' && !info.canCopy ? 'encode' : requested) : null;
+
+  const choose = useCallback(
+    (next: Method) => {
+      setChosen(next);
+      if (info) saveMethodPref(info.mediaKey, next);
+    },
+    [info],
+  );
+
+  return { info, method, choose };
 }
 
 interface UseHlsVideoOptions {
@@ -57,11 +148,12 @@ interface UseHlsVideoOptions {
   enabled: boolean;
   scope: HlsScope;
   id: string;
+  method: StreamMethod;
   onMessage: (message: string) => void;
 }
 
 /** Plays a host-made HLS stream of a file in the video element while `enabled`, and stops the stream afterwards. */
-export function useHlsVideo({ videoRef, enabled, scope, id, onMessage }: UseHlsVideoOptions): void {
+export function useHlsVideo({ videoRef, enabled, scope, id, method, onMessage }: UseHlsVideoOptions): void {
   const messageRef = useRef(onMessage);
   useEffect(() => {
     messageRef.current = onMessage;
@@ -76,7 +168,7 @@ export function useHlsVideo({ videoRef, enabled, scope, id, onMessage }: UseHlsV
     const say = (message: string) => {
       if (!cancelled) messageRef.current(message);
     };
-    const src = `/api/${scope}/hls/${encodeURIComponent(id)}/index.m3u8`;
+    const src = `/api/${scope}/hls/${encodeURIComponent(id)}/${method}/index.m3u8`;
     const load = () => fetch(src, { cache: 'no-store', credentials: 'same-origin' });
     say('Preparing stream…');
 
@@ -122,7 +214,7 @@ export function useHlsVideo({ videoRef, enabled, scope, id, onMessage }: UseHlsV
       handle.player?.destroy();
       video.removeAttribute('src');
       video.load();
-      stopHls(scope, id);
+      stopHls(scope, id, method);
     };
-  }, [enabled, scope, id, videoRef]);
+  }, [enabled, scope, id, method, videoRef]);
 }

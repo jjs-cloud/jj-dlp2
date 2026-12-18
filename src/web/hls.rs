@@ -70,6 +70,10 @@ struct Plan {
     copy_audio: bool,
     /// Segments are fragmented MP4 instead of MPEG-TS.
     fmp4: bool,
+    /// The copied video is HEVC, which Safari only plays when tagged `hvc1`.
+    hvc1: bool,
+    /// The copied audio is AAC, which needs its ADTS headers removed to fit MP4.
+    aac_copy: bool,
     duration: Option<f64>,
 }
 
@@ -189,23 +193,71 @@ fn parse_probe(v: &Value) -> Probe {
     Probe { container, video, audio, duration }
 }
 
+/// How a file is played: as it is, or as an HLS stream that copies or re-encodes it.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum VideoKind {
-    /// 8-bit 4:2:0 H.264, which every browser plays.
-    H264,
-    /// 8-bit 4:2:0 VP9.
-    Vp9,
-    Other,
+pub(super) enum Method {
+    Direct,
+    Copy,
+    Encode,
 }
 
-/// Browsers decode 8-bit 4:2:0 H.264 and VP9 only; 10-bit and 4:4:4 variants fail.
-fn video_kind(v: &VideoInfo) -> VideoKind {
-    let plain = matches!(v.pix_fmt.as_str(), "yuv420p" | "yuvj420p");
-    match v.codec.as_str() {
-        "h264" if plain => VideoKind::H264,
-        "vp9" if v.pix_fmt == "yuv420p" => VideoKind::Vp9,
-        _ => VideoKind::Other,
+impl Method {
+    pub(super) fn as_str(self) -> &'static str {
+        match self {
+            Method::Direct => "direct",
+            Method::Copy => "copy",
+            Method::Encode => "encode",
+        }
     }
+
+    /// The stream methods; `direct` is not one.
+    pub(super) fn parse_stream(text: &str) -> Option<Method> {
+        match text {
+            "copy" => Some(Method::Copy),
+            "encode" => Some(Method::Encode),
+            _ => None,
+        }
+    }
+}
+
+/// The bit depth and chroma subsampling named by an ffmpeg pixel format.
+fn pix_parts(pix_fmt: &str) -> (Option<u8>, Option<&'static str>) {
+    match pix_fmt {
+        "nv12" | "nv21" => return (Some(8), Some("4:2:0")),
+        "p010le" | "p010be" => return (Some(10), Some("4:2:0")),
+        _ => {}
+    }
+    let rest = pix_fmt.strip_prefix("yuvj").or_else(|| pix_fmt.strip_prefix("yuva")).or_else(|| pix_fmt.strip_prefix("yuv"));
+    let Some(rest) = rest else {
+        return (None, None);
+    };
+    let chroma = match rest.get(..3) {
+        Some("420") => "4:2:0",
+        Some("422") => "4:2:2",
+        Some("440") => "4:4:0",
+        Some("444") => "4:4:4",
+        Some("411") => "4:1:1",
+        _ => return (None, None),
+    };
+    let digits: String = rest[3..].chars().skip_while(|c| *c == 'p').take_while(char::is_ascii_digit).collect();
+    let depth = if digits.is_empty() { 8 } else { digits.parse().unwrap_or(8) };
+    (Some(depth), Some(chroma))
+}
+
+/// Video that browsers play without trouble: 8-bit 4:2:0 H.264 and VP9, and 8 or 10-bit 4:2:0 HEVC.
+fn friendly(v: &VideoInfo) -> bool {
+    let (depth, chroma) = pix_parts(&v.pix_fmt);
+    let is_420 = chroma == Some("4:2:0");
+    match v.codec.as_str() {
+        "h264" | "vp9" => is_420 && depth == Some(8),
+        "hevc" => is_420 && matches!(depth, Some(8 | 10)),
+        _ => false,
+    }
+}
+
+/// Video that fits HLS segments without re-encoding.
+fn copyable(v: &VideoInfo) -> bool {
+    matches!(v.codec.as_str(), "h264" | "hevc" | "vp9" | "av1")
 }
 
 /// Audio that can be copied into the segments; Opus only fits fragmented MP4.
@@ -213,34 +265,144 @@ fn audio_copies(codec: &str, fmp4: bool) -> bool {
     matches!(codec, "aac" | "mp3") || (fmp4 && codec == "opus")
 }
 
-/// True when a browser can play the file as it is, without HLS.
+/// True when a browser can normally play the file as it is, without HLS.
 fn plays_directly(p: &Probe) -> bool {
     if p.is_mpegts() {
         return false;
     }
     let in_container = |names: &[&str]| p.container.split(',').any(|c| names.contains(&c));
-    match p.video.as_ref().map(video_kind) {
-        None => true,
-        Some(VideoKind::H264) => in_container(&["mp4", "mov"]) && p.audio.as_deref().is_none_or(|a| matches!(a, "aac" | "mp3")),
-        Some(VideoKind::Vp9) => in_container(&["webm", "matroska", "mp4", "mov"]) && p.audio.as_deref().is_none_or(|a| matches!(a, "opus" | "vorbis" | "aac" | "mp3")),
-        Some(VideoKind::Other) => false,
+    let audio_in = |names: &[&str]| p.audio.as_deref().is_none_or(|a| names.contains(&a));
+    let Some(video) = p.video.as_ref() else {
+        return true;
+    };
+    if !friendly(video) {
+        return false;
+    }
+    match video.codec.as_str() {
+        "vp9" => in_container(&["webm", "matroska", "mp4", "mov"]) && audio_in(&["opus", "vorbis", "aac", "mp3"]),
+        _ => in_container(&["mp4", "mov"]) && audio_in(&["aac", "mp3"]),
     }
 }
 
-/// Chooses copy or re-encode per stream; `None` when the file has no audio or video. VP9 is only copied while a file is growing, into fragmented MP4.
-fn make_plan(p: &Probe, growing: bool) -> Option<Plan> {
+/// The method used for a file until the person picks another one.
+fn default_method(p: &Probe, growing: bool) -> Method {
+    if !growing && plays_directly(p) {
+        Method::Direct
+    } else if p.video.as_ref().is_none_or(friendly) {
+        Method::Copy
+    } else {
+        Method::Encode
+    }
+}
+
+/// Chooses copy or re-encode per stream for an HLS `method`; `None` when the file has no audio or video. Copy falls back to re-encoding video that cannot be copied.
+fn make_plan(p: &Probe, growing: bool, method: Method) -> Option<Plan> {
     if p.video.is_none() && p.audio.is_none() {
         return None;
     }
-    let kind = p.video.as_ref().map(video_kind);
-    let fmp4 = growing && kind == Some(VideoKind::Vp9);
-    let copy_video = match kind {
-        None | Some(VideoKind::H264) => true,
-        Some(VideoKind::Vp9) => growing,
-        Some(VideoKind::Other) => false,
-    };
+    let video = p.video.as_ref();
+    let copy_video = video.is_none() || (method == Method::Copy && video.is_some_and(copyable));
+    let fmp4 = copy_video && video.is_some_and(|v| v.codec != "h264");
+    let hvc1 = copy_video && video.is_some_and(|v| v.codec == "hevc");
     let copy_audio = p.audio.as_deref().is_none_or(|a| audio_copies(a, fmp4));
-    Some(Plan { growing, has_video: p.video.is_some(), has_audio: p.audio.is_some(), copy_video, copy_audio, fmp4, duration: p.duration })
+    let aac_copy = copy_audio && p.audio.as_deref() == Some("aac");
+    Some(Plan { growing, has_video: video.is_some(), has_audio: p.audio.is_some(), copy_video, copy_audio, fmp4, hvc1, aac_copy, duration: p.duration })
+}
+
+fn codec_name(codec: &str) -> String {
+    match codec {
+        "h264" => "H.264".to_string(),
+        "hevc" => "HEVC".to_string(),
+        "vp9" => "VP9".to_string(),
+        "vp8" => "VP8".to_string(),
+        "av1" => "AV1".to_string(),
+        "mpeg4" => "MPEG-4".to_string(),
+        "aac" => "AAC".to_string(),
+        "mp3" => "MP3".to_string(),
+        "opus" => "Opus".to_string(),
+        "vorbis" => "Vorbis".to_string(),
+        "ac3" => "AC-3".to_string(),
+        "eac3" => "E-AC-3".to_string(),
+        "flac" => "FLAC".to_string(),
+        other => other.to_uppercase(),
+    }
+}
+
+fn container_label(container: &str, path: &Path) -> String {
+    let has = |name: &str| container.split(',').any(|c| c == name);
+    if has("mpegts") {
+        "MPEG-TS".to_string()
+    } else if has("mp4") || has("mov") {
+        "MP4".to_string()
+    } else if has("matroska") || has("webm") {
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+        match ext.as_str() {
+            "webm" => "WebM".to_string(),
+            "mkv" | "mka" => "MKV".to_string(),
+            _ => "MKV/WebM".to_string(),
+        }
+    } else if has("flv") {
+        "FLV".to_string()
+    } else if has("avi") {
+        "AVI".to_string()
+    } else {
+        container.split(',').next().filter(|c| !c.is_empty()).map_or_else(|| "Unknown".to_string(), str::to_uppercase)
+    }
+}
+
+/// What a file is sorted by when its playback method is remembered: codecs, bit depth, chroma subsampling, container and whether it is still being written.
+struct MediaType {
+    key: String,
+    label: String,
+}
+
+fn media_type(p: &Probe, path: &Path, growing: bool) -> MediaType {
+    let mut key: Vec<String> = Vec::new();
+    let mut label: Vec<String> = Vec::new();
+    match &p.video {
+        Some(v) => {
+            let (depth, chroma) = pix_parts(&v.pix_fmt);
+            key.push(v.codec.clone());
+            label.push(codec_name(&v.codec));
+            match depth {
+                Some(d) => {
+                    key.push(format!("{d}bit"));
+                    label.push(format!("{d}-bit"));
+                }
+                None if !v.pix_fmt.is_empty() => {
+                    key.push(v.pix_fmt.clone());
+                    label.push(v.pix_fmt.clone());
+                }
+                None => {}
+            }
+            if let Some(c) = chroma {
+                key.push(c.replace(':', ""));
+                label.push(c.to_string());
+            }
+        }
+        None => {
+            key.push("novideo".to_string());
+            label.push("No video".to_string());
+        }
+    }
+    match &p.audio {
+        Some(a) => {
+            key.push(a.clone());
+            label.push(codec_name(a));
+        }
+        None => {
+            key.push("noaudio".to_string());
+            label.push("No audio".to_string());
+        }
+    }
+    let container = container_label(&p.container, path);
+    key.push(container.to_lowercase().replace(['/', ' '], ""));
+    label.push(container);
+    if growing {
+        key.push("live".to_string());
+        label.push("Live".to_string());
+    }
+    MediaType { key: key.join("|"), label: label.join(" · ") }
 }
 
 /// Seconds covered by `n` segments.
@@ -276,6 +438,9 @@ fn ffmpeg_args(input: &Path, dir: &Path, sid: u64, plan: &Plan, span: Span) -> V
     if plan.has_video {
         if plan.copy_video {
             a.extend(os(&["-c:v", "copy"]));
+            if plan.hvc1 {
+                a.extend(os(&["-tag:v", "hvc1"]));
+            }
         } else {
             a.extend(os(&["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-g", "60", "-force_key_frames", "expr:gte(t,n_forced*2)"]));
         }
@@ -283,6 +448,9 @@ fn ffmpeg_args(input: &Path, dir: &Path, sid: u64, plan: &Plan, span: Span) -> V
     if plan.has_audio {
         if plan.copy_audio {
             a.extend(os(&["-c:a", "copy"]));
+            if plan.fmp4 && plan.aac_copy {
+                a.extend(os(&["-bsf:a", "aac_adtstoasc"]));
+            }
         } else {
             a.extend(os(&["-c:a", "aac", "-b:a", "128k", "-ac", "2"]));
         }
@@ -495,11 +663,11 @@ fn touch(id: &str) -> Option<Handle> {
 }
 
 /// The session for `id`, starting ffmpeg when there is none.
-fn ensure_session(id: &str, path: &Path) -> Result<Handle, HlsError> {
+fn ensure_session(id: &str, path: &Path, method: Method) -> Result<Handle, HlsError> {
     if let Some(handle) = touch(id) {
         return Ok(handle);
     }
-    let plan = make_plan(&probe(path)?, is_growing(path)).ok_or_else(|| err(415, "No audio or video found in this file"))?;
+    let plan = make_plan(&probe(path)?, is_growing(path), method).ok_or_else(|| err(415, "No audio or video found in this file"))?;
     let transcode = !plan.copy_video;
     let mut h = hub();
     if let Some(s) = h.sessions.get_mut(id) {
@@ -564,21 +732,28 @@ fn wait_playlist(id: &str, dir: &Path) -> Result<Vec<u8>, HlsError> {
     }
 }
 
-/// The HLS playlist for a file, starting ffmpeg on first use. `key` names the session.
-pub(super) fn playlist(key: &str, path: &Path) -> Result<Vec<u8>, HlsError> {
-    let handle = ensure_session(key, path)?;
+/// The HLS playlist for a file, starting ffmpeg on first use. `key` names the session, and `method` is `Copy` or `Encode`.
+pub(super) fn playlist(key: &str, path: &Path, method: Method) -> Result<Vec<u8>, HlsError> {
+    let handle = ensure_session(key, path, method)?;
     match handle.synth {
         Some(text) => Ok(text),
         None => wait_playlist(key, &handle.dir),
     }
 }
 
-/// How a player should play a file.
+/// How a player should play a file, and what kind of file it is.
 #[derive(Clone)]
 pub(super) struct PlayInfo {
-    pub hls: bool,
+    /// The method to use until the person picks another one.
+    pub method: Method,
     pub growing: bool,
     pub duration: Option<f64>,
+    /// False when the video cannot be copied into HLS segments, so copy would re-encode it.
+    pub can_copy: bool,
+    /// Identifies the kind of file, for remembering a method per kind.
+    pub media_key: String,
+    /// The kind of file in words, such as `HEVC · 10-bit · 4:2:0 · AAC · MP4`.
+    pub media_label: String,
 }
 
 static PLAY_CACHE: OnceLock<Mutex<HashMap<PathBuf, ((u64, u64), PlayInfo)>>> = OnceLock::new();
@@ -590,7 +765,7 @@ fn stamp(path: &Path) -> Option<(u64, u64)> {
     Some((meta.len(), secs))
 }
 
-/// Decides how a file is played: a file still being written, and any file a browser cannot play as it is, go through HLS.
+/// Reads a file's format with ffprobe and picks its default playback method.
 pub(super) fn play_info(path: &Path) -> PlayInfo {
     let growing = is_growing(path);
     let cache = PLAY_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -603,7 +778,27 @@ pub(super) fn play_info(path: &Path) -> PlayInfo {
         }
     }
     let probed = probe(path).ok();
-    let info = PlayInfo { hls: growing || probed.as_ref().is_some_and(|p| !plays_directly(p)), growing, duration: probed.as_ref().and_then(|p| p.duration) };
+    let info = match &probed {
+        Some(p) => {
+            let kind = media_type(p, path, growing);
+            PlayInfo {
+                method: default_method(p, growing),
+                growing,
+                duration: p.duration,
+                can_copy: p.video.as_ref().is_none_or(copyable),
+                media_key: kind.key,
+                media_label: kind.label,
+            }
+        }
+        None => PlayInfo {
+            method: if growing { Method::Copy } else { Method::Direct },
+            growing,
+            duration: None,
+            can_copy: true,
+            media_key: "unknown".to_string(),
+            media_label: "Unknown format".to_string(),
+        },
+    };
     if !growing && probed.is_some() {
         if let Some(stamp) = now {
             let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -720,12 +915,19 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn probe_of(video: Option<(&str, &str)>, audio: Option<&str>, duration: Option<f64>) -> Probe {
-        Probe { container: "mpegts".into(), video: video.map(|(c, p)| VideoInfo { codec: c.into(), pix_fmt: p.into() }), audio: audio.map(String::from), duration }
+    const MP4: &str = "mov,mp4,m4a,3gp,3g2,mj2";
+    const WEBM: &str = "matroska,webm";
+
+    fn probe_of(container: &str, video: Option<(&str, &str)>, audio: Option<&str>, duration: Option<f64>) -> Probe {
+        Probe { container: container.into(), video: video.map(|(c, p)| VideoInfo { codec: c.into(), pix_fmt: p.into() }), audio: audio.map(String::from), duration }
     }
 
-    fn args_text(plan: &Plan) -> Vec<String> {
-        ffmpeg_args(Path::new("/r/a.ts"), Path::new("/t/s1"), 1, plan, WHOLE).iter().map(|a| a.to_string_lossy().into_owned()).collect()
+    fn plan_args(plan: &Plan, span: Span) -> Vec<String> {
+        ffmpeg_args(Path::new("/r/a.ts"), Path::new("/t/s1"), 1, plan, span).iter().map(|a| a.to_string_lossy().into_owned()).collect()
+    }
+
+    fn has_pair(args: &[String], a: &str, b: &str) -> bool {
+        args.windows(2).any(|w| w[0] == a && w[1] == b)
     }
 
     #[test]
@@ -742,33 +944,84 @@ mod tests {
         assert_eq!(p.audio.as_deref(), Some("aac"));
         assert_eq!(p.duration, Some(12.5));
         assert!(p.is_mpegts());
-        let mp4 = parse_probe(&json!({ "format": { "format_name": "mov,mp4,m4a,3gp,3g2,mj2" } }));
-        assert!(!mp4.is_mpegts());
+        assert!(!parse_probe(&json!({ "format": { "format_name": MP4 } })).is_mpegts());
         assert_eq!(parse_probe(&json!({})), Probe { container: String::new(), video: None, audio: None, duration: None });
+        let cover = json!({ "streams": [{ "codec_type": "video", "codec_name": "mjpeg", "pix_fmt": "yuvj420p", "disposition": { "attached_pic": 1 } }] });
+        assert_eq!(parse_probe(&cover).video, None);
     }
 
     #[test]
-    fn copies_plain_h264_and_reencodes_the_rest() {
-        let plan = make_plan(&probe_of(Some(("h264", "yuv420p")), Some("aac"), None), false).unwrap();
-        assert!(plan.copy_video && plan.copy_audio);
-        let hevc = make_plan(&probe_of(Some(("hevc", "yuv420p")), Some("aac"), None), false).unwrap();
-        assert!(!hevc.copy_video);
-        let ten_bit = make_plan(&probe_of(Some(("h264", "yuv420p10le")), None, None), false).unwrap();
-        assert!(!ten_bit.copy_video && !ten_bit.has_audio);
-        let opus = make_plan(&probe_of(Some(("h264", "yuv420p")), Some("opus"), None), false).unwrap();
-        assert!(opus.copy_video && !opus.copy_audio);
-        assert_eq!(make_plan(&probe_of(None, None, None), false), None);
+    fn pixel_formats_give_bit_depth_and_chroma() {
+        assert_eq!(pix_parts("yuv420p"), (Some(8), Some("4:2:0")));
+        assert_eq!(pix_parts("yuvj420p"), (Some(8), Some("4:2:0")));
+        assert_eq!(pix_parts("yuv420p10le"), (Some(10), Some("4:2:0")));
+        assert_eq!(pix_parts("yuv444p12be"), (Some(12), Some("4:4:4")));
+        assert_eq!(pix_parts("yuv422p"), (Some(8), Some("4:2:2")));
+        assert_eq!(pix_parts("nv12"), (Some(8), Some("4:2:0")));
+        assert_eq!(pix_parts("gbrp"), (None, None));
+        assert_eq!(pix_parts(""), (None, None));
     }
 
     #[test]
-    fn only_finished_re_encodes_get_a_full_playlist_up_front() {
-        let hevc = probe_of(Some(("hevc", "yuv420p")), Some("aac"), Some(3600.0));
-        assert!(make_plan(&hevc, false).unwrap().synthetic());
-        assert!(!make_plan(&hevc, true).unwrap().synthetic());
-        let copy = probe_of(Some(("h264", "yuv420p")), Some("aac"), Some(3600.0));
-        assert!(!make_plan(&copy, false).unwrap().synthetic());
-        let unknown = probe_of(Some(("hevc", "yuv420p")), Some("aac"), None);
-        assert!(!make_plan(&unknown, false).unwrap().synthetic());
+    fn media_types_name_everything_that_decides_playback() {
+        let p = probe_of(MP4, Some(("hevc", "yuv420p10le")), Some("aac"), None);
+        let kind = media_type(&p, Path::new("/r/a.mp4"), false);
+        assert_eq!(kind.key, "hevc|10bit|420|aac|mp4");
+        assert_eq!(kind.label, "HEVC \u{b7} 10-bit \u{b7} 4:2:0 \u{b7} AAC \u{b7} MP4");
+        let live = media_type(&probe_of("mpegts", Some(("h264", "yuv420p")), Some("aac"), None), Path::new("/r/a.mp4"), true);
+        assert_eq!(live.key, "h264|8bit|420|aac|mpeg-ts|live");
+        assert!(live.label.ends_with("MPEG-TS \u{b7} Live"));
+        let webm = media_type(&probe_of(WEBM, Some(("av1", "yuv420p")), None, None), Path::new("/r/a.webm"), false);
+        assert_eq!(webm.key, "av1|8bit|420|noaudio|webm");
+        assert!(webm.label.contains("No audio") && webm.label.contains("WebM"));
+    }
+
+    #[test]
+    fn defaults_play_hevc_directly_and_stream_the_rest() {
+        let direct = |p: &Probe| default_method(p, false);
+        assert_eq!(direct(&probe_of(MP4, Some(("h264", "yuv420p")), Some("aac"), None)), Method::Direct);
+        assert_eq!(direct(&probe_of(MP4, Some(("hevc", "yuv420p")), Some("aac"), None)), Method::Direct);
+        assert_eq!(direct(&probe_of(MP4, Some(("hevc", "yuv420p10le")), Some("aac"), None)), Method::Direct);
+        assert_eq!(direct(&probe_of(WEBM, Some(("vp9", "yuv420p")), Some("opus"), None)), Method::Direct);
+        assert_eq!(direct(&probe_of(MP4, None, Some("aac"), None)), Method::Direct);
+        assert_eq!(direct(&probe_of("mpegts", Some(("h264", "yuv420p")), Some("aac"), None)), Method::Copy);
+        assert_eq!(direct(&probe_of(WEBM, Some(("h264", "yuv420p")), Some("aac"), None)), Method::Copy);
+        assert_eq!(direct(&probe_of(MP4, Some(("h264", "yuv420p")), Some("ac3"), None)), Method::Copy);
+        assert_eq!(direct(&probe_of(WEBM, Some(("av1", "yuv420p")), Some("opus"), None)), Method::Encode);
+        assert_eq!(direct(&probe_of(MP4, Some(("h264", "yuv420p10le")), Some("aac"), None)), Method::Encode);
+        assert_eq!(direct(&probe_of(MP4, Some(("hevc", "yuv444p")), Some("aac"), None)), Method::Encode);
+        let live = |p: &Probe| default_method(p, true);
+        assert_eq!(live(&probe_of(MP4, Some(("hevc", "yuv420p")), Some("aac"), None)), Method::Copy);
+        assert_eq!(live(&probe_of(WEBM, Some(("vp9", "yuv420p")), Some("opus"), None)), Method::Copy);
+        assert_eq!(live(&probe_of(WEBM, Some(("av1", "yuv420p")), Some("opus"), None)), Method::Encode);
+    }
+
+    #[test]
+    fn copy_keeps_the_video_and_encode_never_does() {
+        let hevc = probe_of("mpegts", Some(("hevc", "yuv420p10le")), Some("aac"), Some(60.0));
+        let copy = make_plan(&hevc, false, Method::Copy).unwrap();
+        assert!(copy.copy_video && copy.copy_audio && copy.fmp4 && copy.hvc1 && copy.aac_copy);
+        let encode = make_plan(&hevc, false, Method::Encode).unwrap();
+        assert!(!encode.copy_video && encode.copy_audio && !encode.fmp4 && !encode.hvc1);
+        let h264 = make_plan(&probe_of("mpegts", Some(("h264", "yuv420p")), Some("aac"), None), false, Method::Copy).unwrap();
+        assert!(h264.copy_video && !h264.fmp4 && !h264.hvc1);
+        let opus = make_plan(&probe_of(WEBM, Some(("vp9", "yuv420p")), Some("opus"), None), true, Method::Copy).unwrap();
+        assert!(opus.copy_video && opus.copy_audio && opus.fmp4 && !opus.aac_copy);
+        let ac3 = make_plan(&probe_of(MP4, Some(("h264", "yuv420p")), Some("ac3"), None), false, Method::Copy).unwrap();
+        assert!(ac3.copy_video && !ac3.copy_audio);
+        let odd = make_plan(&probe_of(MP4, Some(("mpeg4", "yuv420p")), Some("aac"), None), false, Method::Copy).unwrap();
+        assert!(!odd.copy_video);
+        assert_eq!(make_plan(&probe_of(MP4, None, None, None), false, Method::Copy), None);
+    }
+
+    #[test]
+    fn only_a_finished_encode_gets_a_full_playlist_up_front() {
+        let hevc = probe_of(MP4, Some(("hevc", "yuv420p")), Some("aac"), Some(3600.0));
+        assert!(make_plan(&hevc, false, Method::Encode).unwrap().synthetic());
+        assert!(!make_plan(&hevc, true, Method::Encode).unwrap().synthetic());
+        assert!(!make_plan(&hevc, false, Method::Copy).unwrap().synthetic());
+        let unknown = probe_of(MP4, Some(("hevc", "yuv420p")), Some("aac"), None);
+        assert!(!make_plan(&unknown, false, Method::Encode).unwrap().synthetic());
     }
 
     #[test]
@@ -784,17 +1037,40 @@ mod tests {
 
     #[test]
     fn args_follow_growing_files_and_pick_codecs() {
-        let copy = Plan { growing: true, has_video: true, has_audio: true, copy_video: true, copy_audio: true, fmp4: false, duration: None };
-        let a = args_text(&copy);
-        assert!(a.windows(2).any(|w| w == ["-follow", "1"]));
-        assert!(a.windows(2).any(|w| w == ["-c:v", "copy"]));
-        assert!(a.windows(2).any(|w| w == ["-c:a", "copy"]));
-        let enc = Plan { growing: false, has_video: true, has_audio: true, copy_video: false, copy_audio: false, fmp4: false, duration: Some(90.0) };
-        let a = args_text(&enc);
-        assert!(!a.iter().any(|x| x == "-follow"));
-        assert!(!a.iter().any(|x| x == "-ss"));
-        assert!(a.windows(2).any(|w| w == ["-preset", "ultrafast"]));
-        assert!(a.windows(2).any(|w| w == ["-c:a", "aac"]));
+        let copy = make_plan(&probe_of("mpegts", Some(("h264", "yuv420p")), Some("aac"), None), true, Method::Copy).unwrap();
+        let a = plan_args(&copy, WHOLE);
+        assert!(has_pair(&a, "-follow", "1"));
+        assert!(has_pair(&a, "-c:v", "copy"));
+        assert!(has_pair(&a, "-c:a", "copy"));
+        assert!(!a.iter().any(|x| x == "-bsf:a" || x == "-tag:v"));
+        assert!(a.iter().any(|x| x.ends_with("seg1_%05d.ts")));
+        let enc = make_plan(&probe_of(MP4, Some(("av1", "yuv420p")), Some("opus"), Some(90.0)), false, Method::Encode).unwrap();
+        let a = plan_args(&enc, WHOLE);
+        assert!(!a.iter().any(|x| x == "-follow" || x == "-ss"));
+        assert!(has_pair(&a, "-preset", "ultrafast"));
+        assert!(has_pair(&a, "-c:a", "aac"));
+    }
+
+    #[test]
+    fn copied_hevc_is_tagged_and_its_aac_is_fixed_for_mp4() {
+        let hevc = make_plan(&probe_of("mpegts", Some(("hevc", "yuv420p")), Some("aac"), None), false, Method::Copy).unwrap();
+        let a = plan_args(&hevc, WHOLE);
+        assert!(has_pair(&a, "-tag:v", "hvc1"));
+        assert!(has_pair(&a, "-bsf:a", "aac_adtstoasc"));
+        assert!(has_pair(&a, "-hls_segment_type", "fmp4"));
+        assert!(a.iter().any(|x| x.ends_with("seg1_%05d.m4s")));
+    }
+
+    #[test]
+    fn a_restart_seeks_and_numbers_its_segments() {
+        let plan = make_plan(&probe_of(MP4, Some(("av1", "yuv420p")), Some("aac"), Some(300.0)), false, Method::Encode).unwrap();
+        let a = plan_args(&plan, Span { start: 20, limit: Some(25) });
+        assert!(has_pair(&a, "-ss", "40"));
+        assert!(has_pair(&a, "-t", "10"));
+        assert!(has_pair(&a, "-start_number", "20"));
+        assert!(has_pair(&a, "-output_ts_offset", "40"));
+        let first = plan_args(&plan, WHOLE);
+        assert!(!first.iter().any(|x| x == "-ss" || x == "-t" || x == "-start_number"));
     }
 
     #[test]
@@ -815,54 +1091,5 @@ mod tests {
         assert_eq!(parse_segment("../seg1_00001.ts"), None);
         assert_eq!(parse_segment("seg_00001.ts"), None);
         assert_eq!(parse_segment("index.m3u8"), None);
-    }
-
-    fn full_probe(container: &str, video: Option<(&str, &str)>, audio: Option<&str>) -> Probe {
-        Probe { container: container.into(), video: video.map(|(c, p)| VideoInfo { codec: c.into(), pix_fmt: p.into() }), audio: audio.map(String::from), duration: None }
-    }
-
-    #[test]
-    fn only_h264_and_vp9_play_directly() {
-        let mp4 = "mov,mp4,m4a,3gp,3g2,mj2";
-        let webm = "matroska,webm";
-        assert!(plays_directly(&full_probe(mp4, Some(("h264", "yuv420p")), Some("aac"))));
-        assert!(plays_directly(&full_probe(webm, Some(("vp9", "yuv420p")), Some("opus"))));
-        assert!(plays_directly(&full_probe(mp4, None, Some("aac"))));
-        assert!(!plays_directly(&full_probe(webm, Some(("av1", "yuv420p")), Some("opus"))));
-        assert!(!plays_directly(&full_probe(mp4, Some(("av1", "yuv420p")), Some("aac"))));
-        assert!(!plays_directly(&full_probe(mp4, Some(("hevc", "yuv420p")), Some("aac"))));
-        assert!(!plays_directly(&full_probe(mp4, Some(("h264", "yuv420p10le")), Some("aac"))));
-        assert!(!plays_directly(&full_probe(webm, Some(("vp9", "yuv420p10le")), Some("opus"))));
-        assert!(!plays_directly(&full_probe(mp4, Some(("h264", "yuv420p")), Some("ac3"))));
-        assert!(!plays_directly(&full_probe("matroska,webm", Some(("h264", "yuv420p")), Some("aac"))));
-        assert!(!plays_directly(&full_probe("mpegts", Some(("h264", "yuv420p")), Some("aac"))));
-    }
-
-    #[test]
-    fn vp9_is_only_copied_while_growing_and_into_fragmented_mp4() {
-        let vp9 = full_probe("matroska,webm", Some(("vp9", "yuv420p")), Some("opus"));
-        let live = make_plan(&vp9, true).unwrap();
-        assert!(live.copy_video && live.copy_audio && live.fmp4);
-        let done = make_plan(&vp9, false).unwrap();
-        assert!(!done.copy_video && !done.fmp4);
-        let av1 = full_probe("matroska,webm", Some(("av1", "yuv420p")), Some("opus"));
-        let plan = make_plan(&av1, true).unwrap();
-        assert!(!plan.copy_video && !plan.copy_audio && !plan.fmp4);
-        let a = args_text(&live);
-        assert!(a.windows(2).any(|w| w == ["-hls_segment_type", "fmp4"]));
-        assert!(a.iter().any(|x| x.ends_with("seg1_%05d.m4s")));
-        assert!(args_text(&plan).iter().any(|x| x.ends_with("seg1_%05d.ts")));
-    }
-
-    #[test]
-    fn a_restart_seeks_and_numbers_its_segments() {
-        let plan = Plan { growing: false, has_video: true, has_audio: true, copy_video: false, copy_audio: false, fmp4: false, duration: Some(300.0) };
-        let a: Vec<String> = ffmpeg_args(Path::new("/r/a.ts"), Path::new("/t/s1"), 1, &plan, Span { start: 20, limit: Some(25) }).iter().map(|x| x.to_string_lossy().into_owned()).collect();
-        assert!(a.windows(2).any(|w| w == ["-ss", "40"]));
-        assert!(a.windows(2).any(|w| w == ["-t", "10"]));
-        assert!(a.windows(2).any(|w| w == ["-start_number", "20"]));
-        assert!(a.windows(2).any(|w| w == ["-output_ts_offset", "40"]));
-        let first = args_text(&plan);
-        assert!(!first.iter().any(|x| x == "-ss" || x == "-t" || x == "-start_number"));
     }
 }

@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FileItem } from '@/lib/jjdlp-types';
-import { fetchPlayInfo, useHlsVideo } from '@/lib/jjdlp-hls';
+import { useHlsVideo, usePlayMethod } from '@/lib/jjdlp-hls';
 import { FAST_RATE, PILL_MS, useHold } from '@/lib/jjdlp-hold';
-import type { PlayInfo } from '@/lib/jjdlp-hls';
+import { MediaMenu } from './MediaMenu';
 import { ScrubBar } from './ScrubBar';
 
 interface FileVideoProps {
@@ -15,25 +15,20 @@ const HOLD_ZONE_START = 0.62;
 
 export function FileVideo({ file }: FileVideoProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [play, setPlay] = useState<PlayInfo | null>(null);
+  const { info, method, choose } = usePlayMethod('files', file.id, true);
   const [message, setMessage] = useState('');
+  const [muted, setMuted] = useState(false);
   const [rate, setRate] = useState(1);
   const [pill, setPill] = useState<{ id: number; text: string } | null>(null);
   const rateRef = useRef(1);
   const pillSeq = useRef(0);
-  const hls = play?.hls === true;
+  const streamMethod = method === 'copy' || method === 'encode' ? method : null;
 
   useEffect(() => {
-    let cancelled = false;
-    void fetchPlayInfo('files', file.id).then((info) => {
-      if (!cancelled) setPlay(info);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [file.id]);
+    setMessage('');
+  }, [method]);
 
-  useHlsVideo({ videoRef, enabled: hls, scope: 'files', id: file.id, onMessage: setMessage });
+  useHlsVideo({ videoRef, enabled: streamMethod !== null, scope: 'files', id: file.id, method: streamMethod ?? 'copy', onMessage: setMessage });
 
   const toggleRate = useCallback(() => {
     const next = rateRef.current === FAST_RATE ? 1 : FAST_RATE;
@@ -58,9 +53,9 @@ export function FileVideo({ file }: FileVideoProps) {
 
   useEffect(() => {
     applyRate();
-  }, [applyRate, hls, play]);
+  }, [applyRate, method]);
 
-  const hold = useHold(play !== null && message === '', toggleRate, HOLD_ZONE_START);
+  const hold = useHold(method !== null && message === '', toggleRate, HOLD_ZONE_START);
 
   const togglePlay = () => {
     const video = videoRef.current;
@@ -70,10 +65,10 @@ export function FileVideo({ file }: FileVideoProps) {
   };
 
   const handleError = () => {
-    if (!hls) setPlay((p) => ({ hls: true, growing: false, duration: p?.duration ?? null }));
+    if (method === 'direct') setMessage("This browser can't play the file directly. Try HLS Copy or HLS Encode in the menu at the top right.");
   };
 
-  if (!play) {
+  if (!info || !method) {
     return <p className="w-full text-center text-sm text-white/70">Loading…</p>;
   }
 
@@ -81,9 +76,11 @@ export function FileVideo({ file }: FileVideoProps) {
     <div className="flex h-full w-full flex-col">
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
         <video
-          key={`${file.id}:${hls ? 'hls' : 'direct'}`}
+          key={`${file.id}:${method}`}
           ref={videoRef}
-          src={hls ? undefined : `/api/files/media/${file.id}`}
+          src={method === 'direct' ? `/api/files/media/${file.id}` : undefined}
+          muted={muted}
+          onVolumeChange={(e) => setMuted(e.currentTarget.muted)}
           controls
           autoPlay
           playsInline
@@ -103,6 +100,15 @@ export function FileVideo({ file }: FileVideoProps) {
           }}
           {...hold.handlers}
         />
+        <MediaMenu
+          label={info.mediaLabel}
+          muted={muted}
+          onToggleMute={() => setMuted((m) => !m)}
+          method={method}
+          canCopy={info.canCopy}
+          onChoose={choose}
+          className="absolute right-3 top-3 z-30"
+        />
         {pill && (
           <div
             key={pill.id}
@@ -120,7 +126,7 @@ export function FileVideo({ file }: FileVideoProps) {
       <ScrubBar
         videoRef={videoRef}
         showTimes
-        knownDuration={play.duration}
+        knownDuration={info.duration}
         className="w-full shrink-0 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
       />
     </div>

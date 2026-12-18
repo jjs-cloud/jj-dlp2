@@ -348,10 +348,11 @@ fn handle(mut req: Request, ctx: &Ctx) {
                 };
                 let scope = payload.get("scope").and_then(Value::as_str).unwrap_or("");
                 let id = payload.get("id").and_then(Value::as_str).unwrap_or("");
-                if !matches!(scope, "files" | "posts") || id.is_empty() {
+                let method = payload.get("method").and_then(Value::as_str).and_then(super::hls::Method::parse_stream);
+                let Some(method) = method.filter(|_| matches!(scope, "files" | "posts") && !id.is_empty()) else {
                     return json_error(req, 400, "bad request");
-                }
-                super::hls::stop(&format!("{scope}:{id}"));
+                };
+                super::hls::stop(&format!("{scope}:{id}:{}", method.as_str()));
                 send_json(req, 200, json!({ "ok": true }));
             }
             (Method::Get, p) if p.starts_with("/api/posts/thumb/") => {
@@ -401,21 +402,35 @@ fn send_play_info(req: Request, path: Option<PathBuf>) {
         return send(req, 404, b"media file not found".to_vec(), "text/plain", &[]);
     };
     let info = super::hls::play_info(&path);
-    send_json(req, 200, json!({ "mode": if info.hls { "hls" } else { "direct" }, "growing": info.growing, "duration": info.duration }));
+    send_json(
+        req,
+        200,
+        json!({
+            "method": info.method.as_str(),
+            "growing": info.growing,
+            "duration": info.duration,
+            "can_copy": info.can_copy,
+            "media": { "key": info.media_key, "label": info.media_label },
+        }),
+    );
 }
 
-/// Serves the playlist or a segment of a stream; `rest` is `<id>/<name>` and `scope` names the kind of id.
+/// Serves the playlist or a segment of a stream; `rest` is `<id>/<method>/<name>` and `scope` names the kind of id.
 fn serve_hls(req: Request, rest: &str, scope: &str, resolve: &dyn Fn(&str) -> Option<PathBuf>) {
-    let Some((raw_id, name)) = rest.split_once('/') else {
+    let mut parts = rest.splitn(3, '/');
+    let (Some(raw_id), Some(raw_method), Some(name)) = (parts.next(), parts.next(), parts.next()) else {
+        return send(req, 404, b"not found".to_vec(), "text/plain", &[]);
+    };
+    let Some(method) = super::hls::Method::parse_stream(raw_method) else {
         return send(req, 404, b"not found".to_vec(), "text/plain", &[]);
     };
     let id = percent_decode(raw_id);
-    let key = format!("{scope}:{id}");
+    let key = format!("{scope}:{id}:{}", method.as_str());
     if name == "index.m3u8" {
         let Some(path) = resolve(&id) else {
             return send(req, 404, b"media file not found".to_vec(), "text/plain", &[]);
         };
-        match super::hls::playlist(&key, &path) {
+        match super::hls::playlist(&key, &path, method) {
             Ok(body) => send(req, 200, body, "application/vnd.apple.mpegurl", &[]),
             Err((status, message)) => send(req, status, message.into_bytes(), "text/plain; charset=utf-8", &[]),
         }

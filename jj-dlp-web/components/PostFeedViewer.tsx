@@ -10,14 +10,12 @@ import {
   Download,
   Play,
   Star,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import { PostItem, PostsActionPayload } from '@/lib/jjdlp-types';
 import { PostThumbPreview } from './PostThumbPreview';
-import { fetchPlayInfo, useHlsVideo } from '@/lib/jjdlp-hls';
+import { useHlsVideo, usePlayMethod } from '@/lib/jjdlp-hls';
 import { FAST_RATE, PILL_MS, useHold } from '@/lib/jjdlp-hold';
-import type { PlayInfo } from '@/lib/jjdlp-hls';
+import { MediaMenu } from './MediaMenu';
 import { ScrubBar } from './ScrubBar';
 
 interface PostFeedViewerProps {
@@ -60,12 +58,13 @@ interface FeedSlideProps {
   active: boolean;
   near: boolean;
   muted: boolean;
+  onToggleMute: () => void;
   rate: number;
   onToggleRate: () => void;
   onAction: (payload: PostsActionPayload) => Promise<void>;
 }
 
-function FeedSlide({ post, active, near, muted, rate, onToggleRate, onAction }: FeedSlideProps) {
+function FeedSlide({ post, active, near, muted, onToggleMute, rate, onToggleRate, onAction }: FeedSlideProps) {
   if (!post) {
     return (
       <section className={`${SLIDE_CLASS} flex items-center justify-center`}>
@@ -79,6 +78,7 @@ function FeedSlide({ post, active, near, muted, rate, onToggleRate, onAction }: 
       post={post}
       active={active}
       muted={muted}
+      onToggleMute={onToggleMute}
       rate={rate}
       onToggleRate={onToggleRate}
       onAction={onAction}
@@ -90,15 +90,15 @@ interface FeedSlideBodyProps {
   post: PostItem;
   active: boolean;
   muted: boolean;
+  onToggleMute: () => void;
   rate: number;
   onToggleRate: () => void;
   onAction: (payload: PostsActionPayload) => Promise<void>;
 }
 
-function FeedSlideBody({ post, active, muted, rate, onToggleRate, onAction }: FeedSlideBodyProps) {
+function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, onAction }: FeedSlideBodyProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [paused, setPaused] = useState(false);
-  const [play, setPlay] = useState<PlayInfo | null>(null);
   const [message, setMessage] = useState('');
   const activeNow = useRef(active);
   activeNow.current = active;
@@ -109,36 +109,26 @@ function FeedSlideBody({ post, active, muted, rate, onToggleRate, onAction }: Fe
   const thumbUrl = post.has_thumb ? `/api/posts/thumb/${encodeURIComponent(post.id)}` : undefined;
   const canSave = post.state === 'Remote' || post.state === 'Failed';
 
-  useEffect(() => {
-    if (!isVideo || !streamable) return;
-    let cancelled = false;
-    void fetchPlayInfo('posts', post.id).then((info) => {
-      if (!cancelled) setPlay(info);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [isVideo, streamable, post.id]);
-
-  const sourceKnown = play !== null;
-  const hls = play?.hls === true;
-  useHlsVideo({ videoRef, enabled: active && hls, scope: 'posts', id: post.id, onMessage: setMessage });
+  const { info, method, choose } = usePlayMethod('posts', post.id, isVideo && streamable);
+  const streamMethod = method === 'copy' || method === 'encode' ? method : null;
 
   useEffect(() => {
-    if (!active) setMessage('');
-  }, [active]);
+    setMessage('');
+  }, [active, method]);
+
+  useHlsVideo({ videoRef, enabled: active && streamMethod !== null, scope: 'posts', id: post.id, method: streamMethod ?? 'copy', onMessage: setMessage });
 
   useEffect(() => {
     const v = videoRef.current;
     if (v) v.muted = muted;
-  }, [muted]);
+  }, [muted, method]);
 
   useEffect(() => {
     const v = videoRef.current;
     if (!v) return;
     v.defaultPlaybackRate = rate;
     v.playbackRate = rate;
-  }, [rate, active, streamable]);
+  }, [rate, active, streamable, method]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -152,7 +142,7 @@ function FeedSlideBody({ post, active, muted, rate, onToggleRate, onAction }: Fe
       v.pause();
       v.currentTime = 0;
     }
-  }, [active, sourceKnown]);
+  }, [active, method]);
 
   const togglePlay = () => {
     const v = videoRef.current;
@@ -182,7 +172,8 @@ function FeedSlideBody({ post, active, muted, rate, onToggleRate, onAction }: Fe
             isVideo ? (
               <video
                 ref={videoRef}
-                src={sourceKnown && !hls ? mediaUrl : undefined}
+                key={method ?? 'pending'}
+                src={method === 'direct' ? mediaUrl : undefined}
                 poster={thumbUrl}
                 loop
                 playsInline
@@ -191,7 +182,9 @@ function FeedSlideBody({ post, active, muted, rate, onToggleRate, onAction }: Fe
                 onPause={() => setPaused(true)}
                 onPlaying={() => setMessage('')}
                 onError={() => {
-                  if (sourceKnown && !hls) setPlay((p) => ({ hls: true, growing: false, duration: p?.duration ?? null }));
+                  if (method === 'direct' && activeNow.current) {
+                    setMessage("Can't play this video directly. Try HLS Copy or HLS Encode in the menu at the top right.");
+                  }
                 }}
                 className="h-full w-full object-contain"
               />
@@ -262,9 +255,21 @@ function FeedSlideBody({ post, active, muted, rate, onToggleRate, onAction }: Fe
         </div>
 
         {active && isVideo && streamable && (
+          <MediaMenu
+            label={info?.mediaLabel ?? null}
+            muted={muted}
+            onToggleMute={onToggleMute}
+            method={method}
+            canCopy={info?.canCopy ?? true}
+            onChoose={choose}
+            className="absolute right-3 top-[max(0.75rem,env(safe-area-inset-top))] z-30"
+          />
+        )}
+
+        {active && isVideo && streamable && (
           <ScrubBar
             videoRef={videoRef}
-            knownDuration={play?.duration}
+            knownDuration={info?.duration}
             className="pointer-events-none absolute inset-x-0 bottom-[env(safe-area-inset-bottom)]"
           />
         )}
@@ -393,7 +398,6 @@ export function PostFeedViewer({
     if (dx > 80 && dx > Math.abs(dy) * 2) onExit();
   };
 
-  const showMute = Boolean(activePost && !activePost.photo && canStream(activePost));
 
   return (
     <motion.div
@@ -424,6 +428,7 @@ export function PostFeedViewer({
             active={i === active}
             near={Math.abs(i - active) <= 1}
             muted={muted}
+            onToggleMute={() => setMuted((m) => !m)}
             rate={rate}
             onToggleRate={toggleRate}
             onAction={onAction}
@@ -459,16 +464,6 @@ export function PostFeedViewer({
         >
           <ChevronLeft className="h-6 w-6" />
         </button>
-        {showMute && (
-          <button
-            type="button"
-            onClick={() => setMuted((m) => !m)}
-            aria-label={muted ? 'Unmute' : 'Mute'}
-            className={RAIL_BTN_CLASS}
-          >
-            {muted ? <VolumeX className="h-6 w-6" /> : <Volume2 className="h-6 w-6" />}
-          </button>
-        )}
       </div>
 
       <div className="pointer-events-none absolute right-4 top-1/2 hidden -translate-y-1/2 flex-col gap-3 md:flex">
