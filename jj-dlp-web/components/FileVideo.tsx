@@ -1,137 +1,76 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FileItem } from '@/lib/jjdlp-types';
+import { fetchPlayInfo, useHlsVideo } from '@/lib/jjdlp-hls';
+import { FAST_RATE, PILL_MS, useHold } from '@/lib/jjdlp-hold';
+import type { PlayInfo } from '@/lib/jjdlp-hls';
 import { ScrubBar } from './ScrubBar';
 
 interface FileVideoProps {
   file: FileItem;
 }
 
-type Mode = 'direct' | 'hls';
-
-interface PlayState {
-  mode: Mode;
-  growing: boolean;
-  duration: number | null;
-}
-
-const BEHIND_LIVE_SECS = 12;
-const END_SLACK_SECS = 5;
-
-function prefersNativeHls(): boolean {
-  const ua = navigator.userAgent;
-  return /iPad|iPhone|iPod/.test(ua) || /^((?!chrome|android).)*safari/i.test(ua);
-}
-
-function stopSession(id: string): void {
-  void fetch('/api/files/action', {
-    method: 'POST',
-    credentials: 'same-origin',
-    keepalive: true,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'hls_stop', id }),
-  }).catch(() => {});
-}
+const HOLD_ZONE_START = 0.62;
 
 export function FileVideo({ file }: FileVideoProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [play, setPlay] = useState<PlayState | null>(null);
+  const [play, setPlay] = useState<PlayInfo | null>(null);
   const [message, setMessage] = useState('');
-  const [behind, setBehind] = useState(false);
-  const mode = play?.mode;
-  const growing = play?.growing ?? false;
+  const [rate, setRate] = useState(1);
+  const [pill, setPill] = useState<{ id: number; text: string } | null>(null);
+  const rateRef = useRef(1);
+  const pillSeq = useRef(0);
+  const hls = play?.hls === true;
 
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetch(`/api/files/play/${file.id}`, { cache: 'no-store', credentials: 'same-origin' });
-        if (!res.ok) throw new Error('play info');
-        const data = (await res.json()) as { mode?: string; growing?: boolean; duration?: number | null };
-        if (!cancelled) {
-          setPlay({
-            mode: data.mode === 'hls' ? 'hls' : 'direct',
-            growing: data.growing === true,
-            duration: typeof data.duration === 'number' ? data.duration : null,
-          });
-        }
-      } catch {
-        if (!cancelled) setPlay({ mode: 'direct', growing: false, duration: null });
-      }
-    })();
+    void fetchPlayInfo('files', file.id).then((info) => {
+      if (!cancelled) setPlay(info);
+    });
     return () => {
       cancelled = true;
     };
   }, [file.id]);
 
+  useHlsVideo({ videoRef, enabled: hls, scope: 'files', id: file.id, onMessage: setMessage });
+
+  const toggleRate = useCallback(() => {
+    const next = rateRef.current === FAST_RATE ? 1 : FAST_RATE;
+    rateRef.current = next;
+    setRate(next);
+    pillSeq.current += 1;
+    setPill({ id: pillSeq.current, text: `${next}x` });
+  }, []);
+
   useEffect(() => {
-    if (mode !== 'hls') return;
+    if (!pill) return;
+    const t = window.setTimeout(() => setPill(null), PILL_MS);
+    return () => window.clearTimeout(t);
+  }, [pill]);
+
+  const applyRate = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
-    let cancelled = false;
-    const handle: { player: { destroy: () => void } | null } = { player: null };
-    const src = `/api/files/hls/${file.id}/index.m3u8`;
-    setMessage('Preparing stream…');
+    video.defaultPlaybackRate = rate;
+    video.playbackRate = rate;
+  }, [rate]);
 
-    void (async () => {
-      try {
-        const res = await fetch(src, { cache: 'no-store', credentials: 'same-origin' });
-        if (cancelled) return;
-        if (!res.ok) {
-          setMessage((await res.text()).trim() || `Host returned HTTP ${res.status}`);
-          return;
-        }
-        const native = video.canPlayType('application/vnd.apple.mpegurl') !== '';
-        const { default: Hls } = await import('hls.js');
-        if (cancelled) return;
-        if (native && (prefersNativeHls() || !Hls.isSupported())) {
-          video.src = src;
-          void video.play().catch(() => {});
-        } else if (Hls.isSupported()) {
-          const player = new Hls({ startPosition: 0 });
-          handle.player = player;
-          player.on(Hls.Events.ERROR, (_event, data) => {
-            if (!data.fatal || cancelled) return;
-            const nearEnd = Number.isFinite(video.duration) && video.currentTime >= video.duration - END_SLACK_SECS;
-            if (!nearEnd) setMessage('Playback stopped: the stream could not be read');
-          });
-          player.loadSource(src);
-          player.attachMedia(video);
-          void video.play().catch(() => {});
-        } else {
-          setMessage('This browser cannot play this recording');
-        }
-      } catch {
-        if (!cancelled) setMessage('jj-dlp host not reachable');
-      }
-    })();
+  useEffect(() => {
+    applyRate();
+  }, [applyRate, hls, play]);
 
-    return () => {
-      cancelled = true;
-      handle.player?.destroy();
-      video.removeAttribute('src');
-      video.load();
-      stopSession(file.id);
-    };
-  }, [mode, file.id]);
+  const hold = useHold(play !== null && message === '', toggleRate, HOLD_ZONE_START);
 
-  const handleTimeUpdate = () => {
+  const togglePlay = () => {
     const video = videoRef.current;
-    if (!video || !growing || video.seekable.length === 0) return;
-    const edge = video.seekable.end(video.seekable.length - 1);
-    setBehind(edge - video.currentTime > BEHIND_LIVE_SECS);
-  };
-
-  const goLive = () => {
-    const video = videoRef.current;
-    if (!video || video.seekable.length === 0) return;
-    video.currentTime = video.seekable.end(video.seekable.length - 1);
-    void video.play().catch(() => {});
+    if (!video) return;
+    if (video.paused) void video.play().catch(() => {});
+    else video.pause();
   };
 
   const handleError = () => {
-    if (mode === 'direct') setPlay((p) => ({ mode: 'hls', growing: false, duration: p?.duration ?? null }));
+    if (!hls) setPlay((p) => ({ hls: true, growing: false, duration: p?.duration ?? null }));
   };
 
   if (!play) {
@@ -142,35 +81,43 @@ export function FileVideo({ file }: FileVideoProps) {
     <div className="flex h-full w-full flex-col">
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
         <video
-          key={`${file.id}:${play.mode}`}
+          key={`${file.id}:${hls ? 'hls' : 'direct'}`}
           ref={videoRef}
-          src={play.mode === 'direct' ? `/api/files/media/${file.id}` : undefined}
+          src={hls ? undefined : `/api/files/media/${file.id}`}
           controls
           autoPlay
           playsInline
           preload="metadata"
           onError={handleError}
-          onPlaying={() => setMessage('')}
-          onTimeUpdate={handleTimeUpdate}
+          onPlaying={() => {
+            setMessage('');
+            applyRate();
+          }}
+          onLoadedMetadata={applyRate}
           className="file-video max-h-full w-full"
         />
+        <div
+          className="absolute bottom-14 right-0 top-0 w-[38%] select-none [-webkit-touch-callout:none]"
+          onClick={() => {
+            if (!hold.consumeHold()) togglePlay();
+          }}
+          {...hold.handlers}
+        />
+        {pill && (
+          <div
+            key={pill.id}
+            className="pointer-events-none absolute left-1/2 top-3 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1 text-sm font-semibold tabular-nums text-white backdrop-blur-sm"
+          >
+            {pill.text}
+          </div>
+        )}
         {message && (
           <p className="pointer-events-none absolute inset-x-6 top-1/2 -translate-y-1/2 text-center text-sm text-white/80">
             {message}
           </p>
         )}
-        {growing && behind && !message && (
-          <button
-            type="button"
-            onClick={goLive}
-            className="absolute right-3 top-3 rounded-full bg-red-600 px-3 py-1.5 text-xs font-semibold text-white shadow-lg"
-          >
-            Go live
-          </button>
-        )}
       </div>
       <ScrubBar
-        key={`${file.id}:${play.mode}`}
         videoRef={videoRef}
         showTimes
         knownDuration={play.duration}

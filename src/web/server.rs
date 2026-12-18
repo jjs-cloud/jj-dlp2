@@ -24,6 +24,8 @@ const MEDIA_PREFIX: &str = "/api/posts/media/";
 const FILES_MEDIA_PREFIX: &str = "/api/files/media/";
 const FILES_HLS_PREFIX: &str = "/api/files/hls/";
 const FILES_PLAY_PREFIX: &str = "/api/files/play/";
+const POSTS_HLS_PREFIX: &str = "/api/posts/hls/";
+const POSTS_PLAY_PREFIX: &str = "/api/posts/play/";
 const SECURITY_HEADERS: [(&str, &str); 3] =
     [("X-Frame-Options", "DENY"), ("Content-Security-Policy", "frame-ancestors 'none'"), ("Referrer-Policy", "no-referrer")];
 
@@ -133,7 +135,7 @@ pub fn spawn(port: u16, ctx: Ctx) -> Result<Listener, String> {
 
 /// True for the URLs that stream media files and share the smaller connection pool.
 fn is_media_url(url: &str) -> bool {
-    url.starts_with(MEDIA_PREFIX) || url.starts_with(FILES_MEDIA_PREFIX) || url.starts_with(FILES_HLS_PREFIX)
+    url.starts_with(MEDIA_PREFIX) || url.starts_with(FILES_MEDIA_PREFIX) || url.starts_with(FILES_HLS_PREFIX) || url.starts_with(POSTS_HLS_PREFIX)
 }
 
 fn header_of(req: &Request, name: &str) -> Option<String> {
@@ -322,26 +324,35 @@ fn handle(mut req: Request, ctx: &Ctx) {
             }
             (Method::Get, p) if p.starts_with(FILES_PLAY_PREFIX) => {
                 let id = p.strip_prefix(FILES_PLAY_PREFIX).unwrap_or("");
-                match super::hls::play_info(&ctx.shared, id) {
-                    Ok(info) => send_json(req, 200, json!({ "mode": if info.hls { "hls" } else { "direct" }, "growing": info.growing, "duration": info.duration })),
-                    Err((status, message)) => send(req, status, message.into_bytes(), "text/plain; charset=utf-8", &[]),
-                }
+                send_play_info(req, super::files::resolve(&ctx.shared, id));
+            }
+            (Method::Get, p) if p.starts_with(POSTS_PLAY_PREFIX) => {
+                let id = percent_decode(p.strip_prefix(POSTS_PLAY_PREFIX).unwrap_or(""));
+                send_play_info(req, post_file(&ctx.shared, &id));
             }
             (Method::Get, p) if p.starts_with(FILES_HLS_PREFIX) => {
                 let rest = p.strip_prefix(FILES_HLS_PREFIX).unwrap_or("");
-                let Some((id, name)) = rest.split_once('/') else {
-                    return send(req, 404, b"not found".to_vec(), "text/plain", &[]);
-                };
-                if name == "index.m3u8" {
-                    match super::hls::playlist(&ctx.shared, id) {
-                        Ok(body) => send(req, 200, body, "application/vnd.apple.mpegurl", &[]),
-                        Err((status, message)) => send(req, status, message.into_bytes(), "text/plain; charset=utf-8", &[]),
-                    }
-                } else if let Some(file) = super::hls::segment(id, name) {
-                    serve_file(req, &file, "video/mp2t", None);
-                } else {
-                    send(req, 404, b"segment not found".to_vec(), "text/plain", &[]);
+                serve_hls(req, rest, "files", &|id| super::files::resolve(&ctx.shared, id));
+            }
+            (Method::Get, p) if p.starts_with(POSTS_HLS_PREFIX) => {
+                let rest = p.strip_prefix(POSTS_HLS_PREFIX).unwrap_or("");
+                serve_hls(req, rest, "posts", &|id| post_file(&ctx.shared, id));
+            }
+            (Method::Post, "/api/hls/stop") => {
+                if !same_origin(&host, &origin) {
+                    return json_error(req, 403, "cross-origin request rejected");
                 }
+                let payload = match read_json_body(&mut req, body_len, max_body(ctx.mode)) {
+                    Ok(v) => v,
+                    Err((status, message)) => return json_error(req, status, message),
+                };
+                let scope = payload.get("scope").and_then(Value::as_str).unwrap_or("");
+                let id = payload.get("id").and_then(Value::as_str).unwrap_or("");
+                if !matches!(scope, "files" | "posts") || id.is_empty() {
+                    return json_error(req, 400, "bad request");
+                }
+                super::hls::stop(&format!("{scope}:{id}"));
+                send_json(req, 200, json!({ "ok": true }));
             }
             (Method::Get, p) if p.starts_with("/api/posts/thumb/") => {
                 let raw_id = p.strip_prefix("/api/posts/thumb/").unwrap_or("");
@@ -358,11 +369,7 @@ fn handle(mut req: Request, ctx: &Ctx) {
             (Method::Get, p) if p.starts_with("/api/posts/media/") => {
                 let raw_id = p.strip_prefix("/api/posts/media/").unwrap_or("");
                 let id = percent_decode(raw_id);
-                let file = {
-                    let snap = ctx.shared.lock();
-                    snap.posts.iter().find(|post| post.id == id).and_then(|post| post.file.clone())
-                };
-                let Some(path) = file.map(PathBuf::from).filter(|f| f.is_file()) else {
+                let Some(path) = post_file(&ctx.shared, &id) else {
                     return send(req, 404, b"media file not found".to_vec(), "text/plain", &[]);
                 };
                 let mime = mime_for_path(&path);
@@ -379,6 +386,43 @@ fn handle(mut req: Request, ctx: &Ctx) {
             }
             _ => send(req, 404, b"not found".to_vec(), "text/plain", &[]),
         },
+    }
+}
+
+/// The saved file of a post, if it exists.
+fn post_file(shared: &Shared, id: &str) -> Option<PathBuf> {
+    let snap = shared.lock();
+    snap.posts.iter().find(|post| post.id == id).and_then(|post| post.file.clone()).map(PathBuf::from).filter(|f| f.is_file())
+}
+
+/// Answers a play-info request: how the player should play the file, found with ffprobe.
+fn send_play_info(req: Request, path: Option<PathBuf>) {
+    let Some(path) = path else {
+        return send(req, 404, b"media file not found".to_vec(), "text/plain", &[]);
+    };
+    let info = super::hls::play_info(&path);
+    send_json(req, 200, json!({ "mode": if info.hls { "hls" } else { "direct" }, "growing": info.growing, "duration": info.duration }));
+}
+
+/// Serves the playlist or a segment of a stream; `rest` is `<id>/<name>` and `scope` names the kind of id.
+fn serve_hls(req: Request, rest: &str, scope: &str, resolve: &dyn Fn(&str) -> Option<PathBuf>) {
+    let Some((raw_id, name)) = rest.split_once('/') else {
+        return send(req, 404, b"not found".to_vec(), "text/plain", &[]);
+    };
+    let id = percent_decode(raw_id);
+    let key = format!("{scope}:{id}");
+    if name == "index.m3u8" {
+        let Some(path) = resolve(&id) else {
+            return send(req, 404, b"media file not found".to_vec(), "text/plain", &[]);
+        };
+        match super::hls::playlist(&key, &path) {
+            Ok(body) => send(req, 200, body, "application/vnd.apple.mpegurl", &[]),
+            Err((status, message)) => send(req, status, message.into_bytes(), "text/plain; charset=utf-8", &[]),
+        }
+    } else if let Some(file) = super::hls::segment(&key, name) {
+        serve_file(req, &file, super::hls::segment_mime(name), None);
+    } else {
+        send(req, 404, b"segment not found".to_vec(), "text/plain", &[]);
     }
 }
 

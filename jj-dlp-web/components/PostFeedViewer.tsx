@@ -15,6 +15,9 @@ import {
 } from 'lucide-react';
 import { PostItem, PostsActionPayload } from '@/lib/jjdlp-types';
 import { PostThumbPreview } from './PostThumbPreview';
+import { fetchPlayInfo, useHlsVideo } from '@/lib/jjdlp-hls';
+import { FAST_RATE, PILL_MS, useHold } from '@/lib/jjdlp-hold';
+import type { PlayInfo } from '@/lib/jjdlp-hls';
 import { ScrubBar } from './ScrubBar';
 
 interface PostFeedViewerProps {
@@ -35,11 +38,7 @@ export function canStream(post: PostItem): boolean {
   return post.state === 'Ready' && post.has_media;
 }
 
-const HOLD_MS = 300;
 const HOLD_ZONE_START = 0.62;
-const HOLD_SLOP_PX = 10;
-const FAST_RATE = 2;
-const PILL_MS = 1000;
 
 function stateNote(post: PostItem): string {
   switch (post.state) {
@@ -99,17 +98,35 @@ interface FeedSlideBodyProps {
 function FeedSlideBody({ post, active, muted, rate, onToggleRate, onAction }: FeedSlideBodyProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [paused, setPaused] = useState(false);
+  const [play, setPlay] = useState<PlayInfo | null>(null);
+  const [message, setMessage] = useState('');
   const activeNow = useRef(active);
   activeNow.current = active;
-  const holdTimer = useRef<number | null>(null);
-  const holdOrigin = useRef<{ x: number; y: number } | null>(null);
-  const heldRef = useRef(false);
 
   const streamable = canStream(post);
   const isVideo = !post.photo;
   const mediaUrl = `/api/posts/media/${encodeURIComponent(post.id)}`;
   const thumbUrl = post.has_thumb ? `/api/posts/thumb/${encodeURIComponent(post.id)}` : undefined;
   const canSave = post.state === 'Remote' || post.state === 'Failed';
+
+  useEffect(() => {
+    if (!isVideo || !streamable) return;
+    let cancelled = false;
+    void fetchPlayInfo('posts', post.id).then((info) => {
+      if (!cancelled) setPlay(info);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isVideo, streamable, post.id]);
+
+  const sourceKnown = play !== null;
+  const hls = play?.hls === true;
+  useHlsVideo({ videoRef, enabled: active && hls, scope: 'posts', id: post.id, onMessage: setMessage });
+
+  useEffect(() => {
+    if (!active) setMessage('');
+  }, [active]);
 
   useEffect(() => {
     const v = videoRef.current;
@@ -135,7 +152,7 @@ function FeedSlideBody({ post, active, muted, rate, onToggleRate, onAction }: Fe
       v.pause();
       v.currentTime = 0;
     }
-  }, [active]);
+  }, [active, sourceKnown]);
 
   const togglePlay = () => {
     const v = videoRef.current;
@@ -146,44 +163,10 @@ function FeedSlideBody({ post, active, muted, rate, onToggleRate, onAction }: Fe
     } else v.pause();
   };
 
-  const clearHold = () => {
-    if (holdTimer.current !== null) {
-      window.clearTimeout(holdTimer.current);
-      holdTimer.current = null;
-    }
-  };
-
-  useEffect(() => clearHold, []);
-
-  const handleMediaDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    heldRef.current = false;
-    if (!isVideo || !streamable) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (e.clientX - rect.left < rect.width * HOLD_ZONE_START) return;
-    holdOrigin.current = { x: e.clientX, y: e.clientY };
-    clearHold();
-    holdTimer.current = window.setTimeout(() => {
-      holdTimer.current = null;
-      heldRef.current = true;
-      onToggleRate();
-    }, HOLD_MS);
-  };
-
-  const handleMediaMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const o = holdOrigin.current;
-    if (o && holdTimer.current !== null && Math.hypot(e.clientX - o.x, e.clientY - o.y) > HOLD_SLOP_PX) clearHold();
-  };
-
-  const handleMediaEnd = () => {
-    clearHold();
-    holdOrigin.current = null;
-  };
+  const hold = useHold(isVideo && streamable, onToggleRate, HOLD_ZONE_START);
 
   const handleMediaClick = () => {
-    if (heldRef.current) {
-      heldRef.current = false;
-      return;
-    }
+    if (hold.consumeHold()) return;
     togglePlay();
   };
 
@@ -193,24 +176,23 @@ function FeedSlideBody({ post, active, muted, rate, onToggleRate, onAction }: Fe
         <div
           className="absolute inset-0 select-none [-webkit-touch-callout:none]"
           onClick={isVideo && streamable ? handleMediaClick : undefined}
-          onPointerDown={handleMediaDown}
-          onPointerMove={handleMediaMove}
-          onPointerUp={handleMediaEnd}
-          onPointerCancel={handleMediaEnd}
-          onPointerLeave={handleMediaEnd}
-          onContextMenu={(e) => e.preventDefault()}
+          {...hold.handlers}
         >
           {streamable ? (
             isVideo ? (
               <video
                 ref={videoRef}
-                src={mediaUrl}
+                src={sourceKnown && !hls ? mediaUrl : undefined}
                 poster={thumbUrl}
                 loop
                 playsInline
                 preload="auto"
                 onPlay={() => setPaused(false)}
                 onPause={() => setPaused(true)}
+                onPlaying={() => setMessage('')}
+                onError={() => {
+                  if (sourceKnown && !hls) setPlay((p) => ({ hls: true, growing: false, duration: p?.duration ?? null }));
+                }}
                 className="h-full w-full object-contain"
               />
             ) : (
@@ -231,7 +213,13 @@ function FeedSlideBody({ post, active, muted, rate, onToggleRate, onAction }: Fe
           )}
         </div>
 
-        {active && paused && isVideo && streamable && (
+        {active && message && isVideo && streamable && (
+          <p className="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2 text-center text-sm text-white/80">
+            {message}
+          </p>
+        )}
+
+        {active && paused && !message && isVideo && streamable && (
           <Play className="pointer-events-none absolute left-1/2 top-1/2 h-16 w-16 -translate-x-1/2 -translate-y-1/2 fill-current text-white/80" />
         )}
 
@@ -274,7 +262,11 @@ function FeedSlideBody({ post, active, muted, rate, onToggleRate, onAction }: Fe
         </div>
 
         {active && isVideo && streamable && (
-          <ScrubBar videoRef={videoRef} className="pointer-events-none absolute inset-x-0 bottom-[env(safe-area-inset-bottom)]" />
+          <ScrubBar
+            videoRef={videoRef}
+            knownDuration={play?.duration}
+            className="pointer-events-none absolute inset-x-0 bottom-[env(safe-area-inset-bottom)]"
+          />
         )}
       </div>
     </section>
