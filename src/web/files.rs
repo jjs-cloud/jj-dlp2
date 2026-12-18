@@ -103,7 +103,6 @@ pub fn list_json(shared: &Shared) -> Value {
                 "mtime": f.mtime,
                 "site": who.site,
                 "streamer": who.streamer,
-                "live": super::hls::is_live(f.mtime),
             }))
         })
         .collect();

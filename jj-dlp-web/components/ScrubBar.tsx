@@ -7,7 +7,11 @@ interface ScrubBarProps {
   videoRef: RefObject<HTMLVideoElement | null>;
   className?: string;
   showTimes?: boolean;
+  /** The full length in seconds when it is known before the media reports it. */
+  knownDuration?: number | null;
 }
+
+const PENDING_GIVE_UP_MS = 90_000;
 
 function formatTime(secs: number): string {
   const total = Math.max(0, Math.floor(secs));
@@ -18,34 +22,51 @@ function formatTime(secs: number): string {
   return h > 0 ? `${h}:${m.toString().padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
-/** The length to scrub across: the duration, or the end of the seekable range while the duration is unknown. */
+/** How far the media can be played right now: the duration, or the end of the seekable range while the duration is unknown. */
 function mediaEnd(v: HTMLVideoElement): number {
   if (Number.isFinite(v.duration) && v.duration > 0) return v.duration;
   return v.seekable.length > 0 ? v.seekable.end(v.seekable.length - 1) : 0;
 }
 
 /** Thin progress line that can be dragged to seek, with an optional time readout. */
-export function ScrubBar({ videoRef, className = '', showTimes = false }: ScrubBarProps) {
+export function ScrubBar({ videoRef, className = '', showTimes = false, knownDuration = null }: ScrubBarProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const fillRef = useRef<HTMLDivElement>(null);
   const timeRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
+  const knownRef = useRef(0);
+  const pendingRef = useRef<{ time: number; at: number } | null>(null);
   const [drag, setDrag] = useState<{ time: number; total: number } | null>(null);
+
+  useEffect(() => {
+    knownRef.current = knownDuration ?? 0;
+  }, [knownDuration]);
 
   useEffect(() => {
     let raf = 0;
     const tick = () => {
       const v = videoRef.current;
       if (v) {
-        const end = mediaEnd(v);
+        const avail = mediaEnd(v);
+        const total = Math.max(knownRef.current, avail);
+        const pending = pendingRef.current;
+        if (pending) {
+          if (avail + 0.5 >= pending.time) {
+            v.currentTime = pending.time;
+            pendingRef.current = null;
+          } else if (Date.now() - pending.at > PENDING_GIVE_UP_MS) {
+            pendingRef.current = null;
+          }
+        }
+        const shown = pendingRef.current ? pendingRef.current.time : v.currentTime;
         const fill = fillRef.current;
         if (fill && !draggingRef.current) {
-          const frac = end > 0 ? v.currentTime / end : 0;
+          const frac = total > 0 ? shown / total : 0;
           fill.style.width = `${Math.min(1, Math.max(0, frac)) * 100}%`;
         }
         const time = timeRef.current;
         if (time) {
-          const text = `${formatTime(v.currentTime)} / ${formatTime(end)}`;
+          const text = `${formatTime(shown)} / ${formatTime(total)}`;
           if (time.textContent !== text) time.textContent = text;
         }
       }
@@ -59,13 +80,20 @@ export function ScrubBar({ videoRef, className = '', showTimes = false }: ScrubB
     const v = videoRef.current;
     const track = trackRef.current;
     if (!v || !track) return;
-    const end = mediaEnd(v);
-    if (end <= 0) return;
+    const avail = mediaEnd(v);
+    const total = Math.max(knownRef.current, avail);
+    if (total <= 0) return;
     const rect = track.getBoundingClientRect();
     const frac = rect.width > 0 ? Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) : 0;
-    v.currentTime = frac * end;
+    const target = frac * total;
+    if (target > avail + 1) {
+      pendingRef.current = { time: target, at: Date.now() };
+    } else {
+      pendingRef.current = null;
+      v.currentTime = target;
+    }
     if (fillRef.current) fillRef.current.style.width = `${frac * 100}%`;
-    setDrag({ time: frac * end, total: end });
+    setDrag({ time: target, total });
   };
 
   const endDrag = () => {

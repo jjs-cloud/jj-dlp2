@@ -13,6 +13,7 @@ type Mode = 'direct' | 'hls';
 interface PlayState {
   mode: Mode;
   growing: boolean;
+  duration: number | null;
 }
 
 const BEHIND_LIVE_SECS = 12;
@@ -47,10 +48,16 @@ export function FileVideo({ file }: FileVideoProps) {
       try {
         const res = await fetch(`/api/files/play/${file.id}`, { cache: 'no-store', credentials: 'same-origin' });
         if (!res.ok) throw new Error('play info');
-        const data = (await res.json()) as { mode?: string; growing?: boolean };
-        if (!cancelled) setPlay({ mode: data.mode === 'hls' ? 'hls' : 'direct', growing: data.growing === true });
+        const data = (await res.json()) as { mode?: string; growing?: boolean; duration?: number | null };
+        if (!cancelled) {
+          setPlay({
+            mode: data.mode === 'hls' ? 'hls' : 'direct',
+            growing: data.growing === true,
+            duration: typeof data.duration === 'number' ? data.duration : null,
+          });
+        }
       } catch {
-        if (!cancelled) setPlay({ mode: 'direct', growing: false });
+        if (!cancelled) setPlay({ mode: 'direct', growing: false, duration: null });
       }
     })();
     return () => {
@@ -124,7 +131,7 @@ export function FileVideo({ file }: FileVideoProps) {
   };
 
   const handleError = () => {
-    if (mode === 'direct') setPlay({ mode: 'hls', growing: false });
+    if (mode === 'direct') setPlay((p) => ({ mode: 'hls', growing: false, duration: p?.duration ?? null }));
   };
 
   if (!play) {
@@ -166,6 +173,7 @@ export function FileVideo({ file }: FileVideoProps) {
         key={`${file.id}:${play.mode}`}
         videoRef={videoRef}
         showTimes
+        knownDuration={play.duration}
         className="w-full shrink-0 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]"
       />
     </div>

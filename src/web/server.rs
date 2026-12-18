@@ -23,6 +23,7 @@ const MAX_MEDIA_INFLIGHT: usize = 8;
 const MEDIA_PREFIX: &str = "/api/posts/media/";
 const FILES_MEDIA_PREFIX: &str = "/api/files/media/";
 const FILES_HLS_PREFIX: &str = "/api/files/hls/";
+const FILES_PLAY_PREFIX: &str = "/api/files/play/";
 const SECURITY_HEADERS: [(&str, &str); 3] =
     [("X-Frame-Options", "DENY"), ("Content-Security-Policy", "frame-ancestors 'none'"), ("Referrer-Policy", "no-referrer")];
 
@@ -318,6 +319,13 @@ fn handle(mut req: Request, ctx: &Ctx) {
                 };
                 let mime = mime_for_path(&file);
                 serve_file(req, &file, mime, range_header.as_deref());
+            }
+            (Method::Get, p) if p.starts_with(FILES_PLAY_PREFIX) => {
+                let id = p.strip_prefix(FILES_PLAY_PREFIX).unwrap_or("");
+                match super::hls::play_info(&ctx.shared, id) {
+                    Ok(info) => send_json(req, 200, json!({ "mode": if info.hls { "hls" } else { "direct" }, "growing": info.growing, "duration": info.duration })),
+                    Err((status, message)) => send(req, status, message.into_bytes(), "text/plain; charset=utf-8", &[]),
+                }
             }
             (Method::Get, p) if p.starts_with(FILES_HLS_PREFIX) => {
                 let rest = p.strip_prefix(FILES_HLS_PREFIX).unwrap_or("");

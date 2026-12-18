@@ -12,24 +12,26 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 /// A file modified within this many seconds counts as still being recorded.
-pub const LIVE_WINDOW_SECS: u64 = 30;
+const LIVE_WINDOW_SECS: u64 = 30;
 /// How long ffmpeg waits for a followed file to grow before it finishes the playlist (microseconds).
 const FOLLOW_TIMEOUT_US: &str = "30000000";
 const SEGMENT_SECS: &str = "2";
+const SEGMENT_LEN: f64 = 2.0;
 const MAX_SESSIONS: usize = 3;
 const MAX_TRANSCODES: usize = 1;
 const READY_TIMEOUT: Duration = Duration::from_secs(25);
+/// How far ahead of the segments ffmpeg has written a request may be before ffmpeg is restarted there.
+const AHEAD_SEGMENTS: u64 = 8;
+/// How long a file's size is watched to tell whether it is still growing.
+const GROWTH_SAMPLE: Duration = Duration::from_secs(2);
+const GROWTH_CACHE: Duration = Duration::from_secs(15);
+/// How long a segment request waits for ffmpeg to reach that segment.
+const SEGMENT_WAIT: Duration = Duration::from_secs(60);
 const READY_POLL: Duration = Duration::from_millis(200);
 const IDLE_RUNNING: Duration = Duration::from_secs(45);
 const IDLE_FINISHED: Duration = Duration::from_secs(900);
 const EVICT_IDLE: Duration = Duration::from_secs(15);
 const REAP_EVERY: Duration = Duration::from_secs(5);
-/// How much of a growing recording is packaged when the video can be copied.
-const COPY_TAIL_SECS: f64 = 1800.0;
-/// How much of a growing recording is packaged when the video must be re-encoded.
-const TRANSCODE_TAIL_SECS: f64 = 180.0;
-/// Where players start, in seconds before the end of a playlist that is still growing.
-const START_OFFSET_SECS: u32 = 6;
 
 /// An HTTP status and a plain-text message.
 pub(super) type HlsError = (u16, String);
@@ -46,20 +48,51 @@ struct VideoInfo {
 
 #[derive(Debug, PartialEq)]
 struct Probe {
+    container: String,
     video: Option<VideoInfo>,
     audio: Option<String>,
     duration: Option<f64>,
 }
 
+impl Probe {
+    /// True for MPEG-TS data, which browsers cannot play as a file whatever its extension.
+    fn is_mpegts(&self) -> bool {
+        self.container.split(',').any(|c| c == "mpegts")
+    }
+}
+
 /// What ffmpeg will do with a file.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Plan {
     growing: bool,
     has_video: bool,
     has_audio: bool,
     copy_video: bool,
     copy_audio: bool,
-    start_secs: Option<u64>,
+    duration: Option<f64>,
+}
+
+impl Plan {
+    /// True when the whole playlist can be published before ffmpeg has finished encoding.
+    fn synthetic(&self) -> bool {
+        !self.growing && !self.copy_video && self.duration.is_some()
+    }
+}
+
+/// The segments one ffmpeg run writes: from `start`, up to but not including `limit`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Span {
+    start: u64,
+    limit: Option<u64>,
+}
+
+const WHOLE: Span = Span { start: 0, limit: None };
+
+/// The progress of the ffmpeg run that is writing segments.
+struct Run {
+    span: Span,
+    /// The first segment of the run that does not exist yet.
+    frontier: u64,
 }
 
 struct Session {
@@ -67,6 +100,28 @@ struct Session {
     child: Child,
     last_used: Instant,
     transcode: bool,
+    input: PathBuf,
+    plan: Plan,
+    sid: u64,
+    /// The number of segments of a file whose playlist is published whole.
+    total: u64,
+    /// The complete playlist, when it is known before ffmpeg has finished.
+    synth: Option<Vec<u8>>,
+    run: Run,
+    /// The segment most recently asked for that did not exist.
+    want: u64,
+}
+
+impl Session {
+    fn handle(&self) -> Handle {
+        Handle { dir: self.dir.clone(), synth: self.synth.clone() }
+    }
+}
+
+/// What a request needs to know about a session.
+struct Handle {
+    dir: PathBuf,
+    synth: Option<Vec<u8>>,
 }
 
 struct Hub {
@@ -89,13 +144,31 @@ fn os(parts: &[&str]) -> Vec<OsString> {
     parts.iter().map(|p| OsString::from(*p)).collect()
 }
 
-/// True when a file's modified time (unix seconds) is recent enough for it to still be recording.
-pub fn is_live(mtime_secs: u64) -> bool {
-    crate::api::now_secs().saturating_sub(mtime_secs) < LIVE_WINDOW_SECS
-}
+static GROWTH: OnceLock<Mutex<HashMap<PathBuf, (Instant, bool)>>> = OnceLock::new();
 
+/// True when the file was modified recently and its size is still increasing.
 fn is_growing(path: &Path) -> bool {
-    std::fs::metadata(path).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().unwrap_or_default() < Duration::from_secs(LIVE_WINDOW_SECS))
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    if !meta.modified().is_ok_and(|t| t.elapsed().unwrap_or_default() < Duration::from_secs(LIVE_WINDOW_SECS)) {
+        return false;
+    }
+    let cache = GROWTH.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some((at, verdict)) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(path) {
+        if at.elapsed() < GROWTH_CACHE {
+            return *verdict;
+        }
+    }
+    let before = meta.len();
+    std::thread::sleep(GROWTH_SAMPLE);
+    let grew = std::fs::metadata(path).is_ok_and(|m| m.len() > before);
+    let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if map.len() > 64 {
+        map.clear();
+    }
+    map.insert(path.to_path_buf(), (Instant::now(), grew));
+    grew
 }
 
 fn parse_probe(v: &Value) -> Probe {
@@ -110,7 +183,8 @@ fn parse_probe(v: &Value) -> Probe {
         .and_then(Value::as_str)
         .and_then(|d| d.parse::<f64>().ok())
         .filter(|d| d.is_finite() && *d > 0.0);
-    Probe { video, audio, duration }
+    let container = v.get("format").and_then(|f| f.get("format_name")).and_then(Value::as_str).unwrap_or("").to_string();
+    Probe { container, video, audio, duration }
 }
 
 /// Browsers decode 8-bit 4:2:0 H.264 only; 10-bit and 4:4:4 variants fail.
@@ -129,15 +203,22 @@ fn make_plan(p: &Probe, growing: bool) -> Option<Plan> {
     }
     let copy_video = p.video.as_ref().is_none_or(video_plays);
     let copy_audio = p.audio.as_deref().is_none_or(audio_plays);
-    let tail = if copy_video { COPY_TAIL_SECS } else { TRANSCODE_TAIL_SECS };
-    let start_secs = growing.then_some(p.duration).flatten().filter(|d| *d > tail + 30.0).map(|d| (d - tail) as u64);
-    Some(Plan { growing, has_video: p.video.is_some(), has_audio: p.audio.is_some(), copy_video, copy_audio, start_secs })
+    Some(Plan { growing, has_video: p.video.is_some(), has_audio: p.audio.is_some(), copy_video, copy_audio, duration: p.duration })
 }
 
-fn ffmpeg_args(input: &Path, dir: &Path, sid: u64, plan: &Plan) -> Vec<OsString> {
+/// Seconds covered by `n` segments.
+fn seg_secs(n: u64) -> u64 {
+    (n as f64 * SEGMENT_LEN).round() as u64
+}
+
+fn segment_name(sid: u64, index: u64) -> String {
+    format!("seg{sid}_{index:05}.ts")
+}
+
+fn ffmpeg_args(input: &Path, dir: &Path, sid: u64, plan: &Plan, span: Span) -> Vec<OsString> {
     let mut a = os(&["-hide_banner", "-loglevel", "error", "-nostdin"]);
-    if let Some(s) = plan.start_secs {
-        let ss = s.to_string();
+    if span.start > 0 {
+        let ss = seg_secs(span.start).to_string();
         a.extend(os(&["-ss", ss.as_str()]));
     }
     if plan.growing {
@@ -164,6 +245,15 @@ fn ffmpeg_args(input: &Path, dir: &Path, sid: u64, plan: &Plan) -> Vec<OsString>
         } else {
             a.extend(os(&["-c:a", "aac", "-b:a", "128k", "-ac", "2"]));
         }
+    }
+    if let Some(limit) = span.limit {
+        let t = seg_secs(limit.saturating_sub(span.start)).to_string();
+        a.extend(os(&["-t", t.as_str()]));
+    }
+    if span.start > 0 {
+        let number = span.start.to_string();
+        let offset = seg_secs(span.start).to_string();
+        a.extend(os(&["-start_number", number.as_str(), "-output_ts_offset", offset.as_str()]));
     }
     a.extend(os(&[
         "-f",
@@ -260,13 +350,25 @@ fn has_segments(dir: &Path) -> bool {
     read_playlist(dir).is_some()
 }
 
-/// Adds a start offset to a playlist that is still growing, so players open near the live edge.
-fn with_start_offset(playlist: &[u8]) -> Vec<u8> {
+/// Makes players open a playlist that is still growing at its start instead of its live edge.
+fn with_start_at_zero(playlist: &[u8]) -> Vec<u8> {
     let text = String::from_utf8_lossy(playlist);
     if text.contains("#EXT-X-ENDLIST") || text.contains("#EXT-X-START") {
         return playlist.to_vec();
     }
-    text.replacen("#EXTM3U\n", &format!("#EXTM3U\n#EXT-X-START:TIME-OFFSET=-{START_OFFSET_SECS}\n"), 1).into_bytes()
+    text.replacen("#EXTM3U\n", "#EXTM3U\n#EXT-X-START:TIME-OFFSET=0\n", 1).into_bytes()
+}
+
+/// The full playlist of a re-encode, listing every 2 second segment ffmpeg will write.
+fn synthetic_playlist(sid: u64, duration: f64) -> Vec<u8> {
+    let count = ((duration / SEGMENT_LEN).ceil() as u64).max(1);
+    let mut out = String::from("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:3\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-INDEPENDENT-SEGMENTS\n");
+    for i in 0..count {
+        let len = if i + 1 == count { (duration - SEGMENT_LEN * (count - 1) as f64).max(0.1) } else { SEGMENT_LEN };
+        out.push_str(&format!("#EXTINF:{len:.3},\n{}\n", segment_name(sid, i)));
+    }
+    out.push_str("#EXT-X-ENDLIST\n");
+    out.into_bytes()
 }
 
 fn failure_text(dir: &Path) -> String {
@@ -327,14 +429,14 @@ fn make_room(h: &mut Hub, transcode: bool) -> Result<(), HlsError> {
 }
 
 /// Marks a session as just used; a session whose ffmpeg failed before writing anything is dropped so it can restart.
-fn touch(id: &str) -> Option<PathBuf> {
+fn touch(id: &str) -> Option<Handle> {
     let dead = {
         let mut h = hub();
         let s = h.sessions.get_mut(id)?;
         let failed = matches!(s.child.try_wait(), Ok(Some(st)) if !st.success()) && !has_segments(&s.dir);
         if !failed {
             s.last_used = Instant::now();
-            return Some(s.dir.clone());
+            return Some(s.handle());
         }
         h.sessions.remove(id)
     };
@@ -344,17 +446,17 @@ fn touch(id: &str) -> Option<PathBuf> {
     None
 }
 
-/// The folder of the session for `id`, starting ffmpeg when there is none.
-fn ensure_session(id: &str, path: &Path) -> Result<PathBuf, HlsError> {
-    if let Some(dir) = touch(id) {
-        return Ok(dir);
+/// The session for `id`, starting ffmpeg when there is none.
+fn ensure_session(id: &str, path: &Path) -> Result<Handle, HlsError> {
+    if let Some(handle) = touch(id) {
+        return Ok(handle);
     }
     let plan = make_plan(&probe(path)?, is_growing(path)).ok_or_else(|| err(415, "No audio or video found in this file"))?;
     let transcode = !plan.copy_video;
     let mut h = hub();
     if let Some(s) = h.sessions.get_mut(id) {
         s.last_used = Instant::now();
-        return Ok(s.dir.clone());
+        return Ok(s.handle());
     }
     prepare(&mut h).map_err(|e| err(500, e))?;
     make_room(&mut h, transcode)?;
@@ -362,7 +464,7 @@ fn ensure_session(id: &str, path: &Path) -> Result<PathBuf, HlsError> {
     h.next += 1;
     let dir = base_dir().join(format!("s{sid}"));
     std::fs::create_dir_all(&dir).map_err(|e| err(500, format!("could not create the playback folder ({e})")))?;
-    let args = ffmpeg_args(path, &dir, sid, &plan);
+    let args = ffmpeg_args(path, &dir, sid, &plan, WHOLE);
     let child = match spawn_ffmpeg(&args, &dir, transcode) {
         Ok(child) => child,
         Err(e) => {
@@ -370,8 +472,24 @@ fn ensure_session(id: &str, path: &Path) -> Result<PathBuf, HlsError> {
             return Err(err(500, e));
         }
     };
-    h.sessions.insert(id.to_string(), Session { dir: dir.clone(), child, last_used: Instant::now(), transcode });
-    Ok(dir)
+    let synth = if plan.synthetic() { plan.duration.map(|d| synthetic_playlist(sid, d)) } else { None };
+    let total = plan.duration.map_or(0, |d| ((d / SEGMENT_LEN).ceil() as u64).max(1));
+    let session = Session {
+        dir,
+        child,
+        last_used: Instant::now(),
+        transcode,
+        input: path.to_path_buf(),
+        plan,
+        sid,
+        total,
+        synth,
+        run: Run { span: WHOLE, frontier: 0 },
+        want: 0,
+    };
+    let handle = session.handle();
+    h.sessions.insert(id.to_string(), session);
+    Ok(handle)
 }
 
 /// Waits for ffmpeg to write the first segment, then returns the playlist.
@@ -379,7 +497,7 @@ fn wait_playlist(id: &str, dir: &Path) -> Result<Vec<u8>, HlsError> {
     let deadline = Instant::now() + READY_TIMEOUT;
     loop {
         if let Some(text) = read_playlist(dir) {
-            return Ok(with_start_offset(&text));
+            return Ok(with_start_at_zero(&text));
         }
         let exited = match hub().sessions.get_mut(id) {
             Some(s) => matches!(s.child.try_wait(), Ok(Some(_))),
@@ -387,7 +505,7 @@ fn wait_playlist(id: &str, dir: &Path) -> Result<Vec<u8>, HlsError> {
         };
         if exited {
             return match read_playlist(dir) {
-                Some(text) => Ok(with_start_offset(&text)),
+                Some(text) => Ok(with_start_at_zero(&text)),
                 None => Err(err(500, failure_text(dir))),
             };
         }
@@ -401,30 +519,92 @@ fn wait_playlist(id: &str, dir: &Path) -> Result<Vec<u8>, HlsError> {
 /// The HLS playlist for a file, starting ffmpeg on first use.
 pub(super) fn playlist(shared: &Shared, id: &str) -> Result<Vec<u8>, HlsError> {
     let path = super::files::resolve(shared, id).ok_or_else(|| err(404, "file not found"))?;
-    let dir = ensure_session(id, &path)?;
-    wait_playlist(id, &dir)
+    let handle = ensure_session(id, &path)?;
+    match handle.synth {
+        Some(text) => Ok(text),
+        None => wait_playlist(id, &handle.dir),
+    }
 }
 
-fn valid_segment_name(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix("seg").and_then(|r| r.strip_suffix(".ts")) else {
-        return false;
-    };
-    let Some((sid, index)) = rest.split_once('_') else {
-        return false;
-    };
-    !sid.is_empty() && !index.is_empty() && sid.bytes().all(|b| b.is_ascii_digit()) && index.bytes().all(|b| b.is_ascii_digit())
+/// How the Files page should play a file.
+pub(super) struct PlayInfo {
+    pub hls: bool,
+    pub growing: bool,
+    pub duration: Option<f64>,
 }
 
-/// The path of a finished segment of the session for `id`.
-pub(super) fn segment(id: &str, name: &str) -> Option<PathBuf> {
-    if !valid_segment_name(name) {
+/// Decides how a file is played: a file still being written and any MPEG-TS file go through HLS, the rest play directly.
+pub(super) fn play_info(shared: &Shared, id: &str) -> Result<PlayInfo, HlsError> {
+    let path = super::files::resolve(shared, id).ok_or_else(|| err(404, "file not found"))?;
+    let growing = is_growing(&path);
+    let probed = probe(&path).ok();
+    let hls = growing || probed.as_ref().is_some_and(Probe::is_mpegts);
+    Ok(PlayInfo { hls, growing, duration: probed.and_then(|p| p.duration) })
+}
+
+/// The session and index in a segment name such as `seg3_00012.ts`.
+fn parse_segment(name: &str) -> Option<(u64, u64)> {
+    let rest = name.strip_prefix("seg")?.strip_suffix(".ts")?;
+    let (sid, index) = rest.split_once('_')?;
+    if !sid.bytes().all(|b| b.is_ascii_digit()) || !index.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let mut h = hub();
-    let s = h.sessions.get_mut(id)?;
-    s.last_used = Instant::now();
-    let path = s.dir.join(name);
-    path.is_file().then_some(path)
+    Some((sid.parse().ok()?, index.parse().ok()?))
+}
+
+/// Restarts the ffmpeg of a re-encode at segment `n`, stopping at the next segment that already exists.
+fn restart_at(s: &mut Session, n: u64) -> Result<(), String> {
+    let limit = (n + 1..s.total).find(|i| s.dir.join(segment_name(s.sid, *i)).is_file());
+    let span = Span { start: n, limit };
+    let _ = s.child.kill();
+    let _ = s.child.wait();
+    let args = ffmpeg_args(&s.input, &s.dir, s.sid, &s.plan, span);
+    s.child = spawn_ffmpeg(&args, &s.dir, s.transcode)?;
+    s.run = Run { span, frontier: n };
+    Ok(())
+}
+
+/// The path of a segment of the session for `id`. When the playlist was published whole, waits for ffmpeg to write the segment and restarts it there when it is far from the segment.
+pub(super) fn segment(id: &str, name: &str) -> Option<PathBuf> {
+    let (sid, index) = parse_segment(name)?;
+    let deadline = Instant::now() + SEGMENT_WAIT;
+    let mut first = true;
+    loop {
+        {
+            let mut h = hub();
+            let s = h.sessions.get_mut(id)?;
+            if s.sid != sid {
+                return None;
+            }
+            s.last_used = Instant::now();
+            let running = matches!(s.child.try_wait(), Ok(None));
+            let path = s.dir.join(name);
+            if path.is_file() {
+                return Some(path);
+            }
+            if s.synth.is_none() || index >= s.total {
+                return None;
+            }
+            if first {
+                s.want = index;
+                first = false;
+            }
+            while s.run.frontier < s.total && s.dir.join(segment_name(s.sid, s.run.frontier)).is_file() {
+                s.run.frontier += 1;
+            }
+            let span = s.run.span;
+            let in_run = running && index >= span.start && span.limit.is_none_or(|l| index < l) && index <= s.run.frontier + AHEAD_SEGMENTS;
+            if !in_run {
+                if s.want != index || restart_at(s, index).is_err() {
+                    return None;
+                }
+            }
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        std::thread::sleep(READY_POLL);
+    }
 }
 
 /// Ends the session for `id` and deletes its segments.
@@ -449,11 +629,11 @@ mod tests {
     use serde_json::json;
 
     fn probe_of(video: Option<(&str, &str)>, audio: Option<&str>, duration: Option<f64>) -> Probe {
-        Probe { video: video.map(|(c, p)| VideoInfo { codec: c.into(), pix_fmt: p.into() }), audio: audio.map(String::from), duration }
+        Probe { container: "mpegts".into(), video: video.map(|(c, p)| VideoInfo { codec: c.into(), pix_fmt: p.into() }), audio: audio.map(String::from), duration }
     }
 
     fn args_text(plan: &Plan) -> Vec<String> {
-        ffmpeg_args(Path::new("/r/a.ts"), Path::new("/t/s1"), 1, plan).iter().map(|a| a.to_string_lossy().into_owned()).collect()
+        ffmpeg_args(Path::new("/r/a.ts"), Path::new("/t/s1"), 1, plan, WHOLE).iter().map(|a| a.to_string_lossy().into_owned()).collect()
     }
 
     #[test]
@@ -463,13 +643,16 @@ mod tests {
                 { "codec_type": "video", "codec_name": "hevc", "pix_fmt": "yuv420p10le" },
                 { "codec_type": "audio", "codec_name": "aac" }
             ],
-            "format": { "duration": "12.5" }
+            "format": { "duration": "12.5", "format_name": "mpegts" }
         });
         let p = parse_probe(&v);
         assert_eq!(p.video, Some(VideoInfo { codec: "hevc".into(), pix_fmt: "yuv420p10le".into() }));
         assert_eq!(p.audio.as_deref(), Some("aac"));
         assert_eq!(p.duration, Some(12.5));
-        assert_eq!(parse_probe(&json!({})), Probe { video: None, audio: None, duration: None });
+        assert!(p.is_mpegts());
+        let mp4 = parse_probe(&json!({ "format": { "format_name": "mov,mp4,m4a,3gp,3g2,mj2" } }));
+        assert!(!mp4.is_mpegts());
+        assert_eq!(parse_probe(&json!({})), Probe { container: String::new(), video: None, audio: None, duration: None });
     }
 
     #[test]
@@ -486,45 +669,68 @@ mod tests {
     }
 
     #[test]
-    fn growing_files_start_near_the_end() {
-        let long = probe_of(Some(("hevc", "yuv420p")), Some("aac"), Some(3600.0));
-        assert_eq!(make_plan(&long, true).unwrap().start_secs, Some(3420));
-        assert_eq!(make_plan(&long, false).unwrap().start_secs, None);
-        let short = probe_of(Some(("hevc", "yuv420p")), Some("aac"), Some(100.0));
-        assert_eq!(make_plan(&short, true).unwrap().start_secs, None);
+    fn only_finished_re_encodes_get_a_full_playlist_up_front() {
+        let hevc = probe_of(Some(("hevc", "yuv420p")), Some("aac"), Some(3600.0));
+        assert!(make_plan(&hevc, false).unwrap().synthetic());
+        assert!(!make_plan(&hevc, true).unwrap().synthetic());
         let copy = probe_of(Some(("h264", "yuv420p")), Some("aac"), Some(3600.0));
-        assert_eq!(make_plan(&copy, true).unwrap().start_secs, Some(1800));
+        assert!(!make_plan(&copy, false).unwrap().synthetic());
+        let unknown = probe_of(Some(("hevc", "yuv420p")), Some("aac"), None);
+        assert!(!make_plan(&unknown, false).unwrap().synthetic());
+    }
+
+    #[test]
+    fn synthetic_playlist_lists_every_segment() {
+        let text = String::from_utf8(synthetic_playlist(7, 5.0)).unwrap();
+        assert!(text.contains("#EXT-X-PLAYLIST-TYPE:VOD"));
+        assert!(text.contains("seg7_00000.ts") && text.contains("seg7_00002.ts"));
+        assert!(!text.contains("seg7_00003.ts"));
+        assert!(text.contains("#EXTINF:1.000,\nseg7_00002.ts"));
+        assert!(text.ends_with("#EXT-X-ENDLIST\n"));
+        assert!(String::from_utf8(synthetic_playlist(1, 0.0)).unwrap().contains("seg1_00000.ts"));
     }
 
     #[test]
     fn args_follow_growing_files_and_pick_codecs() {
-        let copy = Plan { growing: true, has_video: true, has_audio: true, copy_video: true, copy_audio: true, start_secs: None };
+        let copy = Plan { growing: true, has_video: true, has_audio: true, copy_video: true, copy_audio: true, duration: None };
         let a = args_text(&copy);
         assert!(a.windows(2).any(|w| w == ["-follow", "1"]));
         assert!(a.windows(2).any(|w| w == ["-c:v", "copy"]));
         assert!(a.windows(2).any(|w| w == ["-c:a", "copy"]));
-        let enc = Plan { growing: false, has_video: true, has_audio: true, copy_video: false, copy_audio: false, start_secs: Some(90) };
+        let enc = Plan { growing: false, has_video: true, has_audio: true, copy_video: false, copy_audio: false, duration: Some(90.0) };
         let a = args_text(&enc);
         assert!(!a.iter().any(|x| x == "-follow"));
-        assert!(a.windows(2).any(|w| w == ["-ss", "90"]));
+        assert!(!a.iter().any(|x| x == "-ss"));
         assert!(a.windows(2).any(|w| w == ["-preset", "ultrafast"]));
         assert!(a.windows(2).any(|w| w == ["-c:a", "aac"]));
     }
 
     #[test]
-    fn growing_playlists_get_a_start_offset() {
+    fn growing_playlists_start_at_zero() {
         let live = b"#EXTM3U\n#EXT-X-VERSION:6\n#EXTINF:2.0,\nseg1_00000.ts\n";
-        assert!(String::from_utf8(with_start_offset(live)).unwrap().starts_with("#EXTM3U\n#EXT-X-START:TIME-OFFSET=-6\n"));
+        assert!(String::from_utf8(with_start_at_zero(live)).unwrap().starts_with("#EXTM3U\n#EXT-X-START:TIME-OFFSET=0\n"));
         let done = b"#EXTM3U\n#EXTINF:2.0,\nseg1_00000.ts\n#EXT-X-ENDLIST\n";
-        assert_eq!(with_start_offset(done), done.to_vec());
+        assert_eq!(with_start_at_zero(done), done.to_vec());
     }
 
     #[test]
     fn segment_names_are_checked() {
-        assert!(valid_segment_name("seg12_00034.ts"));
-        assert!(!valid_segment_name("seg12_00034.ts.tmp"));
-        assert!(!valid_segment_name("../seg1_00001.ts"));
-        assert!(!valid_segment_name("seg_00001.ts"));
-        assert!(!valid_segment_name("index.m3u8"));
+        assert_eq!(parse_segment("seg12_00034.ts"), Some((12, 34)));
+        assert_eq!(parse_segment("seg12_00034.ts.tmp"), None);
+        assert_eq!(parse_segment("../seg1_00001.ts"), None);
+        assert_eq!(parse_segment("seg_00001.ts"), None);
+        assert_eq!(parse_segment("index.m3u8"), None);
+    }
+
+    #[test]
+    fn a_restart_seeks_and_numbers_its_segments() {
+        let plan = Plan { growing: false, has_video: true, has_audio: true, copy_video: false, copy_audio: false, duration: Some(300.0) };
+        let a: Vec<String> = ffmpeg_args(Path::new("/r/a.ts"), Path::new("/t/s1"), 1, &plan, Span { start: 20, limit: Some(25) }).iter().map(|x| x.to_string_lossy().into_owned()).collect();
+        assert!(a.windows(2).any(|w| w == ["-ss", "40"]));
+        assert!(a.windows(2).any(|w| w == ["-t", "10"]));
+        assert!(a.windows(2).any(|w| w == ["-start_number", "20"]));
+        assert!(a.windows(2).any(|w| w == ["-output_ts_offset", "40"]));
+        let first = args_text(&plan);
+        assert!(!first.iter().any(|x| x == "-ss" || x == "-t" || x == "-start_number"));
     }
 }
