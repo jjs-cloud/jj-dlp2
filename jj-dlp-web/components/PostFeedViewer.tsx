@@ -116,7 +116,19 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
     setMessage('');
   }, [active, method]);
 
-  useHlsVideo({ videoRef, enabled: active && streamMethod !== null, scope: 'posts', id: post.id, method: streamMethod ?? 'copy', onMessage: setMessage });
+  const onPlayBlocked = useCallback(() => {
+    if (activeNow.current) setPaused(true);
+  }, []);
+
+  useHlsVideo({
+    videoRef,
+    enabled: active && streamMethod !== null,
+    scope: 'posts',
+    id: post.id,
+    method: streamMethod ?? 'copy',
+    onMessage: setMessage,
+    onPlayBlocked,
+  });
 
   useEffect(() => {
     const v = videoRef.current;
@@ -135,6 +147,7 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
     if (!v) return;
     if (active) {
       v.muted = muted;
+      if (method !== 'direct') return;
       v.play().catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'NotAllowedError' && activeNow.current) setPaused(true);
       });
@@ -174,7 +187,7 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
                 ref={videoRef}
                 key={method ?? 'pending'}
                 src={method === 'direct' ? mediaUrl : undefined}
-                poster={thumbUrl}
+                poster={method === 'direct' ? thumbUrl : undefined}
                 loop
                 playsInline
                 preload="auto"

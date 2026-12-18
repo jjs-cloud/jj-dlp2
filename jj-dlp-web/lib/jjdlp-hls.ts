@@ -150,14 +150,18 @@ interface UseHlsVideoOptions {
   id: string;
   method: StreamMethod;
   onMessage: (message: string) => void;
+  /** Called when the browser refuses to start playback. */
+  onPlayBlocked?: () => void;
 }
 
 /** Plays a host-made HLS stream of a file in the video element while `enabled`, and stops the stream afterwards. */
-export function useHlsVideo({ videoRef, enabled, scope, id, method, onMessage }: UseHlsVideoOptions): void {
+export function useHlsVideo({ videoRef, enabled, scope, id, method, onMessage, onPlayBlocked }: UseHlsVideoOptions): void {
   const messageRef = useRef(onMessage);
+  const blockedRef = useRef(onPlayBlocked);
   useEffect(() => {
     messageRef.current = onMessage;
-  }, [onMessage]);
+    blockedRef.current = onPlayBlocked;
+  }, [onMessage, onPlayBlocked]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -167,6 +171,11 @@ export function useHlsVideo({ videoRef, enabled, scope, id, method, onMessage }:
     const handle: { player: { destroy: () => void } | null } = { player: null };
     const say = (message: string) => {
       if (!cancelled) messageRef.current(message);
+    };
+    const start = () => {
+      void video.play().catch((err: unknown) => {
+        if (!cancelled && err instanceof DOMException && err.name === 'NotAllowedError') blockedRef.current?.();
+      });
     };
     const src = `/api/${scope}/hls/${encodeURIComponent(id)}/${method}/index.m3u8`;
     const load = () => fetch(src, { cache: 'no-store', credentials: 'same-origin' });
@@ -189,7 +198,7 @@ export function useHlsVideo({ videoRef, enabled, scope, id, method, onMessage }:
         if (cancelled) return;
         if (native && (prefersNativeHls() || !Hls.isSupported())) {
           video.src = src;
-          void video.play().catch(() => {});
+          start();
         } else if (Hls.isSupported()) {
           const player = new Hls({ startPosition: 0 });
           handle.player = player;
@@ -200,7 +209,7 @@ export function useHlsVideo({ videoRef, enabled, scope, id, method, onMessage }:
           });
           player.loadSource(src);
           player.attachMedia(video);
-          void video.play().catch(() => {});
+          start();
         } else {
           say('This browser cannot play this video');
         }
