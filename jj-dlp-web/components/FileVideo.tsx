@@ -6,6 +6,8 @@ import { useHlsVideo, usePlayMethod } from '@/lib/jjdlp-hls';
 import { FAST_RATE, PILL_MS, useHold } from '@/lib/jjdlp-hold';
 import { MediaMenu } from './MediaMenu';
 import { ScrubBar } from './ScrubBar';
+import { ScrubOverlay } from './ScrubOverlay';
+import { useTapScrub } from '@/lib/jjdlp-scrub';
 
 interface FileVideoProps {
   file: FileItem;
@@ -57,12 +59,17 @@ export function FileVideo({ file }: FileVideoProps) {
 
   const hold = useHold(method !== null && message === '', toggleRate, HOLD_ZONE_START);
 
-  const togglePlay = () => {
+  const scrub = useTapScrub(videoRef, true, () => {
     const video = videoRef.current;
     if (!video) return;
-    if (video.paused) void video.play().catch(() => {});
-    else video.pause();
-  };
+    if (video.paused) {
+      void video.play().catch(() => {});
+      return;
+    }
+    return () => {
+      if (videoRef.current && !videoRef.current.paused) videoRef.current.pause();
+    };
+  });
 
   const handleError = () => {
     if (method === 'direct') setMessage("This browser can't play the file directly. Try HLS Copy or HLS Encode in the menu at the top right.");
@@ -94,9 +101,9 @@ export function FileVideo({ file }: FileVideoProps) {
           className="file-video max-h-full w-full"
         />
         <div
-          className="absolute bottom-14 right-0 top-0 w-[38%] select-none [-webkit-touch-callout:none]"
-          onClick={() => {
-            if (!hold.consumeHold()) togglePlay();
+          className="absolute inset-x-0 bottom-14 top-0 touch-manipulation select-none [-webkit-touch-callout:none]"
+          onClick={(e) => {
+            if (!hold.consumeHold()) scrub.handleTap(e);
           }}
           {...hold.handlers}
         />
@@ -109,6 +116,7 @@ export function FileVideo({ file }: FileVideoProps) {
           onChoose={choose}
           className="absolute right-3 top-3 z-30"
         />
+        <ScrubOverlay total={scrub.total} />
         {pill && (
           <div
             key={pill.id}

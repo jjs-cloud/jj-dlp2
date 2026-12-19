@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ChevronDown,
@@ -17,6 +17,8 @@ import { useHlsVideo, usePlayMethod } from '@/lib/jjdlp-hls';
 import { FAST_RATE, PILL_MS, useHold } from '@/lib/jjdlp-hold';
 import { MediaMenu } from './MediaMenu';
 import { ScrubBar } from './ScrubBar';
+import { ScrubOverlay } from './ScrubOverlay';
+import { useTapScrub } from '@/lib/jjdlp-scrub';
 
 interface PostFeedViewerProps {
   ids: string[];
@@ -28,9 +30,8 @@ interface PostFeedViewerProps {
 }
 
 const SLIDE_CLASS = 'relative h-full w-full shrink-0 snap-start snap-always overflow-hidden bg-black';
-// DIAG 2: backdrop-blur removed from the viewer buttons, pill and menu.
 const RAIL_BTN_CLASS =
-  'pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full bg-black/45 text-white transition-colors hover:bg-black/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--jj-accent)]';
+  'pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--jj-accent)]';
 
 /** True when the post has a saved file the viewer can play. */
 export function canStream(post: PostItem): boolean {
@@ -38,7 +39,6 @@ export function canStream(post: PostItem): boolean {
 }
 
 const HOLD_ZONE_START = 0.62;
-
 function stateNote(post: PostItem): string {
   switch (post.state) {
     case 'Ready':
@@ -107,10 +107,13 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
   const videoRef = useRef<HTMLVideoElement>(null);
   const [paused, setPaused] = useState(false);
   const [message, setMessage] = useState('');
+  const [forcedMute, setForcedMute] = useState(false);
   const activeNow = useRef(active);
   activeNow.current = active;
   const stickyNow = useRef(stickyPaused);
   stickyNow.current = stickyPaused;
+  const mutedNow = useRef(muted);
+  mutedNow.current = muted;
 
   const streamable = canStream(post);
   const isVideo = !post.photo;
@@ -123,11 +126,28 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
 
   useEffect(() => {
     setMessage('');
+    setForcedMute(false);
   }, [active, method]);
 
-  const onPlayBlocked = useCallback(() => {
-    if (activeNow.current) setPaused(true);
+  const playMutedFallback = useCallback(() => {
+    const v = videoRef.current;
+    if (!v || !activeNow.current) return;
+    if (mutedNow.current) {
+      setPaused(true);
+      return;
+    }
+    v.muted = true;
+    v.play().then(
+      () => {
+        if (activeNow.current) setForcedMute(true);
+      },
+      () => {
+        if (activeNow.current) setPaused(true);
+      },
+    );
   }, []);
+
+  const onPlayBlocked = playMutedFallback;
 
   useHlsVideo({
     videoRef,
@@ -143,6 +163,7 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
   useEffect(() => {
     const v = videoRef.current;
     if (v) v.muted = muted;
+    setForcedMute(false);
   }, [muted, method]);
 
   useEffect(() => {
@@ -163,13 +184,19 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
       }
       if (method !== 'direct') return;
       v.play().catch((err: unknown) => {
-        if (err instanceof DOMException && err.name === 'NotAllowedError' && activeNow.current) setPaused(true);
+        if (err instanceof DOMException && err.name === 'NotAllowedError') playMutedFallback();
       });
     } else {
       v.pause();
       v.currentTime = 0;
     }
-  }, [active, method]);
+  }, [active, method, playMutedFallback]);
+
+  const unmuteForced = () => {
+    const v = videoRef.current;
+    if (v) v.muted = false;
+    setForcedMute(false);
+  };
 
   const togglePlay = () => {
     const v = videoRef.current;
@@ -186,16 +213,32 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
 
   const hold = useHold(isVideo && streamable, onToggleRate, HOLD_ZONE_START);
 
-  const handleMediaClick = () => {
+  const scrub = useTapScrub(videoRef, active, () => {
+    if (forcedMute) {
+      unmuteForced();
+      return;
+    }
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) {
+      togglePlay();
+      return;
+    }
+    return () => {
+      if (videoRef.current && !videoRef.current.paused) togglePlay();
+    };
+  });
+
+  const handleMediaClick = (e: ReactMouseEvent<HTMLElement>) => {
     if (hold.consumeHold()) return;
-    togglePlay();
+    scrub.handleTap(e);
   };
 
   return (
     <section className={SLIDE_CLASS}>
       <div className="relative mx-auto h-full w-full sm:max-w-[36rem]">
         <div
-          className="absolute inset-0 select-none [-webkit-touch-callout:none]"
+          className="absolute inset-0 touch-manipulation select-none [-webkit-touch-callout:none]"
           onClick={isVideo && streamable ? handleMediaClick : undefined}
           {...hold.handlers}
         >
@@ -243,6 +286,14 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
           </p>
         )}
 
+        {active && forcedMute && !paused && !message && isVideo && streamable && (
+          <p className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-full bg-black/60 px-4 py-2 text-sm font-semibold text-white backdrop-blur-sm">
+            Tap to unmute
+          </p>
+        )}
+
+        {active && isVideo && streamable && <ScrubOverlay total={scrub.total} />}
+
         {active && paused && !message && isVideo && streamable && (
           <Play className="pointer-events-none absolute left-1/2 top-1/2 h-16 w-16 -translate-x-1/2 -translate-y-1/2 fill-current text-white/80" />
         )}
@@ -288,8 +339,8 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
         {active && isVideo && streamable && (
           <MediaMenu
             label={info?.mediaLabel ?? null}
-            muted={muted}
-            onToggleMute={onToggleMute}
+            muted={muted || forcedMute}
+            onToggleMute={forcedMute ? unmuteForced : onToggleMute}
             method={method}
             canCopy={info?.canCopy ?? true}
             onChoose={choose}
@@ -481,7 +532,7 @@ export function PostFeedViewer({
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.15 }}
-                className="rounded-full bg-black/60 px-3 py-1 text-sm font-semibold tabular-nums text-white"
+                className="rounded-full bg-black/60 px-3 py-1 text-sm font-semibold tabular-nums text-white backdrop-blur-sm"
               >
                 {pill.text}
               </motion.div>
