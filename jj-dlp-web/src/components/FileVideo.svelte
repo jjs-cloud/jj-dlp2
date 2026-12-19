@@ -100,12 +100,14 @@
             applyRate();
           }}
           onloadedmetadata={applyRate}
-          class="file-video max-h-full w-full"
+          class="file-video h-full w-full object-contain"
         ></video>
       {/key}
+      <!-- Leave the top-left corner uncovered so iOS's native fullscreen button remains tappable. -->
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div
         class="absolute inset-x-0 bottom-14 top-0 touch-manipulation select-none [-webkit-touch-callout:none]"
+        style="clip-path: polygon(4rem 0, 100% 0, 100% 100%, 0 100%, 0 4rem, 4rem 4rem);"
         onclick={(e) => {
           if (!hold.consumeHold()) scrub.handleTap(e);
         }}
