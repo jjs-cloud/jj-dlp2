@@ -439,7 +439,8 @@ export function PostFeedViewer({
             key={id}
             post={postMap.get(id) ?? null}
             active={i === active}
-            near={Math.abs(i - active) <= 1}
+            // DIAG 1: neighbor slides are not mounted (was Math.abs(i - active) <= 1).
+            near={i === active}
             muted={muted}
             onToggleMute={() => setMuted((m) => !m)}
             rate={rate}
