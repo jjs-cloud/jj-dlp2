@@ -21,6 +21,7 @@
   let testing = $state(false);
 
   const hostOrigin = window.location.origin;
+  const buildTime = new Date(__BUILD_TIME__).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
   const skins = Object.keys(THEME_LABELS) as ThemeKind[];
 
   const statusMeta = $derived.by(() => {
@@ -134,6 +135,12 @@
         <option value="10">Every 10s</option>
         <option value="15">Every 15s</option>
       </select>
+    </div>
+
+    <!-- Build time -->
+    <div class="mt-4 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+      <span class="w-28 shrink-0 text-xs font-medium text-[var(--jj-muted)]">Built</span>
+      <span class="font-mono text-sm text-[var(--jj-muted)] tabular-nums">{buildTime}</span>
     </div>
   </section>
 
