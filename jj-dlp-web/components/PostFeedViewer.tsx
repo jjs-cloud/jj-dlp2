@@ -62,12 +62,14 @@ interface FeedSlideProps {
   onToggleMute: () => void;
   rate: number;
   onToggleRate: () => void;
+  autoplay: boolean;
+  onToggleAutoplay: () => void;
   stickyPaused: boolean;
   onStickyPausedChange: (paused: boolean) => void;
   onAction: (payload: PostsActionPayload) => Promise<void>;
 }
 
-function FeedSlide({ post, active, near, muted, onToggleMute, rate, onToggleRate, stickyPaused, onStickyPausedChange, onAction }: FeedSlideProps) {
+function FeedSlide({ post, active, near, muted, onToggleMute, rate, onToggleRate, autoplay, onToggleAutoplay, stickyPaused, onStickyPausedChange, onAction }: FeedSlideProps) {
   if (!post) {
     return (
       <section className={`${SLIDE_CLASS} flex items-center justify-center`}>
@@ -84,6 +86,8 @@ function FeedSlide({ post, active, near, muted, onToggleMute, rate, onToggleRate
       onToggleMute={onToggleMute}
       rate={rate}
       onToggleRate={onToggleRate}
+      autoplay={autoplay}
+      onToggleAutoplay={onToggleAutoplay}
       stickyPaused={stickyPaused}
       onStickyPausedChange={onStickyPausedChange}
       onAction={onAction}
@@ -98,12 +102,14 @@ interface FeedSlideBodyProps {
   onToggleMute: () => void;
   rate: number;
   onToggleRate: () => void;
+  autoplay: boolean;
+  onToggleAutoplay: () => void;
   stickyPaused: boolean;
   onStickyPausedChange: (paused: boolean) => void;
   onAction: (payload: PostsActionPayload) => Promise<void>;
 }
 
-function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, stickyPaused, onStickyPausedChange, onAction }: FeedSlideBodyProps) {
+function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, autoplay, onToggleAutoplay, stickyPaused, onStickyPausedChange, onAction }: FeedSlideBodyProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [paused, setPaused] = useState(false);
   const [message, setMessage] = useState('');
@@ -137,7 +143,7 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
     method: streamMethod ?? 'copy',
     onMessage: setMessage,
     onPlayBlocked,
-    autoPlay: !stickyPaused,
+    autoPlay: autoplay && !stickyPaused,
   });
 
   useEffect(() => {
@@ -157,11 +163,12 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
     if (!v) return;
     if (active) {
       v.muted = muted;
-      if (stickyNow.current) {
+      if (!autoplay || stickyNow.current) {
         setPaused(true);
+        v.pause();
         return;
       }
-      if (method !== 'direct') return;
+      if (method !== 'direct' && !v.src) return;
       v.play().catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'NotAllowedError' && activeNow.current) setPaused(true);
       });
@@ -169,7 +176,7 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
       v.pause();
       v.currentTime = 0;
     }
-  }, [active, method]);
+  }, [active, method, autoplay]);
 
   const togglePlay = () => {
     const v = videoRef.current;
@@ -290,6 +297,8 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
             label={info?.mediaLabel ?? null}
             muted={muted}
             onToggleMute={onToggleMute}
+            autoplay={autoplay}
+            onToggleAutoplay={onToggleAutoplay}
             method={method}
             canCopy={info?.canCopy ?? true}
             onChoose={choose}
@@ -321,6 +330,7 @@ export function PostFeedViewer({
   const [startIndex] = useState(() => Math.max(0, ids.indexOf(startId)));
   const [active, setActive] = useState(startIndex);
   const [muted, setMuted] = useState(false);
+  const [autoplay, setAutoplay] = useState(true);
   const [stickyPaused, setStickyPaused] = useState(false);
   const [rate, setRate] = useState(1);
   const [pill, setPill] = useState<{ id: number; text: string } | null>(null);
@@ -464,6 +474,8 @@ export function PostFeedViewer({
             onToggleMute={() => setMuted((m) => !m)}
             rate={rate}
             onToggleRate={toggleRate}
+            autoplay={autoplay}
+            onToggleAutoplay={() => setAutoplay((value) => !value)}
             stickyPaused={stickyPaused}
             onStickyPausedChange={setStickyPaused}
             onAction={onAction}

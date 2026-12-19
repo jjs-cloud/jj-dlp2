@@ -8,6 +8,8 @@ export type HlsScope = 'files' | 'posts';
 /** How a video is played: as the file, or as an HLS stream the host makes by copying or re-encoding it. */
 export type Method = 'direct' | 'copy' | 'encode';
 export type StreamMethod = 'copy' | 'encode';
+/** Playback method names used by the standalone playback preference helpers. */
+export type PlaybackMethod = 'direct' | 'hls-copy' | 'hls-encode';
 
 export interface PlayInfo {
   /** The method to use until the person picks another one. */
@@ -19,6 +21,8 @@ export interface PlayInfo {
   mediaKey: string;
   /** The kind of media in words, such as `HEVC · 10-bit · 4:2:0 · AAC · MP4`. */
   mediaLabel: string;
+  /** Optional structured media summary for alternate menu implementations. */
+  media?: { summary?: string } | null;
 }
 
 const DIRECT: PlayInfo = {
@@ -177,7 +181,10 @@ export function useHlsVideo({ videoRef, enabled, scope, id, method, onMessage, o
       if (!cancelled) messageRef.current(message);
     };
     const start = () => {
-      if (!autoPlayRef.current) return;
+      if (!autoPlayRef.current) {
+        say('');
+        return;
+      }
       void video.play().catch((err: unknown) => {
         if (!cancelled && err instanceof DOMException && err.name === 'NotAllowedError') blockedRef.current?.();
       });
