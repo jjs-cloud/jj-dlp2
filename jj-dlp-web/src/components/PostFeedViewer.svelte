@@ -143,7 +143,7 @@
           <div
             in:scale|global={{ start: 0.9, duration: 150 }}
             out:fade|global={{ duration: 150 }}
-            class="rounded-full bg-black/60 px-3 py-1 text-sm font-semibold tabular-nums text-white backdrop-blur-sm"
+            class="rounded-full bg-black/70 px-3 py-1 text-sm font-semibold tabular-nums text-white"
           >
             {rateToggle.pill.text}
           </div>

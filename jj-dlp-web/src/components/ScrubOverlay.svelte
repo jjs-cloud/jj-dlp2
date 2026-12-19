@@ -12,7 +12,7 @@
 
 {#if total !== null}
   <div class={['pointer-events-none absolute top-1/2 -translate-y-1/2', position]}>
-    <div class="flex items-center gap-1 rounded-full bg-black/60 px-4 py-2 text-sm font-semibold tabular-nums text-white backdrop-blur-sm">
+    <div class="flex items-center gap-1 rounded-full bg-black/70 px-4 py-2 text-sm font-semibold tabular-nums text-white">
       {#if total < 0}<ChevronsLeft class="h-5 w-5" />{/if}
       <span>{`${total > 0 ? '+' : ''}${total}s`}</span>
       {#if total > 0}<ChevronsRight class="h-5 w-5" />{/if}

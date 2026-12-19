@@ -53,7 +53,7 @@
     aria-label="Media options"
     aria-expanded={open}
     onclick={() => (open = !open)}
-    class="flex h-12 w-12 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm"
+    class="flex h-12 w-12 items-center justify-center rounded-full bg-black/55 text-white"
   >
     <Ellipsis class="h-6 w-6" />
   </button>
