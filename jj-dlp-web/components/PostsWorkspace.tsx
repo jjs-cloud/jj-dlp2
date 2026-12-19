@@ -26,11 +26,15 @@ import {
 import { safeHttpUrl } from '@/lib/jjdlp-url';
 import { PostFeedViewer, canStream } from './PostFeedViewer';
 import { PostThumbPreview } from './PostThumbPreview';
+import { PostSectionTabs } from './PostSectionTabs';
+import { inSection, matchesAccount } from '@/lib/jjdlp-posts';
 
 interface PostsWorkspaceProps {
   status: PostsStatusPayload;
   newestFirst: boolean;
   onToggleSort: () => void;
+  section: PostSection;
+  onSectionChange: (section: PostSection) => void;
   selectedAccount: { siteId: number; name: string } | null;
   onSelectAccount: (acc: { siteId: number; name: string } | null) => void;
   onAction: (payload: PostsActionPayload) => Promise<void>;
@@ -52,24 +56,12 @@ function formatAgo(unixSecs: number): string {
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
-function inSection(post: PostItem, section: PostSection): boolean {
-  if (post.state === 'Removed') return false;
-  switch (section) {
-    case 'unviewed':
-      return !post.viewed;
-    case 'viewed':
-      return post.viewed;
-    case 'starred':
-      return post.starred;
-    case 'failed':
-      return post.state === 'Failed';
-  }
-}
-
 export function PostsWorkspace({
   status,
   newestFirst,
   onToggleSort,
+  section,
+  onSectionChange,
   selectedAccount,
   onSelectAccount,
   onAction,
@@ -81,7 +73,6 @@ export function PostsWorkspace({
     }
     return map;
   }, [status.sites]);
-  const [section, setSection] = useState<PostSection>('unviewed');
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(40);
   const [viewerPostId, setViewerPostId] = useState<string | null>(null);
@@ -99,36 +90,11 @@ export function PostsWorkspace({
     return errs;
   }, [status.sites]);
 
-  const counts = useMemo(() => {
-    const matchesAcct = (p: PostItem) =>
-      !selectedAccount ||
-      (p.site_id === selectedAccount.siteId &&
-        p.account.toLowerCase() === selectedAccount.name.toLowerCase());
-    let unviewed = 0;
-    let viewed = 0;
-    let starred = 0;
-    let failed = 0;
-    for (const p of status.posts) {
-      if (p.state === 'Removed' || !matchesAcct(p)) continue;
-      if (!p.viewed) unviewed++;
-      if (p.viewed) viewed++;
-      if (p.starred) starred++;
-      if (p.state === 'Failed') failed++;
-    }
-    return { unviewed, viewed, starred, failed };
-  }, [status.posts, selectedAccount]);
-
   const visiblePosts = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = status.posts.filter((p) => {
       if (!inSection(p, section)) return false;
-      if (
-        selectedAccount &&
-        (p.site_id !== selectedAccount.siteId ||
-          p.account.toLowerCase() !== selectedAccount.name.toLowerCase())
-      ) {
-        return false;
-      }
+      if (!matchesAccount(p, selectedAccount)) return false;
       if (q && !p.title.toLowerCase().includes(q) && !p.account.toLowerCase().includes(q)) {
         return false;
       }
@@ -143,15 +109,6 @@ export function PostsWorkspace({
   }, [status.posts, section, selectedAccount, search, newestFirst]);
 
   const shownPosts = visiblePosts.slice(0, limit);
-
-  const sections: Array<{ key: PostSection; label: string; count: number }> = [
-    { key: 'unviewed', label: 'Unviewed', count: counts.unviewed },
-    { key: 'viewed', label: 'Viewed', count: counts.viewed },
-    { key: 'starred', label: 'Starred', count: counts.starred },
-    ...(counts.failed > 0 || section === 'failed'
-      ? [{ key: 'failed' as const, label: 'Failed', count: counts.failed }]
-      : []),
-  ];
 
   const handleOpenPost = (post: PostItem) => {
     setFeedIds(visiblePosts.map((p) => p.id));
@@ -185,7 +142,7 @@ export function PostsWorkspace({
     if (next !== section && openedIdsRef.current.length > 0) {
       void onAction({ action: 'set_viewed', ids: openedIdsRef.current, viewed: true });
     }
-    setSection(next);
+    onSectionChange(next);
     setLimit(40);
   };
 
@@ -217,28 +174,12 @@ export function PostsWorkspace({
         {/* Library Sections + Toolbar */}
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex w-full items-center gap-1 overflow-x-auto rounded-xl border border-[var(--jj-border)] bg-[var(--jj-surface)] p-1 sm:w-auto">
-              {sections.map((item) => {
-                const active = section === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => handleSetSection(item.key)}
-                    className={`flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors whitespace-nowrap sm:flex-initial ${
-                      active
-                        ? 'bg-[var(--jj-accent)] text-[#060913]'
-                        : 'text-[var(--jj-muted)] hover:text-[var(--jj-text)]'
-                    }`}
-                  >
-                    <span>{item.label}</span>
-                    <span className={`font-mono tabular-nums ${active ? 'text-[#060913]/80' : 'text-[var(--jj-muted)]'}`}>
-                      {item.count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            <PostSectionTabs
+              posts={status.posts}
+              section={section}
+              account={selectedAccount}
+              onChange={handleSetSection}
+            />
 
             {selectedAccount && (
               <button

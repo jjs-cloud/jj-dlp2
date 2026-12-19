@@ -25,6 +25,7 @@ import {
 import {
   ConnectionHealth,
   ConnectionSettings,
+  PostSection,
   PostsActionPayload,
   PostsStatusPayload,
 } from '@/lib/jjdlp-types';
@@ -59,6 +60,7 @@ export default function HomePage() {
   const [health, setHealth] = useState<ConnectionHealth>('connecting');
   const [statusDetail, setStatusDetail] = useState('');
   const [toast, setToast] = useState<{ text: string; ok: boolean } | null>(null);
+  const [section, setSection] = useState<PostSection>('unviewed');
   const [selectedAccount, setSelectedAccount] = useState<{ siteId: number; name: string } | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
@@ -393,6 +395,8 @@ export default function HomePage() {
                 onToggleSort={() =>
                   handleSaveSettings({ ...settings, newestFirst: !settings.newestFirst })
                 }
+                section={section}
+                onSectionChange={setSection}
                 selectedAccount={selectedAccount}
                 onSelectAccount={setSelectedAccount}
                 onAction={handleAction}
@@ -404,6 +408,8 @@ export default function HomePage() {
             <div className="mx-auto max-w-2xl">
               <AccountsPanel
                 status={status}
+                section={section}
+                onSectionChange={setSection}
                 selectedAccount={selectedAccount}
                 onSelectAccount={(acc) => {
                   setSelectedAccount(acc);

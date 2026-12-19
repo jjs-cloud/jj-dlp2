@@ -18,13 +18,18 @@ import {
   CheckPriority,
   PostAccount,
   PostItem,
+  PostSection,
   PostSiteSummary,
   PostsActionPayload,
   PostsStatusPayload,
 } from '@/lib/jjdlp-types';
+import { inSection } from '@/lib/jjdlp-posts';
+import { PostSectionTabs } from './PostSectionTabs';
 
 interface AccountsPanelProps {
   status: PostsStatusPayload;
+  section: PostSection;
+  onSectionChange: (section: PostSection) => void;
   selectedAccount: { siteId: number; name: string } | null;
   onSelectAccount: (acc: { siteId: number; name: string } | null) => void;
   onAction: (payload: PostsActionPayload) => Promise<void>;
@@ -43,6 +48,8 @@ function formatCountdown(nextAt: number | null, paused: boolean, checking: boole
 
 export function AccountsPanel({
   status,
+  section,
+  onSectionChange,
   selectedAccount,
   onSelectAccount,
   onAction,
@@ -65,20 +72,23 @@ export function AccountsPanel({
     );
   }, [addOptions, selectedSiteKey]);
 
-  const unviewedByAccount = useMemo(() => {
+  // Failed has no per-account list here, so it counts as Unviewed like the desktop app.
+  const counted: PostSection = section === 'viewed' || section === 'starred' ? section : 'unviewed';
+
+  const countByAccount = useMemo(() => {
     const map = new Map<string, number>();
     for (const p of status.posts) {
-      if (p.state !== 'Removed' && !p.viewed) {
+      if (inSection(p, counted)) {
         const k = `${p.site_id}:${p.account.toLowerCase()}`;
         map.set(k, (map.get(k) ?? 0) + 1);
       }
     }
     return map;
-  }, [status.posts]);
+  }, [status.posts, counted]);
 
-  const totalUnviewed = useMemo(
-    () => status.posts.filter((p) => p.state !== 'Removed' && !p.viewed).length,
-    [status.posts]
+  const totalCount = useMemo(
+    () => status.posts.filter((p) => inSection(p, counted)).length,
+    [status.posts, counted]
   );
 
   const handleAdd = async (e: React.FormEvent) => {
@@ -183,6 +193,9 @@ export function AccountsPanel({
         </button>
       </div>
 
+      {/* Library section filter */}
+      <PostSectionTabs posts={status.posts} section={section} account={null} onChange={onSectionChange} />
+
       {/* All accounts filter row */}
       <div className="overflow-hidden rounded-xl border border-[var(--jj-border)] bg-[var(--jj-surface)]">
         <button
@@ -195,7 +208,7 @@ export function AccountsPanel({
           }`}
         >
           <span>All accounts</span>
-          <span className="font-mono text-xs text-[var(--jj-muted)] tabular-nums">{totalUnviewed} unviewed</span>
+          <span className="font-mono text-xs text-[var(--jj-muted)] tabular-nums">{totalCount}</span>
         </button>
 
         {status.sites.map((site) => (
@@ -215,7 +228,7 @@ export function AccountsPanel({
                   const isSelected =
                     selectedAccount?.siteId === site.id &&
                     selectedAccount.name.toLowerCase() === acct.name.toLowerCase();
-                  const count = unviewedByAccount.get(`${site.id}:${acct.name.toLowerCase()}`) ?? 0;
+                  const count = countByAccount.get(`${site.id}:${acct.name.toLowerCase()}`) ?? 0;
 
                   return (
                     <div key={acct.name} className="flex items-center gap-1 px-2 py-1.5">
