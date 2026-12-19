@@ -59,7 +59,7 @@ export function MediaMenu({ label, muted, onToggleMute, method, canCopy, onChoos
         aria-label="Media options"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex h-12 w-12 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-sm"
+        className="flex h-12 w-12 items-center justify-center rounded-full bg-black/40 text-white"
       >
         <Ellipsis className="h-6 w-6" />
       </button>
@@ -68,7 +68,7 @@ export function MediaMenu({ label, muted, onToggleMute, method, canCopy, onChoos
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div
             role="menu"
-            className="absolute right-0 top-full z-50 mt-2 w-64 overflow-hidden rounded-xl bg-neutral-900/95 py-1 text-sm text-white shadow-xl backdrop-blur"
+            className="absolute right-0 top-full z-50 mt-2 w-64 overflow-hidden rounded-xl bg-neutral-900/95 py-1 text-sm text-white shadow-xl"
           >
             {label && <div className="break-words px-4 py-2 text-xs text-white/60">{label}</div>}
             <Row

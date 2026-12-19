@@ -28,8 +28,9 @@ interface PostFeedViewerProps {
 }
 
 const SLIDE_CLASS = 'relative h-full w-full shrink-0 snap-start snap-always overflow-hidden bg-black';
+// DIAG 2: backdrop-blur removed from the viewer buttons, pill and menu.
 const RAIL_BTN_CLASS =
-  'pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur-sm transition-colors hover:bg-black/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--jj-accent)]';
+  'pointer-events-auto flex h-12 w-12 items-center justify-center rounded-full bg-black/45 text-white transition-colors hover:bg-black/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--jj-accent)]';
 
 /** True when the post has a saved file the viewer can play. */
 export function canStream(post: PostItem): boolean {
@@ -480,7 +481,7 @@ export function PostFeedViewer({
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.15 }}
-                className="rounded-full bg-black/60 px-3 py-1 text-sm font-semibold tabular-nums text-white backdrop-blur-sm"
+                className="rounded-full bg-black/60 px-3 py-1 text-sm font-semibold tabular-nums text-white"
               >
                 {pill.text}
               </motion.div>
