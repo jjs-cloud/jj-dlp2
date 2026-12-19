@@ -47,6 +47,7 @@
   let videoEl: HTMLVideoElement | undefined = $state();
   let paused = $state(false);
   let message = $state('');
+  let readyState = $state(0);
 
   const streamable = $derived(canStream(post));
   const isVideo = $derived(!post.photo);
@@ -126,7 +127,8 @@
         });
       } else {
         v.pause();
-        v.currentTime = 0;
+        if (m === 'direct') v.load();
+        else v.currentTime = 0;
       }
     });
   });
@@ -179,15 +181,18 @@
     >
       {#if streamable}
         {#if isVideo}
+          {#if play.method === 'direct' && thumbUrl && readyState < 2}
+            <img src={thumbUrl} alt="" draggable="false" class="pointer-events-none absolute inset-0 h-full w-full object-contain" />
+          {/if}
           {#key play.method ?? 'pending'}
             <!-- svelte-ignore a11y_media_has_caption -->
             <video
               bind:this={videoEl}
               src={play.method === 'direct' ? mediaUrl : undefined}
-              poster={play.method === 'direct' ? thumbUrl : undefined}
+              bind:readyState
               loop
               playsinline
-              preload="auto"
+              preload="none"
               onplay={() => (paused = false)}
               onpause={() => (paused = true)}
               onplaying={() => (message = '')}
@@ -196,7 +201,7 @@
                   message = "Can't play this video directly. Try HLS Copy or HLS Encode in the menu at the top right.";
                 }
               }}
-              class="h-full w-full object-contain"
+              class="relative h-full w-full object-contain"
             ></video>
           {/key}
         {:else}
