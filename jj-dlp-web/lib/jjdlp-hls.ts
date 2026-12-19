@@ -152,16 +152,20 @@ interface UseHlsVideoOptions {
   onMessage: (message: string) => void;
   /** Called when the browser refuses to start playback. */
   onPlayBlocked?: () => void;
+  /** Whether playback starts once the stream is attached (default true). */
+  autoPlay?: boolean;
 }
 
 /** Plays a host-made HLS stream of a file in the video element while `enabled`, and stops the stream afterwards. */
-export function useHlsVideo({ videoRef, enabled, scope, id, method, onMessage, onPlayBlocked }: UseHlsVideoOptions): void {
+export function useHlsVideo({ videoRef, enabled, scope, id, method, onMessage, onPlayBlocked, autoPlay = true }: UseHlsVideoOptions): void {
   const messageRef = useRef(onMessage);
   const blockedRef = useRef(onPlayBlocked);
+  const autoPlayRef = useRef(autoPlay);
   useEffect(() => {
     messageRef.current = onMessage;
     blockedRef.current = onPlayBlocked;
-  }, [onMessage, onPlayBlocked]);
+    autoPlayRef.current = autoPlay;
+  }, [onMessage, onPlayBlocked, autoPlay]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -173,6 +177,7 @@ export function useHlsVideo({ videoRef, enabled, scope, id, method, onMessage, o
       if (!cancelled) messageRef.current(message);
     };
     const start = () => {
+      if (!autoPlayRef.current) return;
       void video.play().catch((err: unknown) => {
         if (!cancelled && err instanceof DOMException && err.name === 'NotAllowedError') blockedRef.current?.();
       });

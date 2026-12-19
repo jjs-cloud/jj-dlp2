@@ -61,10 +61,12 @@ interface FeedSlideProps {
   onToggleMute: () => void;
   rate: number;
   onToggleRate: () => void;
+  stickyPaused: boolean;
+  onStickyPausedChange: (paused: boolean) => void;
   onAction: (payload: PostsActionPayload) => Promise<void>;
 }
 
-function FeedSlide({ post, active, near, muted, onToggleMute, rate, onToggleRate, onAction }: FeedSlideProps) {
+function FeedSlide({ post, active, near, muted, onToggleMute, rate, onToggleRate, stickyPaused, onStickyPausedChange, onAction }: FeedSlideProps) {
   if (!post) {
     return (
       <section className={`${SLIDE_CLASS} flex items-center justify-center`}>
@@ -81,6 +83,8 @@ function FeedSlide({ post, active, near, muted, onToggleMute, rate, onToggleRate
       onToggleMute={onToggleMute}
       rate={rate}
       onToggleRate={onToggleRate}
+      stickyPaused={stickyPaused}
+      onStickyPausedChange={onStickyPausedChange}
       onAction={onAction}
     />
   );
@@ -93,15 +97,19 @@ interface FeedSlideBodyProps {
   onToggleMute: () => void;
   rate: number;
   onToggleRate: () => void;
+  stickyPaused: boolean;
+  onStickyPausedChange: (paused: boolean) => void;
   onAction: (payload: PostsActionPayload) => Promise<void>;
 }
 
-function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, onAction }: FeedSlideBodyProps) {
+function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, stickyPaused, onStickyPausedChange, onAction }: FeedSlideBodyProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [paused, setPaused] = useState(false);
   const [message, setMessage] = useState('');
   const activeNow = useRef(active);
   activeNow.current = active;
+  const stickyNow = useRef(stickyPaused);
+  stickyNow.current = stickyPaused;
 
   const streamable = canStream(post);
   const isVideo = !post.photo;
@@ -128,6 +136,7 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
     method: streamMethod ?? 'copy',
     onMessage: setMessage,
     onPlayBlocked,
+    autoPlay: !stickyPaused,
   });
 
   useEffect(() => {
@@ -147,6 +156,10 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
     if (!v) return;
     if (active) {
       v.muted = muted;
+      if (stickyNow.current) {
+        setPaused(true);
+        return;
+      }
       if (method !== 'direct') return;
       v.play().catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'NotAllowedError' && activeNow.current) setPaused(true);
@@ -161,9 +174,13 @@ function FeedSlideBody({ post, active, muted, onToggleMute, rate, onToggleRate, 
     const v = videoRef.current;
     if (!v) return;
     if (v.paused) {
+      onStickyPausedChange(false);
       v.muted = muted;
       v.play().catch(() => {});
-    } else v.pause();
+    } else {
+      onStickyPausedChange(true);
+      v.pause();
+    }
   };
 
   const hold = useHold(isVideo && streamable, onToggleRate, HOLD_ZONE_START);
@@ -303,6 +320,7 @@ export function PostFeedViewer({
   const [startIndex] = useState(() => Math.max(0, ids.indexOf(startId)));
   const [active, setActive] = useState(startIndex);
   const [muted, setMuted] = useState(false);
+  const [stickyPaused, setStickyPaused] = useState(false);
   const [rate, setRate] = useState(1);
   const [pill, setPill] = useState<{ id: number; text: string } | null>(null);
   const rateRef = useRef(1);
@@ -445,6 +463,8 @@ export function PostFeedViewer({
             onToggleMute={() => setMuted((m) => !m)}
             rate={rate}
             onToggleRate={toggleRate}
+            stickyPaused={stickyPaused}
+            onStickyPausedChange={setStickyPaused}
             onAction={onAction}
           />
         ))}
