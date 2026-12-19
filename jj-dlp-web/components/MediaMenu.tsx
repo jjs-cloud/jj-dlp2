@@ -9,6 +9,9 @@ interface MediaMenuProps {
   label: string | null;
   muted: boolean;
   onToggleMute: () => void;
+  /** Whether videos start playing automatically. Omit to hide the option. */
+  autoplay?: boolean;
+  onToggleAutoplay?: () => void;
   /** The method in use, or null while it is not known yet. */
   method: Method | null;
   canCopy: boolean;
@@ -38,8 +41,8 @@ function Row({ text, checked, disabled = false, onSelect }: RowProps) {
   );
 }
 
-/** The ellipsis button and its menu: mute, the playback method, and what kind of media is playing. */
-export function MediaMenu({ label, muted, onToggleMute, method, canCopy, onChoose, className = '' }: MediaMenuProps) {
+/** The ellipsis button and its menu: mute, autoplay when supported, the playback method, and what kind of media is playing. */
+export function MediaMenu({ label, muted, onToggleMute, autoplay, onToggleAutoplay, method, canCopy, onChoose, className = '' }: MediaMenuProps) {
   const [open, setOpen] = useState(false);
 
   const pick = (next: Method) => {
@@ -79,6 +82,16 @@ export function MediaMenu({ label, muted, onToggleMute, method, canCopy, onChoos
                 setOpen(false);
               }}
             />
+            {onToggleAutoplay && (
+              <Row
+                text="Autoplay"
+                checked={autoplay === true}
+                onSelect={() => {
+                  onToggleAutoplay();
+                  setOpen(false);
+                }}
+              />
+            )}
             <div className="my-1 h-px bg-white/10" />
             <Row text="Direct" checked={method === 'direct'} disabled={method === null} onSelect={() => pick('direct')} />
             <Row text="HLS Copy" checked={method === 'copy'} disabled={method === null || !canCopy} onSelect={() => pick('copy')} />

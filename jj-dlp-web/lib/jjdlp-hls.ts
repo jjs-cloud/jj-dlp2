@@ -177,7 +177,10 @@ export function useHlsVideo({ videoRef, enabled, scope, id, method, onMessage, o
       if (!cancelled) messageRef.current(message);
     };
     const start = () => {
-      if (!autoPlayRef.current) return;
+      if (!autoPlayRef.current) {
+        say('');
+        return;
+      }
       void video.play().catch((err: unknown) => {
         if (!cancelled && err instanceof DOMException && err.name === 'NotAllowedError') blockedRef.current?.();
       });
