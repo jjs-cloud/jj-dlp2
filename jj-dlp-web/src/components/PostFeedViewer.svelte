@@ -21,6 +21,7 @@
 
   let { ids, startId, posts, onActiveChange, onExit, onAction }: Props = $props();
 
+  const SETTLE_MS = 100;
   const startIndex = untrack(() => Math.max(0, ids.indexOf(startId)));
 
   let scroller: HTMLDivElement | undefined = $state();
@@ -28,7 +29,7 @@
   let muted = $state(false);
   let autoplay = $state(true);
   let stickyPaused = $state(false);
-  let raf = 0;
+  let settleTimer = 0;
   let swipe: { x: number; y: number } | null = null;
 
   const rateToggle = new RateToggle();
@@ -38,7 +39,7 @@
 
   onMount(() => {
     if (scroller) scroller.scrollTop = startIndex * scroller.clientHeight;
-    return () => cancelAnimationFrame(raf);
+    return () => clearTimeout(settleTimer);
   });
 
   $effect(() => {
@@ -50,10 +51,16 @@
     });
   });
 
-  function goTo(idx: number) {
+  function currentIndex(): number {
+    const el = scroller;
+    if (!el || el.clientHeight === 0) return active;
+    return Math.min(ids.length - 1, Math.max(0, Math.round(el.scrollTop / el.clientHeight)));
+  }
+
+  function step(delta: number) {
     const el = scroller;
     if (!el) return;
-    const target = Math.min(ids.length - 1, Math.max(0, idx));
+    const target = Math.min(ids.length - 1, Math.max(0, currentIndex() + delta));
     el.scrollTo({ top: target * el.clientHeight, behavior: 'smooth' });
   }
 
@@ -63,10 +70,10 @@
       onExit();
     } else if (e.key === 'ArrowDown' || e.key === 'PageDown') {
       e.preventDefault();
-      goTo(active + 1);
+      step(1);
     } else if (e.key === 'ArrowUp' || e.key === 'PageUp') {
       e.preventDefault();
-      goTo(active - 1);
+      step(-1);
     }
   }
 
@@ -74,15 +81,13 @@
     if (scroller) scroller.scrollTop = active * scroller.clientHeight;
   }
 
+  // Updates the active slide only once scrolling has stopped.
   function handleScroll() {
-    if (raf) return;
-    raf = requestAnimationFrame(() => {
-      raf = 0;
-      const el = scroller;
-      if (!el || el.clientHeight === 0) return;
-      const idx = Math.min(ids.length - 1, Math.max(0, Math.round(el.scrollTop / el.clientHeight)));
+    clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(() => {
+      const idx = currentIndex();
       if (idx !== active) active = idx;
-    });
+    }, SETTLE_MS);
   }
 
   function handlePointerDown(e: PointerEvent) {
@@ -122,7 +127,7 @@
       <FeedSlide
         post={postMap.get(id) ?? null}
         active={i === active}
-        near={i === active}
+        near={Math.abs(i - active) <= 1}
         {muted}
         onToggleMute={() => (muted = !muted)}
         rate={rateToggle.rate}
@@ -161,7 +166,7 @@
   <div class="pointer-events-none absolute right-4 top-1/2 hidden -translate-y-1/2 flex-col gap-3 md:flex">
     <button
       type="button"
-      onclick={() => goTo(active - 1)}
+      onclick={() => step(-1)}
       disabled={active <= 0}
       aria-label="Previous post"
       class={[RAIL_BTN_CLASS, 'disabled:opacity-30']}
@@ -170,7 +175,7 @@
     </button>
     <button
       type="button"
-      onclick={() => goTo(active + 1)}
+      onclick={() => step(1)}
       disabled={active >= ids.length - 1}
       aria-label="Next post"
       class={[RAIL_BTN_CLASS, 'disabled:opacity-30']}
