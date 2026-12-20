@@ -808,6 +808,14 @@ fn is_false(b: &bool) -> bool {
 }
 
 impl Post {
+    /// How log lines name this post: its file name, else `@account (id)`.
+    pub fn log_label(&self) -> String {
+        match self.file.as_deref().and_then(|f| std::path::Path::new(f).file_name()) {
+            Some(name) => name.to_string_lossy().into_owned(),
+            None => format!("@{} ({})", self.account, self.id),
+        }
+    }
+
     /// When the post was made, else when it was found.
     pub fn sort_time(&self) -> u64 {
         self.posted_at.unwrap_or(self.found_at)

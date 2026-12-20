@@ -1242,14 +1242,7 @@ impl PostsMonitor {
             .iter()
             .filter(|p| !p.starred && p.state == PostState::Ready)
             .filter(|p| limits.get(&p.site_id).is_some_and(|max| now.saturating_sub(p.found_at) >= *max))
-            .map(|p| {
-                let name = p
-                    .file
-                    .as_deref()
-                    .and_then(|f| Path::new(f).file_name())
-                    .map_or_else(|| p.id.clone(), |n| n.to_string_lossy().into_owned());
-                (p.id.clone(), name)
-            })
+            .map(|p| (p.id.clone(), p.log_label()))
             .collect();
         let deleted: Vec<(String, String)> = old.into_iter().filter(|(id, _)| self.trash(id).is_ok()).collect();
         if !deleted.is_empty() {

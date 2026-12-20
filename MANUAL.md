@@ -1295,7 +1295,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - The age is counted from when the post was found, not from when it was posted, so older posts that are found on an account's first check are not deleted at once
     - The file is sent to the recycle bin, in the same way as the **Delete** button of the post card. The post stays in the list as `Not saved`, with its thumbnail, and **Save** downloads it again. The folder it was in is removed when it is left empty
     - Checked about once an hour, and right after the site's settings are saved
-- Log tab - One message is written when files have been deleted (see [Log tab](#log-tab))
+- Log tab - One message is written for each file that is deleted, with the file name (example: `Posts: auto-deleted clip.mp4 (unstarred post)`). A post with no recorded file is shown as `@<username> (<post id>)` instead of a file name (see [Log tab](#log-tab))
 
 ### Auto-download limits
 
@@ -2279,7 +2279,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - **Refresh** - Reads the folders again. The list is read when the page opens, and does not refresh by itself except while a Fixup runs
     - **Delete** - Sends the file to the recycle bin, without a popup. The first tap changes the button to **Delete?** with a solid red color, and a second tap within 4 seconds deletes the file. Tapping **Fixup** or closing the menu cancels it. It is not available while the file has a Fixup running. The folder the file was in is left as it is, and the file is not deleted permanently. A file that is still being recorded may be refused by the system, and then the reason is shown above the list. The deletion is added to the log as `[WebUI <address of the browser>] Moved to recycle bin: <file name>`
     - Changes - The page cannot move or trim files. Only Fixup and **Delete** change files
-- Every action made on the Posts page is added to the log as `[WebUI <address of the browser>] <what was done>`
+- Every action made on the Posts page is added to the log as `[WebUI <address of the browser>] <what was done>`. An action on a single post ends with the post's file name (example: `[WebUI 192.168.1.57] Starred post: clip.mp4`), or with `@<username> (<post id>)` when the post has no file (example: `[WebUI 192.168.1.53] Dismissed post: @skye.binxy (1234567891234)`)
     - Marking a post opened or viewed is not added to the log
 - Changing the port, the username or the password restarts the server at once. Switching it off closes the port
 - A request from another site's page is refused, and a request body over 64 KB is refused
@@ -2481,7 +2481,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - posts whose automatic download is skipped for being over the size limit or the time limit
 - accounts whose check fails or changes
 - accounts whose ID lookup from a video URL fails
-- posts whose files are deleted by auto-delete
+- posts whose files are deleted by auto-delete, one message for each file, with the file name
 - posts whose stream link cannot be found, or whose player cannot be started
 - Files tab jobs that finish, fail or are cancelled
 - update checks that fail

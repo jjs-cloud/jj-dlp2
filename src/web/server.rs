@@ -807,6 +807,10 @@ fn posts_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionEr
             .ok_or_else(|| bad(400, "missing ids array"))
     };
 
+    // Named before the command is sent, because a delete clears the post's file name.
+    let target = get_str("id").map(|id| {
+        ctx.shared.lock().posts.iter().find(|p| p.id == id).map_or_else(|| id.clone(), Post::log_label)
+    });
     let message = match action {
         "check_now" => {
             ctx.client.send(PolicyCommand::Posts(PostsCommand::CheckNow));
@@ -912,7 +916,11 @@ fn posts_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionEr
         _ => return Err(bad(400, "unsupported posts action")),
     };
     if !matches!(action, "set_viewed" | "set_opened") {
-        ctx.client.send(PolicyCommand::WebLog(format!("[WebUI {ip}] {message}")));
+        let line = match target {
+            Some(t) => format!("[WebUI {ip}] {message}: {t}"),
+            None => format!("[WebUI {ip}] {message}"),
+        };
+        ctx.client.send(PolicyCommand::WebLog(line));
     }
     Ok(message)
 }
