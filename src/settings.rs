@@ -1,6 +1,6 @@
 //! Locating, loading and saving the config files in the OS-recommended config directory.
 
-use crate::api::{DEFAULT_NEXT_WEB_PORT, DEFAULT_WEB_PORT, GlobalNotify, NextWebConfig, Players, Settings, Site, StartupDelay, Streamer, WebConfig};
+use crate::api::{DEFAULT_WEB_PORT, GlobalNotify, Players, Settings, Site, StartupDelay, Streamer, WebConfig};
 use directories::{ProjectDirs, UserDirs};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -60,21 +60,12 @@ struct Globals {
     #[serde(default)]
     notifications: GlobalNotify,
     #[serde(default)]
-    web_ui: bool,
-    #[serde(default = "default_web_port")]
-    web_ui_port: u16,
-    #[serde(default)]
-    web_ui_user: String,
-    /// Salted password hash, never the password itself.
-    #[serde(default)]
-    web_ui_pass: String,
-    #[serde(default)]
     web_gui: bool,
-    #[serde(default = "default_next_web_port")]
+    #[serde(default = "default_web_port")]
     web_gui_port: u16,
     #[serde(default)]
     web_gui_user: String,
-    /// Salted password hash for the mirrored Svelte Web UI, never the password itself.
+    /// Salted password hash, never the password itself.
     #[serde(default)]
     web_gui_pass: String,
     #[serde(default)]
@@ -91,10 +82,6 @@ struct Globals {
 
 fn default_web_port() -> u16 {
     DEFAULT_WEB_PORT
-}
-
-fn default_next_web_port() -> u16 {
-    DEFAULT_NEXT_WEB_PORT
 }
 
 /// Contents of state.json.
@@ -176,16 +163,10 @@ pub fn try_load() -> Result<Settings, String> {
         max_recordings: globals.max_recordings,
         notifications: globals.notifications,
         web: WebConfig {
-            enabled: globals.web_ui,
-            port: globals.web_ui_port,
-            user: globals.web_ui_user,
-            pass_hash: globals.web_ui_pass,
-            next: NextWebConfig {
-                enabled: globals.web_gui,
-                port: globals.web_gui_port,
-                user: globals.web_gui_user,
-                pass_hash: globals.web_gui_pass,
-            },
+            enabled: globals.web_gui,
+            port: globals.web_gui_port,
+            user: globals.web_gui_user,
+            pass_hash: globals.web_gui_pass,
         },
         startup_delay: StartupDelay { live: globals.delay_live_startup, posts: globals.delay_posts_startup },
         players: Players { video: globals.video_player, image: globals.image_player },
@@ -244,14 +225,10 @@ pub fn save(settings: &Settings) -> std::io::Result<()> {
         default_output_dir: settings.default_output_dir.clone(),
         max_recordings: settings.max_recordings,
         notifications: settings.notifications.clone(),
-        web_ui: settings.web.enabled,
-        web_ui_port: settings.web.port,
-        web_ui_user: settings.web.user.clone(),
-        web_ui_pass: settings.web.pass_hash.clone(),
-        web_gui: settings.web.next.enabled,
-        web_gui_port: settings.web.next.port,
-        web_gui_user: settings.web.next.user.clone(),
-        web_gui_pass: settings.web.next.pass_hash.clone(),
+        web_gui: settings.web.enabled,
+        web_gui_port: settings.web.port,
+        web_gui_user: settings.web.user.clone(),
+        web_gui_pass: settings.web.pass_hash.clone(),
         delay_live_startup: settings.startup_delay.live,
         delay_posts_startup: settings.startup_delay.posts,
         video_player: settings.players.video.clone(),

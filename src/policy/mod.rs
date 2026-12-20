@@ -1,7 +1,7 @@
 //! Policy layer: owns the config files, applies edits, tells the engine to reload and decides when it records.
 
 use crate::api::{
-    now_secs, CheckEvery, Command, Control, EngineClient, Event, FolderLayout, GlobalNotify, NextWebConfig, Players, ProcessInfo, Quality, RecorderId, RecorderState,
+    now_secs, CheckEvery, Command, Control, EngineClient, Event, FolderLayout, GlobalNotify, Players, ProcessInfo, Quality, RecorderId, RecorderState,
     Settings, Site, SiteId, StartupDelay, StreamChecker, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, LOG_HISTORY_MAX,
 };
 use crate::engine::{logfile, EngineParts};
@@ -224,8 +224,6 @@ pub enum PolicyCommand {
     SetLogNew(bool),
     /// Saves the web UI settings and restarts its server; a `None` or blank password keeps the saved one.
     SetWebConfig { enabled: bool, port: u16, user: String, new_password: Option<String> },
-    /// Saves the mirrored Svelte web UI settings and restarts its server; a `None` or blank password keeps the saved one.
-    SetNextWebConfig { enabled: bool, port: u16, user: String, new_password: Option<String> },
     /// Adds a line to the log on behalf of the web UI.
     WebLog(String),
     OpenConfigDir,
@@ -283,8 +281,6 @@ pub enum PolicyEvent {
     Posts(posts::PostsEvent),
     /// What the web UI server is doing; sent when it changes.
     Web(crate::web::WebStatus),
-    /// What the mirrored Svelte web UI server is doing; sent when it changes.
-    NextWeb(crate::web::WebStatus),
 }
 
 /// Updater state changes reported to front ends.
@@ -436,7 +432,6 @@ struct Policy {
     posts: posts::PostsMonitor,
     web: crate::web::Web,
     web_status: crate::web::WebStatus,
-    next_web_status: crate::web::WebStatus,
     /// Lets the web server send commands back to this layer.
     web_client: Option<PolicyClient>,
 }
@@ -508,7 +503,6 @@ impl Policy {
             posts,
             web: crate::web::Web::new(),
             web_status: crate::web::WebStatus::Off,
-            next_web_status: crate::web::WebStatus::Off,
             web_client: None,
         }
     }
@@ -542,7 +536,6 @@ impl Policy {
         }
         self.emit_settings();
         self.web_apply();
-        self.next_web_apply();
         self.emit_update_config();
         self.emit_live();
         self.emit_skips();
@@ -1912,7 +1905,6 @@ impl Policy {
                 self.emit_warnings();
                 self.emit_stalls();
                 self.emit(PolicyEvent::Web(self.web_status.clone()));
-                self.emit(PolicyEvent::NextWeb(self.next_web_status.clone()));
                 if let Some(a) = &self.available {
                     self.emit(PolicyEvent::Update(UpdateEvent::Available { version: a.version.clone(), is_rc: a.is_rc }));
                 }
@@ -2113,9 +2105,6 @@ impl Policy {
             PolicyCommand::SetWebConfig { enabled, port, user, new_password } => {
                 self.set_web_config(enabled, port, user, new_password);
             }
-            PolicyCommand::SetNextWebConfig { enabled, port, user, new_password } => {
-                self.set_next_web_config(enabled, port, user, new_password);
-            }
             PolicyCommand::WebLog(line) => self.log(line),
             PolicyCommand::Shutdown => self.begin_shutdown(),
         }
@@ -2128,7 +2117,6 @@ impl Policy {
             port: port.max(1),
             user: user.trim().to_string(),
             pass_hash: self.settings.web.pass_hash.clone(),
-            next: self.settings.web.next.clone(),
         };
         if let Some(pw) = new_password.filter(|p| !p.is_empty()) {
             match crate::web::hash_password(&pw) {
@@ -2145,31 +2133,6 @@ impl Policy {
             self.emit_settings();
         }
         self.web_apply();
-    }
-
-    /// Saves new mirrored Svelte web UI settings and restarts its server to match.
-    fn set_next_web_config(&mut self, enabled: bool, port: u16, user: String, new_password: Option<String>) {
-        let mut next = NextWebConfig {
-            enabled,
-            port: port.max(1),
-            user: user.trim().to_string(),
-            pass_hash: self.settings.web.next.pass_hash.clone(),
-        };
-        if let Some(pw) = new_password.filter(|p| !p.is_empty()) {
-            match crate::web::hash_password(&pw) {
-                Some(hash) => next.pass_hash = hash,
-                None => {
-                    self.log("Svelte Web UI: could not set the password (no random source)");
-                    return;
-                }
-            }
-        }
-        if next != self.settings.web.next {
-            self.settings.web.next = next;
-            self.save();
-            self.emit_settings();
-        }
-        self.next_web_apply();
     }
 
     /// Starts, stops or restarts the web server to match the saved settings, and reports the result.
@@ -2194,30 +2157,6 @@ impl Policy {
         }
         self.web_status = status.clone();
         self.emit(PolicyEvent::Web(status));
-    }
-
-    /// Starts, stops or restarts the mirrored Svelte web server to match the saved settings, and reports the result.
-    fn next_web_apply(&mut self) {
-        let Some(client) = self.web_client.clone() else { return };
-        let status = self.web.apply_next(&self.settings.web.next, &self.settings, &client);
-        if status == self.next_web_status {
-            return;
-        }
-        match &status {
-            crate::web::WebStatus::Running { port } => {
-                let host = crate::web::local_ip().unwrap_or_else(|| "localhost".into());
-                self.log(format!("Svelte Web UI running at http://{host}:{port}"));
-            }
-            crate::web::WebStatus::Failed(e) => self.log(format!("Svelte Web UI could not start: {e}")),
-            crate::web::WebStatus::NoLogin => self.log("Svelte Web UI is on but needs a username and a password"),
-            crate::web::WebStatus::Off => {
-                if matches!(self.next_web_status, crate::web::WebStatus::Running { .. }) {
-                    self.log("Svelte Web UI stopped");
-                }
-            }
-        }
-        self.next_web_status = status.clone();
-        self.emit(PolicyEvent::NextWeb(status));
     }
 }
 

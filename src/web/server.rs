@@ -1,7 +1,6 @@
-//! The HTTP listener: authentication, routing and the JSON/media API for legacy and Svelte Web UIs.
+//! The HTTP listener: authentication, routing and the JSON/media API for the Svelte Web UI.
 
 use super::auth::{self, Sessions, SESSION_TTL};
-use super::page::{INDEX_HTML, MANIFEST_JSON};
 use super::state::Shared;
 use crate::api::{now_secs, CheckPriority, SiteKey};
 use crate::policy::posts::{Post, PostState, PostsCommand, Preset};
@@ -29,39 +28,19 @@ const POSTS_PLAY_PREFIX: &str = "/api/posts/play/";
 const SECURITY_HEADERS: [(&str, &str); 3] =
     [("X-Frame-Options", "DENY"), ("Content-Security-Policy", "frame-ancestors 'none'"), ("Referrer-Policy", "no-referrer")];
 
-/// Selects which surface a listener serves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ServerMode {
-    /// Built-in mobile HTML page for Livestreams.
-    Legacy,
-    /// JSON + media API for the mirrored Svelte Web GUI (Livestreams, Posts and Files).
-    NextGui,
-}
+/// The session cookie name.
+const COOKIE_NAME: &str = "jj_dlp_gui_session";
 
-/// The session cookie name; each listener has its own so both can share one host.
-fn cookie_name(mode: ServerMode) -> &'static str {
-    match mode {
-        ServerMode::Legacy => "jj_dlp_session",
-        ServerMode::NextGui => "jj_dlp_gui_session",
-    }
-}
+/// The largest JSON request body the listener accepts.
+const MAX_BODY: usize = 65_536;
 
 /// The Set-Cookie value that starts a session.
-fn session_cookie(mode: ServerMode, token: &str) -> String {
-    format!("{}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}", cookie_name(mode))
-}
-
-/// The largest JSON request body a listener accepts.
-fn max_body(mode: ServerMode) -> usize {
-    match mode {
-        ServerMode::Legacy => 4_096,
-        ServerMode::NextGui => 65_536,
-    }
+fn session_cookie(token: &str) -> String {
+    format!("{COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL}")
 }
 
 /// Everything a request handler needs.
 pub struct Ctx {
-    pub mode: ServerMode,
     pub shared: Arc<Shared>,
     pub sessions: Arc<Sessions>,
     pub user: String,
@@ -95,17 +74,13 @@ impl Drop for Inflight {
 /// Binds every interface on `port` and serves requests on background threads.
 pub fn spawn(port: u16, ctx: Ctx) -> Result<Listener, String> {
     let server = Server::http(("0.0.0.0", port)).map_err(|e| e.to_string())?;
-    let name = match ctx.mode {
-        ServerMode::Legacy => "web-ui",
-        ServerMode::NextGui => "web-next-ui",
-    };
     let ctx = Arc::new(ctx);
     let stop = Arc::new(AtomicBool::new(false));
     let flag = stop.clone();
     let inflight = Arc::new(AtomicUsize::new(0));
     let media_inflight = Arc::new(AtomicUsize::new(0));
     let thread = std::thread::Builder::new()
-        .name(name.into())
+        .name("web-ui".into())
         .spawn(move || {
             while !flag.load(Ordering::Relaxed) {
                 match server.recv_timeout(Duration::from_millis(250)) {
@@ -201,7 +176,7 @@ fn handle(mut req: Request, ctx: &Ctx) {
     let range_header = header_of(&req, "range");
     let body_len = req.body_length();
 
-    let has_session = cookie.as_deref().and_then(|c| session_token(c, cookie_name(ctx.mode))).is_some_and(|t| ctx.sessions.validate(&t));
+    let has_session = cookie.as_deref().and_then(|c| session_token(c, COOKIE_NAME)).is_some_and(|t| ctx.sessions.validate(&t));
     let basic_ok = !has_session
         && auth_header
             .as_deref()
@@ -211,182 +186,153 @@ fn handle(mut req: Request, ctx: &Ctx) {
         return require_auth(req);
     }
 
-    match ctx.mode {
-        ServerMode::Legacy => match (method, path.as_str()) {
-            (Method::Get, "/" | "/index.html") => {
-                let mut extra = Vec::new();
-                if !has_session {
-                    if let Some(token) = ctx.sessions.create() {
-                        extra.push(("Set-Cookie", session_cookie(ctx.mode, &token)));
-                    }
-                }
-                send(req, 200, INDEX_HTML.as_bytes().to_vec(), "text/html; charset=utf-8", &extra);
-            }
-            (Method::Get, "/manifest.json") => send(req, 200, MANIFEST_JSON.as_bytes().to_vec(), "application/manifest+json", &[]),
-            (Method::Get, "/api/status") => send_json(req, 200, status_json(&ctx.shared)),
-            (Method::Post, "/api/streamer") => {
-                if !same_origin(&host, &origin) {
-                    return json_error(req, 403, "cross-origin request rejected");
-                }
-                let payload = match read_json_body(&mut req, body_len, max_body(ctx.mode)) {
-                    Ok(v) => v,
-                    Err((status, message)) => return json_error(req, status, message),
-                };
-                match streamer_action(ctx, &payload, &ip) {
-                    Ok(message) => send_json(req, 200, json!({ "ok": true, "message": message })),
-                    Err((status, message)) => json_error(req, status, &message),
+    match (method, path.as_str()) {
+        (Method::Get, "/api/posts/health") => {
+            send_json(req, 200, json!({
+                "ok": true,
+                "app": "jj-dlp-next-api",
+                "version": 1,
+                "static_ready": super::static_ready(),
+            }));
+        }
+        (Method::Get, "/api/posts/status") => {
+            let mut extra = Vec::new();
+            if !has_session {
+                if let Some(token) = ctx.sessions.create() {
+                    extra.push(("Set-Cookie", session_cookie(&token)));
                 }
             }
-            _ => send(req, 404, b"not found".to_vec(), "text/plain", &[]),
-        },
-        ServerMode::NextGui => match (method, path.as_str()) {
-            (Method::Get, "/api/posts/health") => {
-                send_json(req, 200, json!({
-                    "ok": true,
-                    "app": "jj-dlp-next-api",
-                    "version": 1,
-                    "static_ready": super::next_static_ready(),
-                }));
+            send_json_with(req, 200, posts_status_json(&ctx.shared), &extra);
+        }
+        (Method::Post, "/api/posts/action") => {
+            if !same_origin(&host, &origin) {
+                return json_error(req, 403, "cross-origin request rejected");
             }
-            (Method::Get, "/api/posts/status") => {
-                let mut extra = Vec::new();
-                if !has_session {
-                    if let Some(token) = ctx.sessions.create() {
-                        extra.push(("Set-Cookie", session_cookie(ctx.mode, &token)));
-                    }
-                }
-                send_json_with(req, 200, posts_status_json(&ctx.shared), &extra);
+            let payload = match read_json_body(&mut req, body_len, MAX_BODY) {
+                Ok(v) => v,
+                Err((status, message)) => return json_error(req, status, message),
+            };
+            match posts_action(ctx, &payload, &ip) {
+                Ok(message) => send_json(req, 200, json!({ "ok": true, "message": message })),
+                Err((status, message)) => json_error(req, status, &message),
             }
-            (Method::Post, "/api/posts/action") => {
-                if !same_origin(&host, &origin) {
-                    return json_error(req, 403, "cross-origin request rejected");
-                }
-                let payload = match read_json_body(&mut req, body_len, max_body(ctx.mode)) {
-                    Ok(v) => v,
-                    Err((status, message)) => return json_error(req, status, message),
-                };
-                match posts_action(ctx, &payload, &ip) {
-                    Ok(message) => send_json(req, 200, json!({ "ok": true, "message": message })),
-                    Err((status, message)) => json_error(req, status, &message),
+        }
+        (Method::Get, "/api/live/status") => {
+            let mut extra = Vec::new();
+            if !has_session {
+                if let Some(token) = ctx.sessions.create() {
+                    extra.push(("Set-Cookie", session_cookie(&token)));
                 }
             }
-            (Method::Get, "/api/live/status") => {
-                let mut extra = Vec::new();
-                if !has_session {
-                    if let Some(token) = ctx.sessions.create() {
-                        extra.push(("Set-Cookie", session_cookie(ctx.mode, &token)));
-                    }
-                }
-                send_json_with(req, 200, super::live::live_status_json(&ctx.shared), &extra);
+            send_json_with(req, 200, super::live::live_status_json(&ctx.shared), &extra);
+        }
+        (Method::Post, "/api/live/action") => {
+            if !same_origin(&host, &origin) {
+                return json_error(req, 403, "cross-origin request rejected");
             }
-            (Method::Post, "/api/live/action") => {
-                if !same_origin(&host, &origin) {
-                    return json_error(req, 403, "cross-origin request rejected");
-                }
-                let payload = match read_json_body(&mut req, body_len, max_body(ctx.mode)) {
-                    Ok(v) => v,
-                    Err((status, message)) => return json_error(req, status, message),
-                };
-                match super::live::live_action(ctx, &payload, &ip) {
-                    Ok(message) => send_json(req, 200, json!({ "ok": true, "message": message })),
-                    Err((status, message)) => json_error(req, status, &message),
-                }
+            let payload = match read_json_body(&mut req, body_len, MAX_BODY) {
+                Ok(v) => v,
+                Err((status, message)) => return json_error(req, status, message),
+            };
+            match super::live::live_action(ctx, &payload, &ip) {
+                Ok(message) => send_json(req, 200, json!({ "ok": true, "message": message })),
+                Err((status, message)) => json_error(req, status, &message),
             }
-            (Method::Get, "/api/files/list") => {
-                let mut extra = Vec::new();
-                if !has_session {
-                    if let Some(token) = ctx.sessions.create() {
-                        extra.push(("Set-Cookie", session_cookie(ctx.mode, &token)));
-                    }
-                }
-                send_json_with(req, 200, super::files::list_json(&ctx.shared), &extra);
-            }
-            (Method::Post, "/api/files/action") => {
-                if !same_origin(&host, &origin) {
-                    return json_error(req, 403, "cross-origin request rejected");
-                }
-                let payload = match read_json_body(&mut req, body_len, max_body(ctx.mode)) {
-                    Ok(v) => v,
-                    Err((status, message)) => return json_error(req, status, message),
-                };
-                match super::files::files_action(ctx, &payload, &ip) {
-                    Ok(message) => send_json(req, 200, json!({ "ok": true, "message": message })),
-                    Err((status, message)) => json_error(req, status, &message),
+        }
+        (Method::Get, "/api/files/list") => {
+            let mut extra = Vec::new();
+            if !has_session {
+                if let Some(token) = ctx.sessions.create() {
+                    extra.push(("Set-Cookie", session_cookie(&token)));
                 }
             }
-            (Method::Get, p) if p.starts_with(FILES_MEDIA_PREFIX) => {
-                let id = p.strip_prefix(FILES_MEDIA_PREFIX).unwrap_or("");
-                let Some(file) = super::files::resolve(&ctx.shared, id) else {
-                    return send(req, 404, b"media file not found".to_vec(), "text/plain", &[]);
-                };
-                let mime = mime_for_path(&file);
-                serve_file(req, &file, mime, range_header.as_deref());
+            send_json_with(req, 200, super::files::list_json(&ctx.shared), &extra);
+        }
+        (Method::Post, "/api/files/action") => {
+            if !same_origin(&host, &origin) {
+                return json_error(req, 403, "cross-origin request rejected");
             }
-            (Method::Get, p) if p.starts_with(FILES_PLAY_PREFIX) => {
-                let id = p.strip_prefix(FILES_PLAY_PREFIX).unwrap_or("");
-                send_play_info(req, super::files::resolve(&ctx.shared, id));
+            let payload = match read_json_body(&mut req, body_len, MAX_BODY) {
+                Ok(v) => v,
+                Err((status, message)) => return json_error(req, status, message),
+            };
+            match super::files::files_action(ctx, &payload, &ip) {
+                Ok(message) => send_json(req, 200, json!({ "ok": true, "message": message })),
+                Err((status, message)) => json_error(req, status, &message),
             }
-            (Method::Get, p) if p.starts_with(POSTS_PLAY_PREFIX) => {
-                let id = percent_decode(p.strip_prefix(POSTS_PLAY_PREFIX).unwrap_or(""));
-                send_play_info(req, post_file(&ctx.shared, &id));
+        }
+        (Method::Get, p) if p.starts_with(FILES_MEDIA_PREFIX) => {
+            let id = p.strip_prefix(FILES_MEDIA_PREFIX).unwrap_or("");
+            let Some(file) = super::files::resolve(&ctx.shared, id) else {
+                return send(req, 404, b"media file not found".to_vec(), "text/plain", &[]);
+            };
+            let mime = mime_for_path(&file);
+            serve_file(req, &file, mime, range_header.as_deref());
+        }
+        (Method::Get, p) if p.starts_with(FILES_PLAY_PREFIX) => {
+            let id = p.strip_prefix(FILES_PLAY_PREFIX).unwrap_or("");
+            send_play_info(req, super::files::resolve(&ctx.shared, id));
+        }
+        (Method::Get, p) if p.starts_with(POSTS_PLAY_PREFIX) => {
+            let id = percent_decode(p.strip_prefix(POSTS_PLAY_PREFIX).unwrap_or(""));
+            send_play_info(req, post_file(&ctx.shared, &id));
+        }
+        (Method::Get, p) if p.starts_with(FILES_HLS_PREFIX) => {
+            let rest = p.strip_prefix(FILES_HLS_PREFIX).unwrap_or("");
+            serve_hls(req, rest, "files", &|id| super::files::resolve(&ctx.shared, id));
+        }
+        (Method::Get, p) if p.starts_with(POSTS_HLS_PREFIX) => {
+            let rest = p.strip_prefix(POSTS_HLS_PREFIX).unwrap_or("");
+            serve_hls(req, rest, "posts", &|id| post_file(&ctx.shared, id));
+        }
+        (Method::Post, "/api/hls/stop") => {
+            if !same_origin(&host, &origin) {
+                return json_error(req, 403, "cross-origin request rejected");
             }
-            (Method::Get, p) if p.starts_with(FILES_HLS_PREFIX) => {
-                let rest = p.strip_prefix(FILES_HLS_PREFIX).unwrap_or("");
-                serve_hls(req, rest, "files", &|id| super::files::resolve(&ctx.shared, id));
-            }
-            (Method::Get, p) if p.starts_with(POSTS_HLS_PREFIX) => {
-                let rest = p.strip_prefix(POSTS_HLS_PREFIX).unwrap_or("");
-                serve_hls(req, rest, "posts", &|id| post_file(&ctx.shared, id));
-            }
-            (Method::Post, "/api/hls/stop") => {
-                if !same_origin(&host, &origin) {
-                    return json_error(req, 403, "cross-origin request rejected");
+            let payload = match read_json_body(&mut req, body_len, MAX_BODY) {
+                Ok(v) => v,
+                Err((status, message)) => return json_error(req, status, message),
+            };
+            let scope = payload.get("scope").and_then(Value::as_str).unwrap_or("");
+            let id = payload.get("id").and_then(Value::as_str).unwrap_or("");
+            let method = payload.get("method").and_then(Value::as_str).and_then(super::hls::Method::parse_stream);
+            let Some(method) = method.filter(|_| matches!(scope, "files" | "posts") && !id.is_empty()) else {
+                return json_error(req, 400, "bad request");
+            };
+            super::hls::stop(&format!("{scope}:{id}:{}", method.as_str()));
+            send_json(req, 200, json!({ "ok": true }));
+        }
+        (Method::Get, p) if p.starts_with("/api/posts/thumb/") => {
+            let raw_id = p.strip_prefix("/api/posts/thumb/").unwrap_or("");
+            let id = percent_decode(raw_id);
+            let path = {
+                let snap = ctx.shared.lock();
+                snap.posts.iter().find(|post| post.id == id).map(Post::thumb_path)
+            };
+            let Some(thumb) = path.filter(|f| f.is_file()) else {
+                return send(req, 404, b"thumbnail not found".to_vec(), "text/plain", &[]);
+            };
+            serve_file(req, &thumb, "image/jpeg", None);
+        }
+        (Method::Get, p) if p.starts_with("/api/posts/media/") => {
+            let raw_id = p.strip_prefix("/api/posts/media/").unwrap_or("");
+            let id = percent_decode(raw_id);
+            let Some(path) = post_file(&ctx.shared, &id) else {
+                return send(req, 404, b"media file not found".to_vec(), "text/plain", &[]);
+            };
+            let mime = mime_for_path(&path);
+            serve_file(req, &path, mime, range_header.as_deref());
+        }
+        (Method::Get, p) => {
+            let mut extra = Vec::new();
+            if !has_session && (p == "/" || p == "/index.html") {
+                if let Some(token) = ctx.sessions.create() {
+                    extra.push(("Set-Cookie", session_cookie(&token)));
                 }
-                let payload = match read_json_body(&mut req, body_len, max_body(ctx.mode)) {
-                    Ok(v) => v,
-                    Err((status, message)) => return json_error(req, status, message),
-                };
-                let scope = payload.get("scope").and_then(Value::as_str).unwrap_or("");
-                let id = payload.get("id").and_then(Value::as_str).unwrap_or("");
-                let method = payload.get("method").and_then(Value::as_str).and_then(super::hls::Method::parse_stream);
-                let Some(method) = method.filter(|_| matches!(scope, "files" | "posts") && !id.is_empty()) else {
-                    return json_error(req, 400, "bad request");
-                };
-                super::hls::stop(&format!("{scope}:{id}:{}", method.as_str()));
-                send_json(req, 200, json!({ "ok": true }));
             }
-            (Method::Get, p) if p.starts_with("/api/posts/thumb/") => {
-                let raw_id = p.strip_prefix("/api/posts/thumb/").unwrap_or("");
-                let id = percent_decode(raw_id);
-                let path = {
-                    let snap = ctx.shared.lock();
-                    snap.posts.iter().find(|post| post.id == id).map(Post::thumb_path)
-                };
-                let Some(thumb) = path.filter(|f| f.is_file()) else {
-                    return send(req, 404, b"thumbnail not found".to_vec(), "text/plain", &[]);
-                };
-                serve_file(req, &thumb, "image/jpeg", None);
-            }
-            (Method::Get, p) if p.starts_with("/api/posts/media/") => {
-                let raw_id = p.strip_prefix("/api/posts/media/").unwrap_or("");
-                let id = percent_decode(raw_id);
-                let Some(path) = post_file(&ctx.shared, &id) else {
-                    return send(req, 404, b"media file not found".to_vec(), "text/plain", &[]);
-                };
-                let mime = mime_for_path(&path);
-                serve_file(req, &path, mime, range_header.as_deref());
-            }
-            (Method::Get, p) => {
-                let mut extra = Vec::new();
-                if !has_session && (p == "/" || p == "/index.html") {
-                    if let Some(token) = ctx.sessions.create() {
-                        extra.push(("Set-Cookie", session_cookie(ctx.mode, &token)));
-                    }
-                }
-                serve_next_static(req, p, &extra);
-            }
-            _ => send(req, 404, b"not found".to_vec(), "text/plain", &[]),
-        },
+            serve_next_static(req, p, &extra);
+        }
+        _ => send(req, 404, b"not found".to_vec(), "text/plain", &[]),
     }
 }
 
@@ -496,7 +442,7 @@ fn resolve_static_target(root: &Path, req_path: &str) -> Option<(PathBuf, u16)> 
 }
 
 fn serve_next_static(req: Request, req_path: &str, extra: &[(&str, String)]) {
-    let Some(root) = super::next_web_dir() else {
+    let Some(root) = super::web_dir() else {
         if req_path == "/" || req_path == "/index.html" {
             let html = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>jj-dlp Web UI</title><style>body{font-family:system-ui,sans-serif;background:#0b0f17;color:#e5edf7;margin:0;padding:24px;line-height:1.5}main{max-width:560px;margin:40px auto;background:#131a26;border:1px solid #263248;border-radius:14px;padding:20px}code{background:#090d14;padding:2px 6px;border-radius:6px}</style></head><body><main><h2>jj-dlp Svelte Web UI API is running</h2><p>Static web bundle not found on this PC yet.</p><p>Build the Svelte app with <code>npm run build</code> and copy the generated <code>out/</code> folder contents into <code>bin/web-gui/</code> next to the <code>jj-dlp</code> executable, then refresh this page.</p></main></body></html>"#;
             return send(req, 200, html.as_bytes().to_vec(), "text/html; charset=utf-8", extra);
@@ -677,47 +623,6 @@ fn serve_file(req: Request, path: &Path, content_type: &str, range_header: Optio
         }
     }
     let _ = req.respond(resp);
-}
-
-/// The streamer lists and log lines in the shape the legacy page reads.
-fn status_json(shared: &Shared) -> Value {
-    let snap = shared.lock();
-    let now = now_secs();
-    let sites: Vec<Value> = snap
-        .sites
-        .iter()
-        .map(|site| {
-            let mut rows: Vec<_> = snap
-                .streamers
-                .iter()
-                .filter(|s| s.site_id == site.id)
-                .map(|s| (s, snap.statuses.get(&s.id).copied().unwrap_or_default()))
-                .collect();
-            rows.sort_by_key(|(s, st)| (!s.enabled, !st.recording, !(s.enabled && st.live), s.name.to_lowercase()));
-            let streamers: Vec<Value> = rows
-                .iter()
-                .map(|(s, st)| {
-                    let live = s.enabled && st.live;
-                    let duration = snap.live_since.get(&s.id).filter(|_| live || st.recording).map(|t| now.saturating_sub(*t));
-                    json!({
-                        "id": s.id,
-                        "name": s.name,
-                        "live": live,
-                        "recording": st.recording,
-                        "disabled": !s.enabled,
-                        "duration_s": duration,
-                    })
-                })
-                .collect();
-            json!({
-                "id": site.id,
-                "name": site.name,
-                "can_add": !site.url_template.trim().is_empty(),
-                "streamers": streamers,
-            })
-        })
-        .collect();
-    json!({ "generated_at": now, "sites": sites, "log": snap.log.iter().collect::<Vec<_>>() })
 }
 
 fn post_state_str(s: PostState) -> &'static str {
@@ -1007,12 +912,12 @@ fn posts_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionEr
         _ => return Err(bad(400, "unsupported posts action")),
     };
     if !matches!(action, "set_viewed" | "set_opened") {
-        ctx.client.send(PolicyCommand::WebLog(format!("[SvelteWebUI {ip}] {message}")));
+        ctx.client.send(PolicyCommand::WebLog(format!("[WebUI {ip}] {message}")));
     }
     Ok(message)
 }
 
-/// Checks an add, enable, disable or remove request and sends it to the policy layer (legacy Web UI).
+/// Checks an add, enable, disable or remove request and sends it to the policy layer.
 pub(super) fn streamer_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionError> {
     let action = payload.get("action").and_then(Value::as_str).unwrap_or("");
     let message = match action {
@@ -1078,11 +983,11 @@ mod tests {
 
     #[test]
     fn origin_must_match_host() {
-        assert!(same_origin("192.168.1.5:8765", ""));
-        assert!(same_origin("192.168.1.5:8765", "http://192.168.1.5:8765"));
-        assert!(same_origin("192.168.1.5:8765", "http://192.168.1.5:8765/page"));
-        assert!(!same_origin("192.168.1.5:8765", "http://evil.example"));
-        assert!(!same_origin("192.168.1.5:8765", "null"));
+        assert!(same_origin("192.168.1.5:8766", ""));
+        assert!(same_origin("192.168.1.5:8766", "http://192.168.1.5:8766"));
+        assert!(same_origin("192.168.1.5:8766", "http://192.168.1.5:8766/page"));
+        assert!(!same_origin("192.168.1.5:8766", "http://evil.example"));
+        assert!(!same_origin("192.168.1.5:8766", "null"));
     }
 
     #[test]

@@ -168,11 +168,11 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - If ffmpeg is missing, jj-dlp shows a setup notice with the command to install it (see [Setup notices](#setup-notices))
     - The Files tab runs ffmpeg for Fixup, Trim and Move, and only looks for it on your `PATH` (see [Files tab](#files-tab))
     - The Posts tab runs ffmpeg from your `PATH` to make a thumbnail for a downloaded post that has no preview image (see [Posts](#posts))
-    - The Files page of the Svelte web page runs ffmpeg to play a recording that is still being written, or that is in the MPEG-TS format (see [Web UI](#web-ui))
+    - The Files page of the web page runs ffmpeg to play a recording that is still being written, or that is in the MPEG-TS format (see [Web UI](#web-ui))
 - ffprobe - Comes with ffmpeg, and is used to read the resolution and frame rate of a recording (see [Resolution](#resolution))
     - If ffprobe is not on your `PATH`, no resolution is shown and a message is written to the Log tab
     - Upgrade quality needs ffprobe to read the recording (see [Upgrade quality](#upgrade-quality))
-    - The Files page of the Svelte web page needs ffprobe to read the format and codecs of a recording before it is played
+    - The Files page of the web page needs ffprobe to read the format and codecs of a recording before it is played
 - gallery-dl - Needed for the **gallery-dl** post lister and for downloading with gallery-dl (X, Instagram and Snapchat). A copy is bundled for Windows and Linux (see [gallery-dl path](#gallery-dl-path))
 - [firefox](https://www.firefox.com/) - Firefox is needed so yt-dlp and gallery-dl can use your cookie for each site
     - Open Firefox at least once so it creates its profile, and log in to each site if you want it's cookies
@@ -1650,8 +1650,9 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - A note at the top says **The Web UI is intended to be used on your local network only.**
     - **Enable Web UI** switch - Turns the server on or off at once, using the values typed in the boxes below
     - Status - A dot and a line of text. Gray is **Off**, amber is **On, waiting for a username and password**, green is **Running on port N** and red is **Could not start** followed by the reason, such as a port that another program already uses
-    - Address - Shown while the server is running, for example `http://192.168.1.77:8765`, with a **Copy** button. It is this PC's address on the local network, looked up when the page opens and when the status changes
-    - **Port** box - Digits only. The default is 8765
+    - Address - Shown while the server is running, for example `http://192.168.1.77:8766`, with a **Copy** button. It is this PC's address on the local network, looked up when the page opens and when the status changes
+    - Missing files note - An amber line shown under the address while the web page files are not found: **Static web bundle not found: copy the Svelte 'out' folder into bin/web-gui next to jj-dlp.**
+    - **Port** box - Digits only. The default is 8766
     - **Username** box and **Password** box - The password box is always empty and hides what is typed. A line under it says whether a password is saved. Leave it blank to keep the saved password
     - **Apply** button - Saves the port, the username and a new password, and restarts the server at once. It is only available while one of them differs from what is saved
 
@@ -2196,27 +2197,17 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Web UI - A page served by jj-dlp, for watching and managing streamers from a phone or another PC. It is off by default and is set up on the **Web UI** page of the Settings tab (see [Settings tab](#settings-tab))
     - Works in GUI mode and in `--no-gui` mode. `--engine-only` has no web UI (see [Command-line modes](#command-line-modes))
     - It needs a username and a password. Until both are set, turning it on shows **On, waiting for a username and password** and no server runs
-- Address - `http://<address of this PC>:<port>`, with port 8765 unless it is changed
+- Address - `http://<address of this PC>:<port>`, with port 8766 unless it is changed
     - The server listens on every network connection of the PC, so a phone on the same Wi-Fi can open it. The Web UI page of the Settings tab shows the address, and the Log tab or the terminal shows `Web UI running at <address>` each time the server starts
     - Windows can ask whether to allow jj-dlp through the firewall the first time. Allow it on private networks only
     - The page is plain HTTP, so the password and the login cookie are not encrypted. Use it on your local network only, and do not forward its port from the router
 - Signing in - The browser asks for the username and password
     - The password is saved as a salted PBKDF2-SHA256 hash in `settings.json`, never as the password itself
-    - After the first sign in a login cookie keeps the browser signed in for 30 days after its last use. The logins are kept in `web_sessions.json`, so they survive a restart of jj-dlp
+    - After the first sign in a login cookie keeps the browser signed in for 30 days after its last use. The logins are kept in `web_next_sessions.json`, so they survive a restart of jj-dlp
     - Changing the username or the password signs every browser out
-- The page - Refreshes every 5 seconds and fits a phone screen. A phone can add it to the home screen
+- Livestreams page - The first page of the web page, and the page it opens on. It shows the streamers of the Livestreams tab and refreshes at the poll interval set on the Settings page of the web page
     - Add row - A site list, a username box and an **Add** button at the top. The list holds the sites that have a URL template (see [Livestreams tab](#livestreams-tab)). A name that is already in the list is refused
-    - Names can only hold letters, digits and `_ - . @`, so a name cannot change the rest of the stream address
-    - One panel for each site, with a row for each streamer
-        - Dot - Red while recording, amber while live, gray otherwise
-        - Name - A streamer that is switched off shows `(disabled)` after the name, and is listed last
-        - Time - How long the streamer has been live (see [Live time](#live-time))
-        - **Disable** and **Enable** - Switches the streamer off or on, in the same way as the switch in the app
-        - **Remove** - Asks **Remove <name>?** to confirm, then deletes the streamer from the list. It is not kept as blocked
-    - Log - The last 100 lines of the log, for all sites, at the bottom of the page. Every line starts with a `YYYY-MM-DD HH:MM:SS` timestamp. It stays at the newest line unless it is scrolled up
-    - A message under the add row shows the result of the last action, or why it was refused
-- Livestreams page - The first page of the Svelte web page, and the page it opens on. It shows the streamers of the Livestreams tab and refreshes at the poll interval set on the Settings page of the web page
-    - Add row - A site list, a username box and an **Add** button at the top, with the same rules as the add row of the page above
+        - Names can only hold letters, digits and `_ - . @`, so a name cannot change the rest of the stream address
     - Summary - How many streamers are live, how many are recording and how many there are in total. **Clear warnings** is shown beside it only while a warning chip is showing, and hides every chip and keeps the counts, as in the app (see [Output warnings](#output-warnings))
     - Problems - A site whose last check failed is shown at the top with the reason (see [Problems](#problems))
     - **Live** panel - The streamers that are live, the most recently live first, above the site panels. It is not shown while no streamer is live (see [Sorting](#sorting))
@@ -2278,11 +2269,11 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Fixup status - A status line above the list shows the running job and, for 2 minutes, the result. **Cancel** on the status line stops the running Fixup and keeps the original, until it starts its final steps, after which it can no longer be cancelled, as on the Files tab. The list refreshes by itself while a Fixup runs, and the fixed file replaces the original in it. Starting, cancelling and finishing a Fixup are added to the log as `[WebUI <address of the browser>] <what was done>`. ffmpeg must be in the PATH of the PC running jj-dlp
     - **Refresh** - Reads the folders again. The list is read when the page opens, and does not refresh by itself except while a Fixup runs
     - Changes - The page cannot delete, move or trim files. Only Fixup changes files
-- Every action made on the Posts page is added to the log as `[SvelteWebUI <address of the browser>] <what was done>`
+- Every action made on the Posts page is added to the log as `[WebUI <address of the browser>] <what was done>`
     - Marking a post opened or viewed is not added to the log
 - Changing the port, the username or the password restarts the server at once. Switching it off closes the port
-- A request from another site's page is refused, and a request body over 4 KB is refused
-- Settings - `web_ui`, `web_ui_port`, `web_ui_user` and `web_ui_pass` in `settings.json`. `web_ui_pass` holds the hash, so set the password from the Web UI page and not by hand (see [Settings](#settings))
+- A request from another site's page is refused, and a request body over 64 KB is refused
+- Settings - `web_gui`, `web_gui_port`, `web_gui_user` and `web_gui_pass` in `settings.json`. `web_gui_pass` holds the hash, so set the password from the Web UI page and not by hand (see [Settings](#settings))
 
 ## Rates
 
@@ -2314,7 +2305,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - `jj-dlp` - Runs the app in GUI mode
 - Only one jj-dlp can run at a time. A second `jj-dlp`, `--no-gui` or `--engine-only` exits right away (see [Single instance](#single-instance))
 - `jj-dlp --no-gui` - Runs the app without a window. Log messages are printed to the terminal
-    - The web UI runs too when it is turned on in `settings.json`, with `web_ui` set to `true` and a username and password already saved from the GUI (see [Web UI](#web-ui))
+    - The web UI runs too when it is turned on in `settings.json`, with `web_gui` set to `true` and a username and password already saved from the GUI (see [Web UI](#web-ui))
     - Posts are checked and downloaded too, in the same way as in GUI mode (see [Posts](#posts))
 - `jj-dlp --engine-only` - Runs only the basic recording engine, without the settings layer or a window. Log messages are printed to the terminal
     - The web UI is not available
@@ -2380,7 +2371,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - `posts_library.json` - Holds the posts that have been found, with whether each is viewed, starred or downloaded and where its file is (see [Posts](#posts))
     - `post_thumbs` folder - Holds the thumbnail of each post (see [Posts](#posts))
     - `live.json` - Holds when each live streamer was first seen live, when each streamer was last seen live, when jj-dlp last looked up last live times on Twitch, which recording part each live streamer is on, and which live streamers have had their quality upgraded (see [Live time](#live-time), [Last live](#last-live), [Split recordings](#split-recordings) and [Upgrade quality](#upgrade-quality))
-    - `web_sessions.json` - Holds the browser logins of the web UI, as hashes of their login tokens and their expiry times (see [Web UI](#web-ui))
+    - `web_next_sessions.json` - Holds the browser logins of the web UI, as hashes of their login tokens and their expiry times (see [Web UI](#web-ui))
     - `update.json` - Holds the update settings (see [Updates](#updates))
     - `changelog_seen.json` - Holds the version whose changelog was last shown (see [Changelog](#changelog))
     - `config_rev.json` - Holds the number of the last settings resets that were applied. Deleting it while the other files exist makes every settings reset apply again at the next launch (see [Settings resets](#settings-resets))
