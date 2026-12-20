@@ -74,7 +74,7 @@ struct Globals {
     web_gui_port: u16,
     #[serde(default)]
     web_gui_user: String,
-    /// Salted password hash for the mirrored Next.js Web UI, never the password itself.
+    /// Salted password hash for the mirrored Svelte Web UI, never the password itself.
     #[serde(default)]
     web_gui_pass: String,
     #[serde(default)]

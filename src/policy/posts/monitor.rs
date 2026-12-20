@@ -1027,6 +1027,7 @@ impl PostsMonitor {
         self.save_cfg();
         self.emit_config();
         self.emit_status();
+        self.log(format!("Added account @{name}"));
         self.notice(format!("Added @{name}"));
     }
 
@@ -1067,6 +1068,7 @@ impl PostsMonitor {
         self.save_cfg();
         self.emit_config();
         self.emit_status();
+        self.log(format!("Added account @{name}"));
         self.notice(format!("Added @{name}"));
     }
 

@@ -1,4 +1,4 @@
-//! Optional HTTP servers for the built-in mobile UI (streamers) and mirrored Next.js Web UI (livestreams, posts and files).
+//! Optional HTTP servers for the built-in mobile UI (streamers) and mirrored Svelte Web UI (livestreams, posts and files).
 
 mod auth;
 mod files;
@@ -35,7 +35,7 @@ struct Key {
     pass_hash: String,
 }
 
-/// Owns the page snapshot and both listeners (legacy Web UI + mirrored Next.js Web UI).
+/// Owns the page snapshot and both listeners (legacy Web UI + mirrored Svelte Web UI).
 pub struct Web {
     shared: Arc<state::Shared>,
     sessions: Arc<auth::Sessions>,
@@ -104,7 +104,7 @@ impl Web {
         }
     }
 
-    /// Makes the mirrored Next.js Web UI API listener match `cfg`, restarting it when the port or login changed.
+    /// Makes the mirrored Svelte Web UI API listener match `cfg`, restarting it when the port or login changed.
     pub fn apply_next(&mut self, cfg: &NextWebConfig, settings: &Settings, client: &PolicyClient) -> WebStatus {
         self.shared.set_settings(settings);
         let login = (cfg.user.clone(), cfg.pass_hash.clone());
@@ -168,7 +168,7 @@ impl Drop for Web {
     }
 }
 
-/// Searches `JJDLP_WEB_GUI_DIR` and the app's own/parent/working folders for the Next.js static export.
+/// Searches `JJDLP_WEB_GUI_DIR` and the app's own/parent/working folders for the Svelte static export.
 pub fn next_web_dir() -> Option<std::path::PathBuf> {
     if let Some(custom) = std::env::var_os("JJDLP_WEB_GUI_DIR") {
         let p = std::path::PathBuf::from(custom);
@@ -193,7 +193,7 @@ pub fn next_web_dir() -> Option<std::path::PathBuf> {
     None
 }
 
-/// True when a Next.js static export (`index.html`) is available on disk for the Next.js Web UI server.
+/// True when a Svelte static export (`index.html`) is available on disk for the Svelte Web UI server.
 pub fn next_static_ready() -> bool {
     next_web_dir().is_some()
 }

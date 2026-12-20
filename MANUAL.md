@@ -168,11 +168,11 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - If ffmpeg is missing, jj-dlp shows a setup notice with the command to install it (see [Setup notices](#setup-notices))
     - The Files tab runs ffmpeg for Fixup, Trim and Move, and only looks for it on your `PATH` (see [Files tab](#files-tab))
     - The Posts tab runs ffmpeg from your `PATH` to make a thumbnail for a downloaded post that has no preview image (see [Posts](#posts))
-    - The Files page of the Next.js web page runs ffmpeg to play a recording that is still being written, or that is in the MPEG-TS format (see [Web UI](#web-ui))
+    - The Files page of the Svelte web page runs ffmpeg to play a recording that is still being written, or that is in the MPEG-TS format (see [Web UI](#web-ui))
 - ffprobe - Comes with ffmpeg, and is used to read the resolution and frame rate of a recording (see [Resolution](#resolution))
     - If ffprobe is not on your `PATH`, no resolution is shown and a message is written to the Log tab
     - Upgrade quality needs ffprobe to read the recording (see [Upgrade quality](#upgrade-quality))
-    - The Files page of the Next.js web page needs ffprobe to read the format and codecs of a recording before it is played
+    - The Files page of the Svelte web page needs ffprobe to read the format and codecs of a recording before it is played
 - gallery-dl - Needed for the **gallery-dl** post lister and for downloading with gallery-dl (X, Instagram and Snapchat). A copy is bundled for Windows and Linux (see [gallery-dl path](#gallery-dl-path))
 - [firefox](https://www.firefox.com/) - Firefox is needed so yt-dlp and gallery-dl can use your cookie for each site
     - Open Firefox at least once so it creates its profile, and log in to each site if you want it's cookies
@@ -254,7 +254,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - The chosen site stays chosen after a streamer is added
 																								
     - Streamer username - The streamer's name on the chosen site. A leading `@` is ignored, and the username is added in lowercase letters. After you add a streamer, the cursor stays in this box, so you can type the next username and press Enter again. The streamer is shown under its username until a display name is set in its settings (see [Streamer settings](#streamer-settings))
-    - Add streamer button - Adds the streamer, using the site's URL template to build their stream URL
+    - Add streamer button - Adds the streamer, using the site's URL template to build their stream URL, and one message `Added streamer <name>` is written to the Log tab (see [Log tab](#log-tab))
     - First check - A new streamer is checked once on its own. The site's other streamers are not checked again because of it (see [Quick check](#quick-check))
     - Enter - Pressing Enter in **Streamer username** has the same effect as the **Add streamer** button. Nothing is added when the username is blank, and the cursor stays in **Streamer username**
     - Pulse - While no streamer has been added yet, the **Streamer username** box pulses so it is easier to find. It stops pulsing once a streamer has been added
@@ -1131,7 +1131,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Username - The account's username, or its profile URL. The hint text is `Username`. A typed username is added in lowercase letters. The profile URL is built from the site's **Profile URL template** (see [Posts site settings](#posts-site-settings))
             - A profile URL that ends in `/videos` is named after the part before it
             - Video URL - For a site that supports it, the URL of any video the account posted can be entered instead. The account is named after the user in the URL, not after the video (see [Account ID lookup](#account-id-lookup))
-        - **Add** button - Adds the account and checks only that account right away. Unavailable while the box is blank. Pressing Enter in the box does the same
+        - **Add** button - Adds the account and checks only that account right away, and one message `Added account @<username>` is written to the Log tab (see [Log tab](#log-tab)). Unavailable while the box is blank. Pressing Enter in the box does the same
             - The site's other accounts are not checked, and the time to the site's next check does not change
             - Accounts added one after another are checked one at a time
             - Not made while the site's checking is paused. The account is then checked with the site's next check
@@ -2215,7 +2215,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - **Remove** - Asks **Remove <name>?** to confirm, then deletes the streamer from the list. It is not kept as blocked
     - Log - The last 100 lines of the log, for all sites, at the bottom of the page. Every line starts with a `YYYY-MM-DD HH:MM:SS` timestamp. It stays at the newest line unless it is scrolled up
     - A message under the add row shows the result of the last action, or why it was refused
-- Livestreams page - The first page of the Next.js web page, and the page it opens on. It shows the streamers of the Livestreams tab and refreshes at the poll interval set on the Settings page of the web page
+- Livestreams page - The first page of the Svelte web page, and the page it opens on. It shows the streamers of the Livestreams tab and refreshes at the poll interval set on the Settings page of the web page
     - Add row - A site list, a username box and an **Add** button at the top, with the same rules as the add row of the page above
     - Summary - How many streamers are live, how many are recording and how many there are in total. **Clear warnings** is shown beside it only while a warning chip is showing, and hides every chip and keeps the counts, as in the app (see [Output warnings](#output-warnings))
     - Problems - A site whose last check failed is shown at the top with the reason (see [Problems](#problems))
@@ -2232,6 +2232,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Every action made on the page is added to the log as `[WebUI <address of the browser>] <what was done>`
 - Feed and Accounts - The top bar of the Posts page and the Accounts page holds a **Feed** button and an **Accounts** button, which share the width of the page below them, with the page that is showing highlighted. The bottom bar and the sidebar have no **Accounts** button, and **Posts** stays highlighted there while Accounts is showing
     - Feed - The post library, with no account list. The username on a post card opens the account's page in the browser. A post card has no **Page** button
+        - Empty Feed - While no account has been added, the page says `No accounts added yet` and `Add an account from the Accounts tab to start monitoring for new posts.`. With accounts added, only the first line is shown, and it says why the list is empty
     - Accounts - The account list, **Check all now**, **Pause all** and **Add Account**. Choosing an account shows its posts on Feed
 - Posts viewer - Tapping a post card on the Posts page opens a full-screen feed
     - Full-screen feed - Starts on the post that was tapped and holds the posts of the list as it was when the card was tapped, in the same order, so the order does not change while posts are opened
@@ -2248,6 +2249,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - Remembered choice - Choosing a method is remembered in the browser for that media type only, also after the page is closed. Other media types keep their own method. For example, if HEVC with AAC in an MP4 does not play in Firefox without a GPU that decodes HEVC, choosing **HLS Copy** or **HLS Encode** makes every video of that type play as a stream, while H.264 videos keep playing directly
             - Streams - `Preparing stream…` is shown while one starts. Only the post that is showing is streamed, and its stream is stopped when you move on. The limits of the Files page apply (see the Files page below)
         - Photo - Shown whole, to fit the screen
+        - Caption line - At the bottom left, `@<username>`, then the site and how long ago the post was made, such as `5m ago`, separated by dots. The same photo icon as on the Feed page is shown to the right of the username while the post is a photo
         - Opened - A downloaded post is dimmed when it becomes the post that is showing, and stays in the **Unviewed** list until the list is switched to **Viewed**, **Starred** or **Failed**, or the Posts page is left for another page. Then every opened post is moved to the viewed posts. The dimming is shared with the app (see [Posts](#posts))
             - Only applies while **Mark a post viewed when it is opened** is on for the site
             - A post that is `Queued`, `Downloading`, `Not saved` or `Failed` is not marked opened while it is showing. A post that finishes downloading while it is showing is marked opened then
@@ -2255,7 +2257,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - **Save** button - Shown above the star button for a post that is `Not saved` or `Failed`, and downloads it
         - A post that is not downloaded shows its preview, its state, its error if it has one, and its caption instead of a video or a photo
 - Files page - Lists the video and audio recordings in every site's output folder, grouped by site and then by streamer, with the files of each group sorted by name. The size of each file is shown at the right of its name
-    - Groups - A **Site** header and a **Streamer** header under it, each with its file count. Tapping a header collapses or expands it. Files whose site or streamer is not known are in **Other**, listed last. The sorting and the streamer and site of each file are the same as on the Files tab of the app (see [Files tab](#files-tab))
+    - Groups - A **Site** header and a **Streamer** header under it, each with its file count. Every header starts collapsed, and tapping a header expands or collapses it. Files whose site or streamer is not known are in **Other**, listed last. The sorting and the streamer and site of each file are the same as on the Files tab of the app (see [Files tab](#files-tab))
     - Post files - Files of downloaded posts are not listed, as with **Hide posts** on the Files tab
     - File menu - Tapping a file opens a menu with **Play**, **Fixup** and **Close**. Tapping outside the menu also closes it
     - **Play** - Opens the file in the browser's player and starts it from the beginning. **✕** closes it. The player has the browser's own controls and full-screen button, and a thin progress line with the time below the video. The progress line shows the full length of the file from the start, and dragging it seeks. In full screen the browser's own bar shows as well, and may grow while a stream is being made
@@ -2270,7 +2272,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Fixup status - A status line above the list shows the running job and, for 2 minutes, the result. **Cancel** on the status line stops the running Fixup and keeps the original, until it starts its final steps, after which it can no longer be cancelled, as on the Files tab. The list refreshes by itself while a Fixup runs, and the fixed file replaces the original in it. Starting, cancelling and finishing a Fixup are added to the log as `[WebUI <address of the browser>] <what was done>`. ffmpeg must be in the PATH of the PC running jj-dlp
     - **Refresh** - Reads the folders again. The list is read when the page opens, and does not refresh by itself except while a Fixup runs
     - Changes - The page cannot delete, move or trim files. Only Fixup changes files
-- Every action made on the page is added to the log as `[WebUI <address of the browser>] <what was done>`
+- Every action made on the Posts page is added to the log as `[SvelteWebUI <address of the browser>] <what was done>`
     - Marking a post opened or viewed is not added to the log
 - Changing the port, the username or the password restarts the server at once. Switching it off closes the port
 - A request from another site's page is refused, and a request body over 4 KB is refused
@@ -2439,6 +2441,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Messages - The most recent engine messages, with times in your local time. The number kept is the **Buffer Length** in the Log card on the Settings tab, 500 by default (see [Settings tab](#settings-tab)): 
 - streamers going live
 - recordings starting
+- streamers and accounts that are added, and removed
 - failed checks
 - checks stopped for printing nothing for 120 seconds, with how many streamers were not checked
 - check problems appearing and clearing

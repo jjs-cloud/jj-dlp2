@@ -39,3 +39,12 @@ export function countSection(posts: PostItem[], section: PostSection, account: A
 export function canStream(post: PostItem): boolean {
   return post.state === 'Ready' && post.has_media;
 }
+
+/** Formats the time since `unixSecs` as `just now`, `5m ago`, `3h ago` or `2d ago`. */
+export function formatAgo(unixSecs: number, now: number): string {
+  const diff = Math.max(0, now - unixSecs);
+  if (diff < 60) return 'just now';
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}

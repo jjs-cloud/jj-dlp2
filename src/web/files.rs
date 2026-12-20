@@ -1,4 +1,4 @@
-//! The Files tab API of the Next.js Web UI: lists recorded media, runs Fixup and resolves a file id back to its path.
+//! The Files tab API of the Svelte Web UI: lists recorded media, runs Fixup and resolves a file id back to its path.
 
 use super::server::{bad, ActionError, Ctx};
 use super::state::Shared;
@@ -127,7 +127,7 @@ pub fn resolve(shared: &Shared, id: &str) -> Option<PathBuf> {
     (canon.starts_with(&canon_root) && canon.is_file() && Kind::of(&canon) == Some(Kind::Video)).then_some(canon)
 }
 
-/// Runs a Files action from the Next.js GUI: `fixup` or `cancel`.
+/// Runs a Files action from the Svelte GUI: `fixup` or `cancel`.
 pub(super) fn files_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionError> {
     match payload.get("action").and_then(Value::as_str) {
         Some("fixup") => start_fixup(ctx, payload, ip),

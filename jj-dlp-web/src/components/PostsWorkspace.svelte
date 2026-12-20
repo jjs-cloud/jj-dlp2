@@ -220,11 +220,11 @@
                   ? 'No starred posts yet'
                   : 'No failed downloads'}
         </p>
-        <p class="mt-1.5 max-w-md text-sm text-[var(--jj-muted)]">
-          {noAccounts
-            ? 'Add a TikTok, YouTube Shorts, Twitter/X, Instagram, or Snapchat account from the Accounts button above to start monitoring new posts.'
-            : 'Try switching sections, clearing filters, or checking accounts now.'}
-        </p>
+        {#if noAccounts}
+          <p class="mt-1.5 max-w-md text-sm text-[var(--jj-muted)]">
+            Add an account from the Accounts tab to start monitoring for new posts.
+          </p>
+        {/if}
       </div>
     {:else}
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">

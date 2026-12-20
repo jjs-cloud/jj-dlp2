@@ -1,4 +1,4 @@
-//! The Livestreams status JSON and actions for the Next.js Web UI.
+//! The Livestreams status JSON and actions for the Svelte Web UI.
 
 use super::server::{bad, parse_priority, streamer_action, ActionError, Ctx};
 use super::state::{Shared, SiteInfo, Snapshot, StreamerInfo};
@@ -101,7 +101,7 @@ fn site_json(snap: &Snapshot, site: &SiteInfo) -> Value {
     })
 }
 
-/// The full Livestreams snapshot in the shape the Next.js GUI reads.
+/// The full Livestreams snapshot in the shape the Svelte GUI reads.
 pub(super) fn live_status_json(shared: &Shared) -> Value {
     let snap = shared.lock();
     let now = now_secs();
@@ -130,7 +130,7 @@ pub(super) fn live_status_json(shared: &Shared) -> Value {
     })
 }
 
-/// Validates and dispatches a Livestreams action from the Next.js GUI to the policy layer.
+/// Validates and dispatches a Livestreams action from the Svelte GUI to the policy layer.
 pub(super) fn live_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionError> {
     let action = payload.get("action").and_then(Value::as_str).unwrap_or("");
     let get_u64 = |k: &str| payload.get(k).and_then(Value::as_u64);

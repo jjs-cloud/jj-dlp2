@@ -10,6 +10,7 @@
   import X from '@lucide/svelte/icons/x';
   import type { PostItem, PostsActionPayload } from '../lib/jjdlp-types';
   import { slowClock } from '../lib/jjdlp-clock.svelte';
+  import { formatAgo } from '../lib/jjdlp-posts';
   import { safeHttpUrl } from '../lib/jjdlp-url';
   import PostThumbPreview from './PostThumbPreview.svelte';
 
@@ -29,14 +30,6 @@
     const s = secs % 60;
     if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
     return `${m}:${String(s).padStart(2, '0')}`;
-  }
-
-  function formatAgo(unixSecs: number, now: number): string {
-    const diff = Math.max(0, now - unixSecs);
-    if (diff < 60) return 'just now';
-    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-    if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
-    return `${Math.floor(diff / 86400)}d ago`;
   }
 
   const seen = $derived(post.viewed || post.opened_at !== null);

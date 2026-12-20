@@ -712,10 +712,10 @@ pub struct StartupDelay {
 
 /// Port the web UI listens on unless changed.
 pub const DEFAULT_WEB_PORT: u16 = 8765;
-/// Port the mirrored Next.js web UI listens on unless changed.
+/// Port the mirrored Svelte web UI listens on unless changed.
 pub const DEFAULT_NEXT_WEB_PORT: u16 = 8766;
 
-/// Settings of the mirrored Next.js web UI.
+/// Settings of the mirrored Svelte web UI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NextWebConfig {
     pub enabled: bool,
@@ -739,7 +739,7 @@ pub struct WebConfig {
     pub user: String,
     /// Salted password hash; blank means no password is set.
     pub pass_hash: String,
-    /// Mirrored Next.js web UI settings.
+    /// Mirrored Svelte web UI settings.
     pub next: NextWebConfig,
 }
 

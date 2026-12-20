@@ -1,4 +1,4 @@
-//! The HTTP listener: authentication, routing and the JSON/media API for legacy and Next.js Web UIs.
+//! The HTTP listener: authentication, routing and the JSON/media API for legacy and Svelte Web UIs.
 
 use super::auth::{self, Sessions, SESSION_TTL};
 use super::page::{INDEX_HTML, MANIFEST_JSON};
@@ -34,7 +34,7 @@ const SECURITY_HEADERS: [(&str, &str); 3] =
 pub enum ServerMode {
     /// Built-in mobile HTML page for Livestreams.
     Legacy,
-    /// JSON + media API for the mirrored Next.js Web GUI (Livestreams, Posts and Files).
+    /// JSON + media API for the mirrored Svelte Web GUI (Livestreams, Posts and Files).
     NextGui,
 }
 
@@ -498,7 +498,7 @@ fn resolve_static_target(root: &Path, req_path: &str) -> Option<(PathBuf, u16)> 
 fn serve_next_static(req: Request, req_path: &str, extra: &[(&str, String)]) {
     let Some(root) = super::next_web_dir() else {
         if req_path == "/" || req_path == "/index.html" {
-            let html = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>jj-dlp Web UI</title><style>body{font-family:system-ui,sans-serif;background:#0b0f17;color:#e5edf7;margin:0;padding:24px;line-height:1.5}main{max-width:560px;margin:40px auto;background:#131a26;border:1px solid #263248;border-radius:14px;padding:20px}code{background:#090d14;padding:2px 6px;border-radius:6px}</style></head><body><main><h2>jj-dlp Next.js Web UI API is running</h2><p>Static web bundle not found on this PC yet.</p><p>Build the Next.js app with <code>npm run build</code> and copy the generated <code>out/</code> folder contents into <code>bin/web-gui/</code> next to the <code>jj-dlp</code> executable, then refresh this page.</p></main></body></html>"#;
+            let html = r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>jj-dlp Web UI</title><style>body{font-family:system-ui,sans-serif;background:#0b0f17;color:#e5edf7;margin:0;padding:24px;line-height:1.5}main{max-width:560px;margin:40px auto;background:#131a26;border:1px solid #263248;border-radius:14px;padding:20px}code{background:#090d14;padding:2px 6px;border-radius:6px}</style></head><body><main><h2>jj-dlp Svelte Web UI API is running</h2><p>Static web bundle not found on this PC yet.</p><p>Build the Svelte app with <code>npm run build</code> and copy the generated <code>out/</code> folder contents into <code>bin/web-gui/</code> next to the <code>jj-dlp</code> executable, then refresh this page.</p></main></body></html>"#;
             return send(req, 200, html.as_bytes().to_vec(), "text/html; charset=utf-8", extra);
         }
         return send(req, 404, b"static web bundle not found".to_vec(), "text/plain", &[]);
@@ -742,7 +742,7 @@ fn http_url_or_empty(url: &str) -> &str {
     }
 }
 
-/// Full Posts status snapshot in the shape the Next.js GUI consumes.
+/// Full Posts status snapshot in the shape the Svelte GUI consumes.
 fn posts_status_json(shared: &Shared) -> Value {
     let snap = shared.lock();
     let now = now_secs();
@@ -889,7 +889,7 @@ pub(super) fn parse_priority(raw: &str) -> Option<CheckPriority> {
     }
 }
 
-/// Validates and dispatches an action from the Next.js Posts Web GUI to the policy layer.
+/// Validates and dispatches an action from the Svelte Posts Web GUI to the policy layer.
 fn posts_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionError> {
     let action = payload.get("action").and_then(Value::as_str).unwrap_or("");
     let get_str = |k: &str| payload.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
@@ -1007,7 +1007,7 @@ fn posts_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionEr
         _ => return Err(bad(400, "unsupported posts action")),
     };
     if !matches!(action, "set_viewed" | "set_opened") {
-        ctx.client.send(PolicyCommand::WebLog(format!("[NextWebUI {ip}] {message}")));
+        ctx.client.send(PolicyCommand::WebLog(format!("[SvelteWebUI {ip}] {message}")));
     }
     Ok(message)
 }

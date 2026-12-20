@@ -1167,7 +1167,7 @@ pub struct App {
     next_web_status: crate::web::WebStatus,
     next_web_port: String,
     next_web_user: String,
-    /// A new Next.js web UI password being typed; never filled from the saved hash.
+    /// A new Svelte web UI password being typed; never filled from the saved hash.
     next_web_pass: String,
     phase: f32,
     /// True while the window has no visible size, so the pulse animation is paused.
@@ -2323,7 +2323,7 @@ impl App {
         });
     }
 
-    /// Sends the typed mirrored Next.js web UI settings; a blank password keeps the saved one.
+    /// Sends the typed mirrored Svelte web UI settings; a blank password keeps the saved one.
     fn send_next_web_config(&mut self, enabled: bool) {
         let port = self.next_web_port.trim().parse::<u16>().ok().filter(|p| *p > 0).unwrap_or(self.settings.web.next.port);
         let password = std::mem::take(&mut self.next_web_pass);

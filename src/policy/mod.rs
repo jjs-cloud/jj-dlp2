@@ -224,7 +224,7 @@ pub enum PolicyCommand {
     SetLogNew(bool),
     /// Saves the web UI settings and restarts its server; a `None` or blank password keeps the saved one.
     SetWebConfig { enabled: bool, port: u16, user: String, new_password: Option<String> },
-    /// Saves the mirrored Next.js web UI settings and restarts its server; a `None` or blank password keeps the saved one.
+    /// Saves the mirrored Svelte web UI settings and restarts its server; a `None` or blank password keeps the saved one.
     SetNextWebConfig { enabled: bool, port: u16, user: String, new_password: Option<String> },
     /// Adds a line to the log on behalf of the web UI.
     WebLog(String),
@@ -283,7 +283,7 @@ pub enum PolicyEvent {
     Posts(posts::PostsEvent),
     /// What the web UI server is doing; sent when it changes.
     Web(crate::web::WebStatus),
-    /// What the mirrored Next.js web UI server is doing; sent when it changes.
+    /// What the mirrored Svelte web UI server is doing; sent when it changes.
     NextWeb(crate::web::WebStatus),
 }
 
@@ -1885,6 +1885,7 @@ impl Policy {
         }
         let name = if name.trim().is_empty() { derive_name(&url) } else { name.trim().to_string() };
         let id = self.alloc_id();
+        self.log(format!("Added streamer {name}"));
         self.settings.streamers.push(Streamer {
             id,
             site_id,
@@ -2146,7 +2147,7 @@ impl Policy {
         self.web_apply();
     }
 
-    /// Saves new mirrored Next.js web UI settings and restarts its server to match.
+    /// Saves new mirrored Svelte web UI settings and restarts its server to match.
     fn set_next_web_config(&mut self, enabled: bool, port: u16, user: String, new_password: Option<String>) {
         let mut next = NextWebConfig {
             enabled,
@@ -2158,7 +2159,7 @@ impl Policy {
             match crate::web::hash_password(&pw) {
                 Some(hash) => next.pass_hash = hash,
                 None => {
-                    self.log("Next.js Web UI: could not set the password (no random source)");
+                    self.log("Svelte Web UI: could not set the password (no random source)");
                     return;
                 }
             }
@@ -2195,7 +2196,7 @@ impl Policy {
         self.emit(PolicyEvent::Web(status));
     }
 
-    /// Starts, stops or restarts the mirrored Next.js web server to match the saved settings, and reports the result.
+    /// Starts, stops or restarts the mirrored Svelte web server to match the saved settings, and reports the result.
     fn next_web_apply(&mut self) {
         let Some(client) = self.web_client.clone() else { return };
         let status = self.web.apply_next(&self.settings.web.next, &self.settings, &client);
@@ -2205,13 +2206,13 @@ impl Policy {
         match &status {
             crate::web::WebStatus::Running { port } => {
                 let host = crate::web::local_ip().unwrap_or_else(|| "localhost".into());
-                self.log(format!("Next.js Web UI running at http://{host}:{port}"));
+                self.log(format!("Svelte Web UI running at http://{host}:{port}"));
             }
-            crate::web::WebStatus::Failed(e) => self.log(format!("Next.js Web UI could not start: {e}")),
-            crate::web::WebStatus::NoLogin => self.log("Next.js Web UI is on but needs a username and a password"),
+            crate::web::WebStatus::Failed(e) => self.log(format!("Svelte Web UI could not start: {e}")),
+            crate::web::WebStatus::NoLogin => self.log("Svelte Web UI is on but needs a username and a password"),
             crate::web::WebStatus::Off => {
                 if matches!(self.next_web_status, crate::web::WebStatus::Running { .. }) {
-                    self.log("Next.js Web UI stopped");
+                    self.log("Svelte Web UI stopped");
                 }
             }
         }

@@ -82,7 +82,7 @@
   let files = $state.raw<FileItem[]>([]);
   let loading = $state(true);
   let error = $state('');
-  let collapsed = $state.raw<Set<string>>(new Set());
+  let expanded = $state.raw<Set<string>>(new Set());
   let playing = $state.raw<FileItem | null>(null);
   let jobs = $state.raw<FileJob[]>([]);
   let selected = $state.raw<FileItem | null>(null);
@@ -176,10 +176,10 @@
   const groups = $derived(groupFiles(files));
 
   function toggle(key: string) {
-    const next = new Set(collapsed);
+    const next = new Set(expanded);
     if (next.has(key)) next.delete(key);
     else next.add(key);
-    collapsed = next;
+    expanded = next;
   }
 
   const errorBox = 'rounded-xl border border-[var(--jj-danger)]/40 bg-[var(--jj-danger)]/10 px-4 py-3 text-sm text-[var(--jj-danger)]';
@@ -250,7 +250,7 @@
 
   <div class="space-y-3">
     {#each groups as site (site.key)}
-      {@const siteOpen = !collapsed.has(site.key)}
+      {@const siteOpen = expanded.has(site.key)}
       <section class="overflow-hidden rounded-xl border border-[var(--jj-border)] bg-[var(--jj-surface)]">
         <button
           type="button"
@@ -265,7 +265,7 @@
 
         {#if siteOpen}
           {#each site.streamers as streamer (streamer.key)}
-            {@const open = !collapsed.has(streamer.key)}
+            {@const open = expanded.has(streamer.key)}
             <div class="border-t border-[var(--jj-border)]">
               <button
                 type="button"

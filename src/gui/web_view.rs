@@ -1,4 +1,4 @@
-//! View of the Settings > Web UI tab, featuring the built-in WEB UI panel and the mirrored NEXT.JS WEB UI panel.
+//! View of the Settings > Web UI tab, featuring the built-in WEB UI panel and the mirrored SVELTE WEB UI panel.
 
 use super::skin::{self, BtnKind, Skin};
 use super::view::{btn_label, card_box, muted, t};
@@ -116,7 +116,7 @@ impl App {
         ]
         .spacing(10);
 
-        // Mirrored Next.js Web UI panel (Posts GUI over Wi-Fi)
+        // Mirrored Svelte Web UI panel (Posts GUI over Wi-Fi)
         let next_saved = &saved.next;
         let (next_color, next_status) = status_visual(&s, &self.next_web_status);
         let next_status_row = row![
@@ -202,7 +202,7 @@ impl App {
         let bundle_note: Element<'_, Msg> = if crate::web::next_static_ready() {
             Space::new().into()
         } else {
-            iced::widget::text("Static web bundle not found: copy the Next.js 'out' folder into bin/web-gui next to jj-dlp.")
+            iced::widget::text("Static web bundle not found: copy the Svelte 'out' folder into bin/web-gui next to jj-dlp.")
                 .font(s.font)
                 .size(12)
                 .color(s.warn)
@@ -210,13 +210,13 @@ impl App {
         };
 
         let next_card = column![
-            self.section_title(s, "NEXT.JS WEB UI"),
-            iced::widget::text("The Next.js Web UI is intended to be used on your local network only.")
+            self.section_title(s, "SVELTE WEB UI"),
+            iced::widget::text("The Svelte Web UI is intended to be used on your local network only.")
                 .font(s.font)
                 .size(12)
                 .color(s.warn),
             muted(&s, "Open the address below on a mobile device or computer on the same network to browse and manage posts."),
-            toggler(next_saved.enabled).label("Enable Next.js Web UI").on_toggle(Msg::NextWebToggle).text_size(13),
+            toggler(next_saved.enabled).label("Enable Svelte Web UI").on_toggle(Msg::NextWebToggle).text_size(13),
             next_status_row,
             next_link,
             bundle_note,

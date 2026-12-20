@@ -1,10 +1,12 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import Download from '@lucide/svelte/icons/download';
+  import ImageIcon from '@lucide/svelte/icons/image';
   import Play from '@lucide/svelte/icons/play';
   import Star from '@lucide/svelte/icons/star';
   import type { PostItem, PostsActionPayload } from '../lib/jjdlp-types';
-  import { canStream } from '../lib/jjdlp-posts';
+  import { slowClock } from '../lib/jjdlp-clock.svelte';
+  import { canStream, formatAgo } from '../lib/jjdlp-posts';
   import { PlayMethod, useHlsVideo } from '../lib/jjdlp-hls.svelte';
   import { Hold } from '../lib/jjdlp-hold';
   import { TapScrub } from '../lib/jjdlp-scrub.svelte';
@@ -237,10 +239,15 @@
     {/if}
 
     <div class="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent pb-[calc(max(1rem,env(safe-area-inset-bottom))+0.5rem)] pl-4 pr-20 pt-20">
-      <p class="truncate text-sm font-semibold text-white">
-        @{post.account}
-        <span class="mx-1.5 text-white/50">·</span>
-        <span class="font-normal text-white/70">{post.site_name}</span>
+      <p class="flex min-w-0 items-center text-sm font-semibold text-white">
+        <span class="min-w-0 truncate">@{post.account}</span>
+        {#if post.photo}
+          <ImageIcon class="ml-1.5 h-3.5 w-3.5 shrink-0 text-white/80" aria-label="Photo" />
+        {/if}
+        <span class="mx-1.5 shrink-0 text-white/50">·</span>
+        <span class="min-w-0 truncate font-normal text-white/70">{post.site_name}</span>
+        <span class="mx-1.5 shrink-0 text-white/50">·</span>
+        <span class="shrink-0 font-normal tabular-nums text-white/70">{formatAgo(post.posted_at ?? post.found_at, slowClock.now)}</span>
       </p>
       {#if !streamable}
         <p class="mt-0.5 text-xs font-medium text-white/80">{stateNote(post)}</p>

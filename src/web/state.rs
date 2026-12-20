@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard};
 
 /// Most log lines kept for the web UIs.
 pub const LOG_LINES: usize = 100;
-/// Most recent Posts notices kept for the Next.js Web UI.
+/// Most recent Posts notices kept for the Svelte Web UI.
 const MAX_NOTICES: usize = 20;
 
 pub struct SiteInfo {
