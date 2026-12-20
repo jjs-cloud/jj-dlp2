@@ -554,6 +554,10 @@ fn end(mut s: Session) {
     let _ = s.child.kill();
     let _ = s.child.wait();
     let _ = std::fs::remove_dir_all(&s.dir);
+    if s.plan.fmp4 {
+        // ffmpeg is given the init segment as a bare name, so it can leave a copy in its working folder.
+        let _ = std::fs::remove_file(init_name(s.sid));
+    }
 }
 
 /// The playlist bytes once it lists at least one segment.
