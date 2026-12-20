@@ -4,7 +4,7 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronUp from '@lucide/svelte/icons/chevron-up';
-  import type { PostItem, PostsActionPayload } from '../lib/jjdlp-types';
+  import type { PostItem, PostsActionPayload, ZoomView } from '../lib/jjdlp-types';
   import { canStream } from '../lib/jjdlp-posts';
   import { RateToggle } from '../lib/jjdlp-rate.svelte';
   import { RAIL_BTN_CLASS } from '../lib/jjdlp-ui';
@@ -31,6 +31,9 @@
   let stickyPaused = $state(false);
   let settleTimer = 0;
   let swipe: { x: number; y: number } | null = null;
+  const touchIds = new Set<number>();
+  let clearUi = $state(false);
+  let locked = $state(false);
 
   const rateToggle = new RateToggle();
   const postMap = $derived(new Map(posts.map((p) => [p.id, p])));
@@ -90,14 +93,38 @@
     }, SETTLE_MS);
   }
 
+  function handleZoomChange(view: ZoomView) {
+    clearUi = view.hidden;
+    locked = view.locked;
+  }
+
+  $effect(() => {
+    void active;
+    untrack(() => {
+      clearUi = false;
+      locked = false;
+    });
+  });
+
   function handlePointerDown(e: PointerEvent) {
-    swipe = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY };
+    if (e.pointerType === 'mouse') {
+      swipe = null;
+      return;
+    }
+    touchIds.add(e.pointerId);
+    swipe = touchIds.size > 1 || locked ? null : { x: e.clientX, y: e.clientY };
+  }
+
+  function handlePointerCancel(e: PointerEvent) {
+    touchIds.delete(e.pointerId);
+    swipe = null;
   }
 
   function handlePointerUp(e: PointerEvent) {
+    touchIds.delete(e.pointerId);
     const s = swipe;
     swipe = null;
-    if (!s) return;
+    if (!s || locked) return;
     const dx = e.clientX - s.x;
     const dy = e.clientY - s.y;
     if (dx > 80 && dx > Math.abs(dy) * 2) onExit();
@@ -115,13 +142,16 @@
   tabindex="-1"
   onpointerdown={handlePointerDown}
   onpointerup={handlePointerUp}
-  onpointercancel={() => (swipe = null)}
+  onpointercancel={handlePointerCancel}
   class="fixed inset-0 z-[60] bg-black text-white"
 >
   <div
     bind:this={scroller}
     onscroll={handleScroll}
-    class="no-scrollbar h-full touch-pan-y snap-y snap-mandatory overflow-y-auto overscroll-contain"
+    class={[
+      'no-scrollbar h-full touch-pan-y snap-y snap-mandatory overscroll-contain',
+      locked ? 'overflow-y-hidden' : 'overflow-y-auto',
+    ]}
   >
     {#each ids as id, i (id)}
       <FeedSlide
@@ -137,11 +167,12 @@
         {stickyPaused}
         onStickyPausedChange={(paused) => (stickyPaused = paused)}
         {onAction}
+        onZoomChange={handleZoomChange}
       />
     {/each}
   </div>
 
-  <div class="pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-[max(0.75rem,env(safe-area-inset-top))]">
+  <div class={['pointer-events-none absolute inset-x-0 top-0 flex justify-center pt-[max(0.75rem,env(safe-area-inset-top))] transition-[opacity,visibility] duration-150', clearUi && 'invisible opacity-0']}>
     <div class="flex h-12 items-center">
       {#if rateToggle.pill}
         {#key rateToggle.pill.id}
@@ -157,13 +188,13 @@
     </div>
   </div>
 
-  <div class="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+  <div class={['pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between px-3 pt-[max(0.75rem,env(safe-area-inset-top))] transition-[opacity,visibility] duration-150', clearUi && 'invisible opacity-0']}>
     <button type="button" onclick={onExit} aria-label="Back to posts" class={RAIL_BTN_CLASS}>
       <ChevronLeft class="h-6 w-6" />
     </button>
   </div>
 
-  <div class="pointer-events-none absolute right-4 top-1/2 hidden -translate-y-1/2 flex-col gap-3 md:flex">
+  <div class={['pointer-events-none absolute right-4 top-1/2 hidden -translate-y-1/2 flex-col gap-3 md:flex transition-[opacity,visibility] duration-150', clearUi && 'invisible opacity-0']}>
     <button
       type="button"
       onclick={() => step(-1)}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { PostItem, PostsActionPayload } from '../lib/jjdlp-types';
+  import type { PostItem, PostsActionPayload, ZoomView } from '../lib/jjdlp-types';
   import { SLIDE_CLASS } from '../lib/jjdlp-ui';
   import FeedSlideBody from './FeedSlideBody.svelte';
 
@@ -16,6 +16,7 @@
     stickyPaused: boolean;
     onStickyPausedChange: (paused: boolean) => void;
     onAction: (payload: PostsActionPayload) => Promise<void>;
+    onZoomChange: (view: ZoomView) => void;
   }
 
   let { post, near, ...rest }: Props = $props();
