@@ -1237,18 +1237,28 @@ impl PostsMonitor {
         let now = now_secs();
         let limits: HashMap<SiteId, u64> =
             self.cfg.sites.iter().filter_map(|s| s.auto_delete_days.map(|d| (s.id, d.saturating_mul(SECS_PER_DAY)))).collect();
-        let old: Vec<String> = self
+        let old: Vec<(String, String)> = self
             .posts
             .iter()
             .filter(|p| !p.starred && p.state == PostState::Ready)
             .filter(|p| limits.get(&p.site_id).is_some_and(|max| now.saturating_sub(p.found_at) >= *max))
-            .map(|p| p.id.clone())
+            .map(|p| {
+                let name = p
+                    .file
+                    .as_deref()
+                    .and_then(|f| Path::new(f).file_name())
+                    .map_or_else(|| p.id.clone(), |n| n.to_string_lossy().into_owned());
+                (p.id.clone(), name)
+            })
             .collect();
-        let deleted: Vec<String> = old.into_iter().filter(|id| self.trash(id).is_ok()).collect();
+        let deleted: Vec<(String, String)> = old.into_iter().filter(|(id, _)| self.trash(id).is_ok()).collect();
         if !deleted.is_empty() {
+            let ids: Vec<String> = deleted.iter().map(|(id, _)| id.clone()).collect();
             self.save_lib();
-            self.emit_changed(&deleted);
-            self.log(format!("Posts: auto-deleted the files of {} unstarred post(s)", deleted.len()));
+            self.emit_changed(&ids);
+            for (_, name) in &deleted {
+                self.log(format!("Posts: auto-deleted {name} (unstarred post)"));
+            }
         }
     }
 }

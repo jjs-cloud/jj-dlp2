@@ -6,7 +6,7 @@ use iced::Color;
 
 pub const DEFAULT_ERROR: &str = "failed|could not|error|not found|unknown|broken|crash|problem:|unexpectedly|interrupt|denied|stalled";
 pub const DEFAULT_WARN: &str = "inactive|ignored|limit|warning|not armed|cannot|already monitored|unmatched|restarting|lower priority|not confirmed|reset:|auto-deleted|skipping|waiting";
-pub const DEFAULT_GOOD: &str = "is live|recording started|new from|ready|up to date|enabled|cleared|no problems";
+pub const DEFAULT_GOOD: &str = "recording started|new from|ready|up to date|enabled|cleared|no problems";
 pub const DEFAULT_ERROR_NOT: &str = "reset:";
 pub const DEFAULT_WARN_NOT: &str = "";
 pub const DEFAULT_GOOD_NOT: &str = "";

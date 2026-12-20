@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 26;
+pub const CONFIG_REV: u32 = 27;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -143,6 +143,8 @@ pub const RESETS: &[Reset] = &[
     Reset::always(25, Key::Posts(PostsField::DownloadArgs)).site(SiteKey::YoutubeShorts),
     // Switches the Chaturbate Livestreams site back on; Instagram Posts stays off.
     Reset::always(26, Key::Disabled(DisabledField::Live)).site(SiteKey::Chaturbate),
+    // Sets the log green words to the defaults, which drop "is live".
+    Reset::always(27, Key::Gui(GuiField::LogGoodWords)),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -291,6 +293,7 @@ pub enum GuiField {
     LogErrorWords,
     LogErrorNotWords,
     LogWarnWords,
+    LogGoodWords,
     RememberSize,
     WinW,
     WinH,

@@ -272,6 +272,7 @@ fn reset_prefs(prefs: &mut Prefs, resets: &[&Reset]) -> Vec<String> {
             GuiField::LogErrorWords => ("log_words.error", reset_field(&mut prefs.log_words.error, d.log_words.error.clone(), w)),
             GuiField::LogErrorNotWords => ("log_words.error_not", reset_field(&mut prefs.log_words.error_not, d.log_words.error_not.clone(), w)),
             GuiField::LogWarnWords => ("log_words.warn", reset_field(&mut prefs.log_words.warn, d.log_words.warn.clone(), w)),
+            GuiField::LogGoodWords => ("log_words.good", reset_field(&mut prefs.log_words.good, d.log_words.good.clone(), w)),
             GuiField::RememberSize => ("remember_size", reset_field(&mut prefs.remember_size, d.remember_size, w)),
             GuiField::WinW => ("win_w", reset_field(&mut prefs.win_w, d.win_w, w)),
             GuiField::WinH => ("win_h", reset_field(&mut prefs.win_h, d.win_h, w)),

@@ -2287,12 +2287,19 @@ impl App {
         let mut posts = column![t(&s, "Posts").size(13)].spacing(6);
         for preset in crate::policy::posts::Preset::NAMED {
             let Some(key) = preset.site_key() else { continue };
-            posts = posts.push(
-                toggler(!crate::disabled::posts(key))
-                    .label(preset.label())
-                    .on_toggle(move |on| Msg::SetPostsSiteOff(key, !on))
-                    .text_size(12),
-            );
+            let switch = toggler(!crate::disabled::posts(key))
+                .label(preset.label())
+                .on_toggle(move |on| Msg::SetPostsSiteOff(key, !on))
+                .text_size(12);
+            if matches!(preset, crate::policy::posts::Preset::Instagram) {
+                posts = posts.push(
+                    row![switch, muted(&s, "(Disabled due to the service banning accounts)")]
+                        .spacing(6)
+                        .align_y(Alignment::Center),
+                );
+            } else {
+                posts = posts.push(switch);
+            }
         }
         let col = column![
             self.section_title(s, "ENABLE/DISABLE SITES"),
