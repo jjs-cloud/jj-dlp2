@@ -2272,6 +2272,37 @@ impl App {
         scrollable(col).id(super::sites_scroll_id()).height(Length::Fill).into()
     }
 
+    /// The Settings > General card with an on/off switch for every built-in site.
+    fn sites_card(&self, s: Skin) -> Element<'_, Msg> {
+        let mut live = column![t(&s, "Livestreams").size(13)].spacing(6);
+        for preset in crate::policy::Preset::NAMED {
+            let Some(key) = preset.site_key() else { continue };
+            live = live.push(
+                toggler(!crate::disabled::live(key))
+                    .label(crate::policy::new_site(preset).name)
+                    .on_toggle(move |on| Msg::SetLiveSiteOff(key, !on))
+                    .text_size(12),
+            );
+        }
+        let mut posts = column![t(&s, "Posts").size(13)].spacing(6);
+        for preset in crate::policy::posts::Preset::NAMED {
+            let Some(key) = preset.site_key() else { continue };
+            posts = posts.push(
+                toggler(!crate::disabled::posts(key))
+                    .label(preset.label())
+                    .on_toggle(move |on| Msg::SetPostsSiteOff(key, !on))
+                    .text_size(12),
+            );
+        }
+        let col = column![
+            self.section_title(s, "ENABLE/DISABLE SITES"),
+            muted(&s, "A switched-off site is hidden everywhere and nothing is checked, recorded or downloaded for it; switching off a Livestreams site stops its recordings. Its saved sites, streamers, accounts and library are kept."),
+            row![live.width(Length::FillPortion(1)), posts.width(Length::FillPortion(1))].spacing(24),
+        ]
+        .spacing(8);
+        card_box(s, col)
+    }
+
     fn settings_general(&self, s: Skin) -> Element<'_, Msg> {
         let mut col = Column::new().spacing(12).padding(iced::Padding {
             right: 8.0,
@@ -2308,6 +2339,7 @@ impl App {
         .spacing(8);
         col = col.push(card_box(s, folders));
         col = col.push(self.drives_card(s));
+        col = col.push(self.sites_card(s));
 
         let players_dirty = self.global_video_player.trim() != self.settings.players.video
             || self.global_image_player.trim() != self.settings.players.image;

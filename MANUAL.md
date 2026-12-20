@@ -1844,7 +1844,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - **Open** button - Shown beside the **Browse** button. Opens the folder in your file manager, and creates it if it does not exist. It opens the folder that is used while the field is blank
             - Spaces before and after the path are ignored
             - The folder cannot be blank. Saving a blank field puts the standard output folder back
-    - Players card - Sets the global player commands (see [Player commands](#player-commands)). Shown under the Disk space card
+    - Players card - Sets the global player commands (see [Player commands](#player-commands)). Shown under the Enable/Disable Sites card
         - Video player - The command that opens videos, as a full path or a name on your `PATH`, followed by any arguments. Blank by default, and the hint shows `System Default Player`. A note under the title says: `Allows you to specify the filepath and arguments of your video player. Example: C:\Program Files\mpv\mpv.exe --screen=1 {file}`
         - Image viewer - The command that opens images. Blank by default, and the hint shows `System Default Player`. It has its own note, with an image viewer as the example
         - **Save** - Saves both commands. Pressing Enter in either box does the same. Unavailable while there are no edits. Spaces before and after a command are ignored
@@ -1861,6 +1861,13 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - **Remove** button - Shown on the drives you added. The drive stops being tracked unless an output folder is still on it, and is then shown without the button
         - **Add a drive...** list - Lists the connected drives that are not tracked yet, with their free space. Choosing one adds it right away. It is not shown when there is nothing to add
         - The drives you add are saved (see [Settings](#settings))
+    - Enable/Disable Sites card - Has a switch for every built-in site, in a **Livestreams** column and a **Posts** column. Shown under the Disk space card. Changes apply immediately
+        - A short description is shown under the card title
+        - A switch is on while the site is enabled. Every site is enabled by default, except Instagram Posts
+        - Turning a switch off hides the site everywhere in the app, removes its template from the site list, and stops everything for it: nothing is checked, recorded, downloaded, scheduled or logged. A Livestreams site that is switched off stops its recordings
+        - Turning a switch on brings the site back, and its streamers or accounts are checked again
+        - The saved sites, streamers, accounts and library of a switched-off site are kept
+        - The switches are saved in `disabled_sites.json` (see [Settings](#settings))
     - Compact view card - Has a **FULL VIEW** section and, under it, a **COMPACT VIEW** section. Changes apply immediately
         - **FULL VIEW** section - Sets when the normal view uses two columns (see [Livestreams tab](#livestreams-tab))
             - Column Width Min - The narrowest a column may be, from 300 to 1300 px in steps of 10 (default 850). The streamer rows of each site panel are split into two columns when the window is at least twice this wide, and use one column when it is narrower. It is separate from the **Column Width Min** of the **COMPACT VIEW** section
@@ -2085,6 +2092,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Any field of a Posts site except its accounts and **Pause checking**. The name is only reset on a built-in site, to the template's name, and is left as it is when another Posts site already uses that name. A reset applies to every Posts site, or only to one built-in Posts site, and the posts library is never changed
     - The streamer settings for logging and recording subfolders. A reset applies to every streamer
     - The update settings (see [Updates](#updates))
+    - The on/off switch of a built-in Livestreams or Posts site, which is set back to the site's default (see [Settings tab](#settings-tab)). A reset applies to every site, or only to one built-in site
     - The theme, the Compact view settings, the Remember window size setting and window size, the Log tab buffer length, and the Red words, Red not words and Amber words (see [Settings tab](#settings-tab))
     - Streamers and the list of sites and Posts sites are never changed by a reset, and neither are site names, except the one Posts site name above
 - How a setting is reset
@@ -2096,7 +2104,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - **Quick check ended streams** is turned on for every site, whatever its value
     - A setting that already has the value it would be reset to is not changed
 - Log tab - One message is written for each setting that was changed, right after the `--- session started (vX) ---` message (see [Log tab](#log-tab))
-    - The message starts with where the setting is: `settings`, `site '<name>'`, `posts site '<name>'`, `streamer '<name>'`, `update.json` or `gui.json`
+    - The message starts with where the setting is: `settings`, `site '<name>'`, `posts site '<name>'`, `streamer '<name>'`, `update.json`, `gui.json` or `disabled_sites.json`
     - It then shows the field name as it is written in the settings files, the old value and the new value (example: `site '<name>' exe_path reset: "old-path" -> ""`)
     - A site that is not a built-in site is skipped for a template-based field, with no message
     - The old values are not kept anywhere else, so the message is the only record of them
@@ -2366,7 +2374,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - `state.json` - Holds the number used for the next site or streamer you add
     - `gui.json` - Holds the theme, the Compact view settings, the Full view column width, the UI scale settings, the **Live first** setting, the **Group by site** setting, the sort option and the sort direction, the remembered window size, the Log tab buffer length, the Log tab color word lists, the **Wrap** setting of the Processes tab output, the **Wrap** setting of the Output sub-tab of the Log tab, the Graphics card settings, the Files tab settings, the **Newest first** and card size settings of the Posts page, and the drives added to the Disk space card, their order and the Disk space display settings
     - `file_owners.json` - Holds the streamer and the site that each recorded file came from, used to group the files on the Files tab (see [Files tab](#files-tab))
-    - `disabled_sites.json` - Lists every built-in Livestreams site under `livestreams` and every built-in Posts site under `posts`, each set to `true` (switched off) or `false` (on). The app creates it at the first launch. A switched-off site is hidden everywhere in the app, its template is not in the site list, and nothing is checked, recorded, downloaded, scheduled or logged for it. Its saved sites, streamers, accounts and library are kept. A site missing from the file uses its default, and a file that cannot be read is ignored and left as it is
+    - `disabled_sites.json` - Lists every built-in Livestreams site under `livestreams` and every built-in Posts site under `posts`, each set to `true` (switched off) or `false` (on). The app creates it at the first launch, with every site on except Instagram Posts, and saves it when a switch of the Enable/Disable Sites card is changed (see [Settings tab](#settings-tab)). A switched-off site is hidden everywhere in the app, its template is not in the site list, and nothing is checked, recorded, downloaded, scheduled or logged for it. Its saved sites, streamers, accounts and library are kept. A site missing from the file uses its default, and a file that cannot be read is ignored and left as it is. A settings reset can set a site's switch back to its default (see [Settings resets](#settings-resets))
     - `posts.json` - Holds the Posts sites, with their settings, their `site_key` and their accounts (see [Posts](#posts))
     - `posts_library.json` - Holds the posts that have been found, with whether each is viewed, starred or downloaded and where its file is (see [Posts](#posts))
     - `post_thumbs` folder - Holds the thumbnail of each post (see [Posts](#posts))

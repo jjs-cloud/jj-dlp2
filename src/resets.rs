@@ -1,6 +1,7 @@
 //! One-time resets of stored settings, applied on the first launch after a release that adds them.
 
 use crate::api::{CheckEvery, FolderLayout, Settings, Site, SiteKey, Streamer, StreamerOptions};
+use crate::disabled::{self, DisabledSites};
 use crate::gui::prefs;
 use crate::policy::posts::{self, PostSite, PostsConfig, Preset as PostsPreset};
 use crate::policy::update::{self, UpdateConfig};
@@ -12,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 25;
+pub const CONFIG_REV: u32 = 26;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -51,6 +52,9 @@ pub const RESETS: &[Reset] = &[
     //
     // Only a Compact view row height of exactly 40 goes back to the default.
     // Reset::if_equals(3, Key::Gui(GuiField::RowMax), Val::Float(40.0)),
+    //
+    // The Kick Livestreams site goes back to its default switch (on), even if it was switched off.
+    // Reset::always(3, Key::Disabled(DisabledField::Live)).site(SiteKey::Kick),
     // ---- Entries ----
     // Turns "Use TikTok Photos scraper" on for the TikTok posts site.
     Reset::if_equals(2, Key::Posts(PostsField::UseTiktokPhotos), Val::Flag(false)).site(SiteKey::Tiktok),
@@ -137,6 +141,8 @@ pub const RESETS: &[Reset] = &[
     Reset::always(24, Key::Posts(PostsField::AutoDownloadSecs)).site(SiteKey::Tiktok),
     // Sets the YouTube Shorts posts site's downloader arguments to the template value (prefers H.264/AAC MP4).
     Reset::always(25, Key::Posts(PostsField::DownloadArgs)).site(SiteKey::YoutubeShorts),
+    // Switches the Chaturbate Livestreams site back on; Instagram Posts stays off.
+    Reset::always(26, Key::Disabled(DisabledField::Live)).site(SiteKey::Chaturbate),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -171,6 +177,16 @@ pub enum Key {
     Posts(PostsField),
     Update(UpdateField),
     Gui(GuiField),
+    /// A built-in site's on/off switch (`disabled_sites.json`); it goes back to the site's default.
+    Disabled(DisabledField),
+}
+
+/// Sections of `disabled_sites.json`.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DisabledField {
+    Live,
+    Posts,
 }
 
 /// Fields of `settings.json`.
@@ -643,6 +659,31 @@ fn reset_update(cfg: &mut UpdateConfig, resets: &[&Reset]) -> Vec<String> {
     log
 }
 
+/// Applies the disabled_sites.json resets in memory; returns log lines.
+fn reset_disabled(d: &mut DisabledSites, resets: &[&Reset]) -> Vec<String> {
+    let mut log = Vec::new();
+    for r in resets {
+        let Key::Disabled(field) = r.key else { continue };
+        let keys: Vec<SiteKey> = match field {
+            DisabledField::Live => Preset::NAMED.iter().filter_map(|p| p.site_key()).collect(),
+            DisabledField::Posts => PostsPreset::NAMED.iter().filter_map(|p| p.site_key()).collect(),
+        };
+        for key in keys.into_iter().filter(|k| r.targets(k.slug())) {
+            let (mut cur, to, section) = match field {
+                DisabledField::Live => (d.live(key), disabled::live_default(key), "livestreams"),
+                DisabledField::Posts => (d.posts(key), disabled::posts_default(key), "posts"),
+            };
+            let Some(m) = describe(key.slug(), reset_field(&mut cur, to, &r.when)) else { continue };
+            match field {
+                DisabledField::Live => d.set_live(key, cur),
+                DisabledField::Posts => d.set_posts(key, cur),
+            }
+            log.push(format!("disabled_sites.json {section} {m}"));
+        }
+    }
+    log
+}
+
 /// Sets `site_key` on Livestreams sites that have none and are named like a built-in site; returns log lines.
 fn backfill_live(sites: &mut [Site]) -> Vec<String> {
     let mut log = Vec::new();
@@ -754,6 +795,14 @@ fn apply(pending: &[&Reset]) -> (Vec<String>, bool) {
         Ok(()) => log.extend(lines),
         Err(e) => failed(&mut log, &mut ok, "update.json", e),
     }
+    let mut sites = disabled::snapshot();
+    let before = sites.clone();
+    let lines = reset_disabled(&mut sites, pending);
+    let saved = if sites != before { disabled::replace(sites) } else { Ok(()) };
+    match saved {
+        Ok(()) => log.extend(lines),
+        Err(e) => failed(&mut log, &mut ok, "disabled_sites.json", e),
+    }
     match prefs::apply_resets(pending) {
         Ok(lines) => log.extend(lines),
         Err(e) => failed(&mut log, &mut ok, "gui.json", e),
@@ -813,7 +862,7 @@ mod tests {
 
     #[test]
     fn site_filter_is_only_used_on_site_fields() {
-        assert!(RESETS.iter().all(|r| r.site.is_none() || matches!(r.key, Key::Live(_) | Key::Posts(_))));
+        assert!(RESETS.iter().all(|r| r.site.is_none() || matches!(r.key, Key::Live(_) | Key::Posts(_) | Key::Disabled(_))));
     }
 
     #[test]
@@ -1270,5 +1319,25 @@ mod tests {
             assert_eq!(PostsPreset::from_key(p.site_key().unwrap()), p);
             assert_eq!(PostSite::from_preset(p).key(), p.site_key());
         }
+    }
+
+    #[test]
+    fn disabled_reset_switches_only_the_named_site_back_to_its_default() {
+        let mut d = DisabledSites::default();
+        d.set_live(SiteKey::Chaturbate, true);
+        d.set_live(SiteKey::Kick, true);
+        let r = Reset::always(2, Key::Disabled(DisabledField::Live)).site(SiteKey::Chaturbate);
+        let log = reset_disabled(&mut d, &[&r]);
+        assert!(!d.live(SiteKey::Chaturbate));
+        assert!(d.live(SiteKey::Kick));
+        assert_eq!(log.len(), 1);
+    }
+
+    #[test]
+    fn disabled_reset_leaves_a_site_alone_when_it_already_holds_its_default() {
+        let mut d = DisabledSites::default();
+        let r = Reset::always(2, Key::Disabled(DisabledField::Posts)).site(SiteKey::Instagram);
+        assert!(reset_disabled(&mut d, &[&r]).is_empty());
+        assert!(d.posts(SiteKey::Instagram));
     }
 }

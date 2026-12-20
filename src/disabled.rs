@@ -1,11 +1,11 @@
-//! The switched-off sites, read at launch from `disabled_sites.json` in the config folder.
+//! The switched-off sites, read at launch from `disabled_sites.json` in the config folder and changed from Settings > General.
 
 use crate::api::SiteKey;
 use crate::settings::config_dir;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 /// Name of the file in the config folder.
 const FILE_NAME: &str = "disabled_sites.json";
@@ -21,12 +21,12 @@ pub struct DisabledSites {
 }
 
 /// Whether a Livestreams site starts switched off.
-fn live_default(key: SiteKey) -> bool {
-    key == SiteKey::Chaturbate
+pub fn live_default(_key: SiteKey) -> bool {
+    false
 }
 
 /// Whether a Posts site starts switched off.
-fn posts_default(key: SiteKey) -> bool {
+pub fn posts_default(key: SiteKey) -> bool {
     key == SiteKey::Instagram
 }
 
@@ -41,12 +41,22 @@ impl DisabledSites {
         }
     }
 
-    fn live(&self, key: SiteKey) -> bool {
+    pub fn live(&self, key: SiteKey) -> bool {
         self.livestreams.get(key.slug()).copied().unwrap_or_else(|| live_default(key))
     }
 
-    fn posts(&self, key: SiteKey) -> bool {
+    pub fn posts(&self, key: SiteKey) -> bool {
         self.posts.get(key.slug()).copied().unwrap_or_else(|| posts_default(key))
+    }
+
+    /// Switches a Livestreams site off or on.
+    pub fn set_live(&mut self, key: SiteKey, off: bool) {
+        self.livestreams.insert(key.slug().to_string(), off);
+    }
+
+    /// Switches a Posts site off or on.
+    pub fn set_posts(&mut self, key: SiteKey, off: bool) {
+        self.posts.insert(key.slug().to_string(), off);
     }
 }
 
@@ -77,10 +87,24 @@ fn load() -> DisabledSites {
     }
 }
 
-static STATE: OnceLock<DisabledSites> = OnceLock::new();
+static STATE: OnceLock<RwLock<DisabledSites>> = OnceLock::new();
 
-fn state() -> &'static DisabledSites {
-    STATE.get_or_init(load)
+fn state() -> &'static RwLock<DisabledSites> {
+    STATE.get_or_init(|| RwLock::new(load()))
+}
+
+fn read() -> DisabledSites {
+    state().read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Writes the file; tests never touch disk.
+fn save(d: &DisabledSites) -> std::io::Result<()> {
+    if cfg!(test) {
+        return Ok(());
+    }
+    let json = serde_json::to_string_pretty(d).map_err(std::io::Error::other)?;
+    std::fs::create_dir_all(config_dir())?;
+    std::fs::write(path(), json + "\n")
 }
 
 /// Reads or creates the file now; call once the config folder is set.
@@ -92,12 +116,38 @@ pub fn init() {
 
 /// True when the Livestreams site with this key is switched off; tests keep all sites on.
 pub fn live(key: SiteKey) -> bool {
-    !cfg!(test) && state().live(key)
+    !cfg!(test) && state().read().unwrap_or_else(|e| e.into_inner()).live(key)
 }
 
 /// True when the Posts site with this key is switched off; tests keep all sites on.
 pub fn posts(key: SiteKey) -> bool {
-    !cfg!(test) && state().posts(key)
+    !cfg!(test) && state().read().unwrap_or_else(|e| e.into_inner()).posts(key)
+}
+
+/// A copy of the current switches.
+pub fn snapshot() -> DisabledSites {
+    read()
+}
+
+/// Saves `new` and makes it the current switches; nothing changes when the save fails.
+pub fn replace(new: DisabledSites) -> std::io::Result<()> {
+    save(&new)?;
+    *state().write().unwrap_or_else(|e| e.into_inner()) = new;
+    Ok(())
+}
+
+/// Switches a Livestreams site off or on and saves the file; the switch holds even when the save fails.
+pub fn set_live(key: SiteKey, off: bool) -> std::io::Result<()> {
+    let mut g = state().write().unwrap_or_else(|e| e.into_inner());
+    g.set_live(key, off);
+    save(&g)
+}
+
+/// Switches a Posts site off or on and saves the file; the switch holds even when the save fails.
+pub fn set_posts(key: SiteKey, off: bool) -> std::io::Result<()> {
+    let mut g = state().write().unwrap_or_else(|e| e.into_inner());
+    g.set_posts(key, off);
+    save(&g)
 }
 
 #[cfg(test)]
@@ -105,12 +155,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_list_every_site_with_only_chaturbate_and_instagram_off() {
+    fn defaults_list_every_site_with_only_instagram_off() {
         let d = DisabledSites::defaults();
         assert_eq!(d.livestreams.len(), crate::policy::Preset::NAMED.len());
         assert_eq!(d.posts.len(), crate::policy::posts::Preset::NAMED.len());
-        assert!(d.live(SiteKey::Chaturbate));
-        assert!(d.livestreams.iter().filter(|(_, off)| **off).count() == 1);
+        assert!(!d.live(SiteKey::Chaturbate));
+        assert!(d.livestreams.values().all(|off| !off));
         assert!(d.posts(SiteKey::Instagram));
         assert!(d.posts.iter().filter(|(_, off)| **off).count() == 1);
     }
@@ -120,11 +170,20 @@ mod tests {
         let d = DisabledSites::default();
         assert!(d.posts(SiteKey::Instagram));
         assert!(!d.posts(SiteKey::Snapchat));
-        assert!(d.live(SiteKey::Chaturbate));
+        assert!(!d.live(SiteKey::Chaturbate));
         assert!(!d.live(SiteKey::Kick));
         let on: DisabledSites = serde_json::from_str(r#"{"posts":{"instagram":false},"livestreams":{"chaturbate":false,"kick":true}}"#).unwrap();
         assert!(!on.posts(SiteKey::Instagram));
         assert!(!on.live(SiteKey::Chaturbate));
         assert!(on.live(SiteKey::Kick));
+    }
+
+    #[test]
+    fn setters_switch_a_site_off_and_on() {
+        let mut d = DisabledSites::default();
+        d.set_live(SiteKey::Kick, true);
+        d.set_posts(SiteKey::Instagram, false);
+        assert!(d.live(SiteKey::Kick));
+        assert!(!d.posts(SiteKey::Instagram));
     }
 }

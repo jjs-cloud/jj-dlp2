@@ -2,7 +2,7 @@
 
 use crate::api::{
     now_secs, CheckEvery, Command, Control, EngineClient, Event, FolderLayout, GlobalNotify, Players, ProcessInfo, Quality, RecorderId, RecorderState,
-    Settings, Site, SiteId, StartupDelay, StreamChecker, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, LOG_HISTORY_MAX,
+    Settings, Site, SiteId, SiteKey, StartupDelay, StreamChecker, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, LOG_HISTORY_MAX,
 };
 use crate::engine::{logfile, EngineParts};
 use crate::filemgr::player;
@@ -222,6 +222,10 @@ pub enum PolicyCommand {
     SetGlobalPlayers(Players),
     /// Saves whether newly added streamers and accounts start with logging on.
     SetLogNew(bool),
+    /// Switches a built-in Livestreams site off or on and applies it at once.
+    SetLiveSiteOff { key: SiteKey, off: bool },
+    /// Switches a built-in Posts site off or on and applies it at once.
+    SetPostsSiteOff { key: SiteKey, off: bool },
     /// Saves the web UI settings and restarts its server; a `None` or blank password keeps the saved one.
     SetWebConfig { enabled: bool, port: u16, user: String, new_password: Option<String> },
     /// Adds a line to the log on behalf of the web UI.
@@ -2043,6 +2047,22 @@ impl Policy {
                 self.settings.log_new = on;
                 self.posts.set_log_new(on);
                 self.commit();
+            }
+            PolicyCommand::SetLiveSiteOff { key, off } => {
+                let name = new_site(Preset::from_key(key)).name;
+                if let Err(e) = crate::disabled::set_live(key, off) {
+                    self.log(format!("Cannot save disabled_sites.json: {e}"));
+                }
+                self.log(format!("Livestreams site {name} switched {}", if off { "off" } else { "on" }));
+                self.commit();
+            }
+            PolicyCommand::SetPostsSiteOff { key, off } => {
+                let name = posts::Preset::from_key(key).label();
+                if let Err(e) = crate::disabled::set_posts(key, off) {
+                    self.log(format!("Cannot save disabled_sites.json: {e}"));
+                }
+                self.log(format!("Posts site {name} switched {}", if off { "off" } else { "on" }));
+                self.posts.emit_snapshot();
             }
             PolicyCommand::OpenConfigDir => {
                 let dir = settings::config_dir();

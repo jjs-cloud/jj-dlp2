@@ -997,6 +997,10 @@ pub enum Msg {
     CloseChangelog,
     SetUpdateChecks(bool),
     SetIncludeRc(bool),
+    /// Switches a built-in Livestreams site off (true) or on (false).
+    SetLiveSiteOff(crate::api::SiteKey, bool),
+    /// Switches a built-in Posts site off (true) or on (false).
+    SetPostsSiteOff(crate::api::SiteKey, bool),
     StartFresh,
     AddDrive(PathBuf),
     RemoveDrive(PathBuf),
@@ -2190,6 +2194,8 @@ impl App {
                 self.update_cfg.include_rc = on;
                 self.client.send(PolicyCommand::SetUpdateConfig(self.update_cfg));
             }
+            Msg::SetLiveSiteOff(key, off) => self.client.send(PolicyCommand::SetLiveSiteOff { key, off }),
+            Msg::SetPostsSiteOff(key, off) => self.client.send(PolicyCommand::SetPostsSiteOff { key, off }),
             Msg::StartFresh => {
                 if crate::settings::load_problem().is_some() || crate::policy::posts::load_problem().is_some() {
                     self.client.send(PolicyCommand::DiscardBrokenConfig);
