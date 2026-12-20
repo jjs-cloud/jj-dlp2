@@ -108,7 +108,7 @@ impl App {
                 .font(s.font)
                 .size(12)
                 .color(s.warn),
-            muted(&s, "Open the address below on a mobile device or computer on the same network to manage streamers."),
+            muted(&s, "Open the address below on a mobile device or computer on the same network."),
             toggler(saved.enabled).label("Enable Web UI").on_toggle(Msg::WebToggle).text_size(13),
             status_row,
             link,
@@ -215,7 +215,7 @@ impl App {
                 .font(s.font)
                 .size(12)
                 .color(s.warn),
-            muted(&s, "Open the address below on a mobile device or computer on the same network to browse and manage posts."),
+            muted(&s, "Open the address below on a mobile device or computer on the same network."),
             toggler(next_saved.enabled).label("Enable Svelte Web UI").on_toggle(Msg::NextWebToggle).text_size(13),
             next_status_row,
             next_link,
