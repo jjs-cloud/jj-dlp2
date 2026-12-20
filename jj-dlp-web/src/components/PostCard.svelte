@@ -24,6 +24,24 @@
 
   let { post, accountUrl, onOpen, onDelete, onAction }: Props = $props();
 
+  let deleteArmed = $state(false);
+
+  // Disarms the Delete button after 4 seconds.
+  $effect(() => {
+    if (!deleteArmed) return;
+    const t = setTimeout(() => (deleteArmed = false), 4000);
+    return () => clearTimeout(t);
+  });
+
+  function handleDeleteClick() {
+    if (!deleteArmed) {
+      deleteArmed = true;
+      return;
+    }
+    deleteArmed = false;
+    onDelete(post);
+  }
+
   function formatDuration(secs: number): string {
     const h = Math.floor(secs / 3600);
     const m = Math.floor((secs % 3600) / 60);
@@ -192,11 +210,17 @@
       {#if post.state === 'Ready'}
         <button
           type="button"
-          onclick={() => onDelete(post)}
-          class="flex min-h-[42px] items-center justify-center gap-1 rounded-lg border border-[var(--jj-danger)]/40 bg-[var(--jj-danger)]/10 px-2 text-xs font-medium text-[var(--jj-danger)] transition-colors hover:bg-[var(--jj-danger)]/20 whitespace-nowrap"
+          onclick={handleDeleteClick}
+          onblur={() => (deleteArmed = false)}
+          class={[
+            'flex min-h-[42px] items-center justify-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors whitespace-nowrap',
+            deleteArmed
+              ? 'border-[var(--jj-danger)] bg-[var(--jj-danger)] font-semibold text-white hover:opacity-90'
+              : 'border-[var(--jj-danger)]/40 bg-[var(--jj-danger)]/10 text-[var(--jj-danger)] hover:bg-[var(--jj-danger)]/20',
+          ]}
         >
           <Trash2 class="h-3.5 w-3.5" />
-          Delete
+          {deleteArmed ? 'Delete?' : 'Delete'}
         </button>
       {/if}
 

@@ -4,6 +4,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Play from '@lucide/svelte/icons/play';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import Trash2 from '@lucide/svelte/icons/trash-2';
   import Wrench from '@lucide/svelte/icons/wrench';
   import X from '@lucide/svelte/icons/x';
   import type { FileItem, FileJob, FilesListPayload } from '../lib/jjdlp-types';
@@ -87,6 +88,7 @@
   let jobs = $state.raw<FileJob[]>([]);
   let selected = $state.raw<FileItem | null>(null);
   let confirming = $state(false);
+  let confirmingDelete = $state(false);
   let actionError = $state('');
 
   async function load(silent = false) {
@@ -131,6 +133,12 @@
     return () => clearTimeout(timer);
   });
 
+  $effect(() => {
+    if (!confirmingDelete) return;
+    const timer = setTimeout(() => (confirmingDelete = false), CONFIRM_MS);
+    return () => clearTimeout(timer);
+  });
+
   async function post(body: Record<string, string>) {
     actionError = '';
     try {
@@ -155,6 +163,7 @@
   function closeSheet() {
     selected = null;
     confirming = false;
+    confirmingDelete = false;
   }
 
   function playSelected() {
@@ -166,11 +175,24 @@
     if (!selected) return;
     if (!confirming) {
       confirming = true;
+      confirmingDelete = false;
       return;
     }
     const id = selected.id;
     closeSheet();
     void post({ action: 'fixup', id });
+  }
+
+  function deleteSelected() {
+    if (!selected) return;
+    if (!confirmingDelete) {
+      confirmingDelete = true;
+      confirming = false;
+      return;
+    }
+    const id = selected.id;
+    closeSheet();
+    void post({ action: 'delete', id });
   }
 
   const groups = $derived(groupFiles(files));
@@ -307,7 +329,8 @@
         class="space-y-3 rounded-t-2xl border-t border-[var(--jj-border)] bg-[var(--jj-surface)] px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
         onclick={(e) => e.stopPropagation()}
       >
-        <p class="break-words text-sm font-medium text-[var(--jj-text)]">{sel.name}</p>
+        <h3 class="text-base font-semibold text-[var(--jj-text)]">File Options</h3>
+        <p class="break-words text-sm font-medium text-[var(--jj-muted)]">{sel.name}</p>
         <button
           type="button"
           onclick={playSelected}
@@ -329,6 +352,20 @@
         >
           <Wrench class="h-4 w-4" />
           {sel.fixing ? 'Fixing…' : anyRunning ? 'Fixup running' : confirming ? 'Tap again to Fixup' : 'Fixup'}
+        </button>
+        <button
+          type="button"
+          onclick={deleteSelected}
+          disabled={sel.fixing}
+          class={[
+            'flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border text-sm font-semibold transition-colors disabled:opacity-50',
+            confirmingDelete
+              ? 'border-[var(--jj-danger)] bg-[var(--jj-danger)] text-white'
+              : 'border-[var(--jj-danger)]/40 bg-[var(--jj-danger)]/10 text-[var(--jj-danger)]',
+          ]}
+        >
+          <Trash2 class="h-4 w-4" />
+          {confirmingDelete ? 'Delete?' : 'Delete'}
         </button>
         <button type="button" onclick={closeSheet} class="min-h-[44px] w-full rounded-xl text-sm text-[var(--jj-muted)]">Close</button>
       </div>

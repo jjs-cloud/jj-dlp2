@@ -1,8 +1,9 @@
-//! The Files tab API of the Svelte Web UI: lists recorded media, runs Fixup and resolves a file id back to its path.
+//! The Files tab API of the Svelte Web UI: lists recorded media, runs Fixup, deletes files and resolves a file id back to its path.
 
 use super::server::{bad, ActionError, Ctx};
 use super::state::Shared;
 use crate::filemgr::jobs::{self, FixupSpec, Outcome, Token};
+use crate::filemgr::ops::{self, DeleteMode};
 use crate::filemgr::player::Kind;
 use crate::filemgr::postfiles::PostFiles;
 use crate::filemgr::{file_name, owners, scan};
@@ -127,13 +128,28 @@ pub fn resolve(shared: &Shared, id: &str) -> Option<PathBuf> {
     (canon.starts_with(&canon_root) && canon.is_file() && Kind::of(&canon) == Some(Kind::Video)).then_some(canon)
 }
 
-/// Runs a Files action from the Svelte GUI: `fixup` or `cancel`.
+/// Runs a Files action from the Svelte GUI: `fixup`, `cancel` or `delete`.
 pub(super) fn files_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionError> {
     match payload.get("action").and_then(Value::as_str) {
         Some("fixup") => start_fixup(ctx, payload, ip),
         Some("cancel") => cancel_fixup(ctx, ip),
+        Some("delete") => delete_file(ctx, payload, ip),
         _ => Err(bad(400, "unknown files action")),
     }
+}
+
+/// Sends the file the payload names to the recycle bin.
+fn delete_file(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionError> {
+    let id = payload.get("id").and_then(Value::as_str).ok_or_else(|| bad(400, "missing file"))?;
+    let path = resolve(&ctx.shared, id).ok_or_else(|| bad(404, "file not found"))?;
+    if job_map().get(id).is_some_and(|j| j.phase == Phase::Running) {
+        return Err(bad(409, "That file has a Fixup running - cancel it first"));
+    }
+    let name = file_name(&path).into_owned();
+    ops::delete(&path, DeleteMode::Trash).map_err(|e| bad(500, format!("Delete failed: {e}")))?;
+    let message = format!("Moved to recycle bin: {name}");
+    ctx.client.send(PolicyCommand::WebLog(format!("[WebUI {ip}] {message}")));
+    Ok(message)
 }
 
 /// Asks the running Fixup to stop.

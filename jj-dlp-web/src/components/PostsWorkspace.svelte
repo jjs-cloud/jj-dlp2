@@ -7,7 +7,6 @@
   import X from '@lucide/svelte/icons/x';
   import type { PostItem, PostSection, PostsActionPayload, PostsStatusPayload } from '../lib/jjdlp-types';
   import { canStream, inSection, matchesAccount } from '../lib/jjdlp-posts';
-  import Modal from './Modal.svelte';
   import PostCard from './PostCard.svelte';
   import PostFeedViewer from './PostFeedViewer.svelte';
   import PostSectionTabs from './PostSectionTabs.svelte';
@@ -32,7 +31,6 @@
   let viewerPostId = $state<string | null>(null);
   let feedIds = $state.raw<string[]>([]);
   let feedOpen = $state(false);
-  let deleteTarget = $state.raw<PostItem | null>(null);
   let scrollTargetId: string | null = null;
 
   const accountUrls = $derived.by(() => {
@@ -122,8 +120,7 @@
     card?.scrollIntoView({ block: 'center', behavior: 'instant' });
   });
 
-  async function confirmDelete(target: PostItem) {
-    deleteTarget = null;
+  async function deletePost(target: PostItem) {
     if (viewerPostId === target.id) closeViewer();
     await onAction({ action: 'delete', id: target.id });
   }
@@ -233,7 +230,7 @@
             {post}
             accountUrl={accountUrls.get(`${post.site_id}:${post.account.toLowerCase()}`)}
             onOpen={handleOpenPost}
-            onDelete={(p) => (deleteTarget = p)}
+            onDelete={(p) => void deletePost(p)}
             {onAction}
           />
         {/each}
@@ -263,32 +260,5 @@
       onExit={closeViewer}
       {onAction}
     />
-  {/if}
-
-  <!-- Delete Confirmation Modal (replaces native confirm) -->
-  {#if deleteTarget}
-    {@const target = deleteTarget}
-    <Modal onclose={() => (deleteTarget = null)} backdrop="bg-black/75">
-      <h3 class="text-base font-semibold text-[var(--jj-text)]">Delete saved post?</h3>
-      <p class="mt-1.5 text-sm text-[var(--jj-muted)]">
-        Moves the downloaded file for <span class="text-[var(--jj-text)]">@{target.account}</span> to the recycle bin and hides this post.
-      </p>
-      <div class="pb-safe mt-5 flex justify-end gap-2">
-        <button
-          type="button"
-          onclick={() => (deleteTarget = null)}
-          class="min-h-[44px] rounded-lg border border-[var(--jj-border)] px-4 text-xs font-medium text-[var(--jj-text)]"
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          onclick={() => void confirmDelete(target)}
-          class="min-h-[44px] rounded-lg bg-[var(--jj-danger)] px-4 text-xs font-semibold text-white"
-        >
-          Delete file
-        </button>
-      </div>
-    </Modal>
   {/if}
 </div>
