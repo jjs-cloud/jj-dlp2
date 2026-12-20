@@ -2272,7 +2272,7 @@ impl App {
         scrollable(col).id(super::sites_scroll_id()).height(Length::Fill).into()
     }
 
-    /// The Settings > General card with an on/off switch for every built-in site.
+    /// The Settings > General card (half width, above DISPLAY) with an on/off switch for every built-in site.
     fn sites_card(&self, s: Skin) -> Element<'_, Msg> {
         let mut live = column![t(&s, "Livestreams").size(13)].spacing(6);
         for preset in crate::policy::Preset::NAMED {
@@ -2339,7 +2339,6 @@ impl App {
         .spacing(8);
         col = col.push(card_box(s, folders));
         col = col.push(self.drives_card(s));
-        col = col.push(self.sites_card(s));
 
         let players_dirty = self.global_video_player.trim() != self.settings.players.video
             || self.global_image_player.trim() != self.settings.players.image;
@@ -2616,6 +2615,7 @@ impl App {
 
         let compact = card_box(s, compact);
         let display = card_box(s, display);
+        let sites = self.sites_card(s);
         let updates = card_box(s, updates);
         let startup = card_box(s, startup);
         let window = card_box(s, window);
@@ -2624,10 +2624,10 @@ impl App {
         let log_card = card_box(s, log_card);
         if self.win_w >= 1000.0 {
             let left = column![compact, log_card, graphics].spacing(12).width(Length::Fill);
-            let right = column![display, updates, startup, window, outline].spacing(12).width(Length::Fill);
+            let right = column![sites, display, updates, startup, window, outline].spacing(12).width(Length::Fill);
             col = col.push(row![left, right].spacing(12));
         } else {
-            col = col.push(compact).push(display).push(updates).push(startup).push(window).push(outline).push(graphics).push(log_card);
+            col = col.push(compact).push(sites).push(display).push(updates).push(startup).push(window).push(outline).push(graphics).push(log_card);
         }
         scrollable(col).height(Length::Fill).into()
     }
