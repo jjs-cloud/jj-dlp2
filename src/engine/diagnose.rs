@@ -3,7 +3,7 @@
 use super::preflight;
 
 /// ERROR text that is normal during checks because the channel is simply offline.
-const BENIGN: [&str; 7] = [
+const BENIGN: [&str; 8] = [
     "not currently live",
     "currently offline",
     "currently away",
@@ -11,6 +11,7 @@ const BENIGN: [&str; 7] = [
     "private show",
     "hidden session",
     "this broadcast is no longer available",
+    "password protected",
 ];
 
 /// An unexpected yt-dlp error, with a fix when it is a known setup problem.
