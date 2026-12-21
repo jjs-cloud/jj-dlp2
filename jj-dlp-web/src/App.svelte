@@ -10,6 +10,7 @@
   import LivestreamsPanel from './components/LivestreamsPanel.svelte';
   import LogsPanel from './components/LogsPanel.svelte';
   import PostsWorkspace from './components/PostsWorkspace.svelte';
+  import ScrollTopButton from './components/ScrollTopButton.svelte';
   import SettingsWebUiView from './components/SettingsWebUiView.svelte';
   import { share } from './lib/jjdlp-share';
   import { applySkinAttribute, connectionSettings, saveConnectionSettings } from './lib/jjdlp-storage.svelte';
@@ -312,7 +313,7 @@
     {/if}
 
     <!-- Active Page Content -->
-    <main class="mx-auto w-full max-w-7xl flex-1 p-4 lg:p-8">
+    <main class={['mx-auto w-full max-w-7xl flex-1 p-4 lg:p-8', feedSection && 'pb-20 lg:pb-20']}>
       {#if activeTab === 'livestreams'}
         <LivestreamsPanel pollSecs={settings.pollSecs} onToast={showToast} onAuthError={handleLiveAuthError} />
       {:else if activeTab === 'posts'}
@@ -352,6 +353,10 @@
       {/if}
     </main>
   </div>
+
+  {#if feedSection}
+    <ScrollTopButton />
+  {/if}
 
   <!-- Mobile Fixed Bottom Navigation Bar (56px + safe area) -->
   <nav

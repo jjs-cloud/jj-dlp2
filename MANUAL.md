@@ -2231,6 +2231,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Every action made on the page is added to the log as `[WebUI <address of the browser>] <what was done>`
 - Feed and Accounts - The top bar of the Posts page and the Accounts page holds a **Feed** button and an **Accounts** button, which share the width of the page below them, with the page that is showing highlighted. The bottom bar and the sidebar have no **Accounts** button, and **Posts** stays highlighted there while Accounts is showing
     - Opening the Posts tab - Coming to **Posts** from another page always shows **Feed** with the **Unviewed** list
+    - Back to top - On Feed and Accounts, an up arrow at the bottom right jumps to the top of the page. It is hidden while the page is at the top
     - Feed - The post library, with no account list. The username on a post card opens the account's page in the browser. A post card has no **Page** button
         - **Delete** - Shown on the card of a downloaded post, without a popup. The first tap changes the button to **Delete?** with a solid red color, and a second tap within 4 seconds deletes the post's file, as **Delete** does in the app. Tapping elsewhere, or waiting, changes it back (see [Posts](#posts))
         - Empty Feed - While no account has been added, the page says `No accounts added yet` and `Add an account from the Accounts tab to start monitoring for new posts.`. With accounts added, only the first line is shown, and it says why the list is empty
