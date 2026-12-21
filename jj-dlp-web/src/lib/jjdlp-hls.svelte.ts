@@ -120,9 +120,12 @@ export class PlayMethod {
 
   constructor(scope: () => HlsScope, id: () => string, enabled: () => boolean) {
     $effect(() => {
-      if (!enabled()) return;
       const s = scope();
       const i = id();
+      // A new id must not keep the previous file's info or chosen method.
+      this.info = null;
+      this.chosen = null;
+      if (!enabled()) return;
       let cancelled = false;
       void fetchPlayInfo(s, i).then((found) => {
         if (cancelled) return;

@@ -213,8 +213,8 @@
 
     <nav class="mt-6 flex-1 space-y-1.5" aria-label="Main navigation">
       {#each navItems as item (item.key)}
-        {@const Icon = item.icon}
-        {@const active = navActive === item.key}
+        {const Icon = $derived(item.icon)}
+        {const active = $derived(navActive === item.key)}
         <button
           type="button"
           onclick={() => (activeTab = item.key)}
@@ -258,7 +258,7 @@
         {#if feedSection}
           <div class="mx-auto grid w-full max-w-2xl grid-cols-2 gap-2" role="group" aria-label="Feed or Accounts">
             {#each FEED_TABS as item (item.key)}
-              {@const active = activeTab === item.key}
+              {const active = $derived(activeTab === item.key)}
               <button
                 type="button"
                 aria-pressed={active}
@@ -353,8 +353,8 @@
     class="pb-safe fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-5 border-t border-[var(--jj-border)] bg-[var(--jj-bg)]/95 backdrop-blur-md lg:hidden"
   >
     {#each navItems as item (item.key)}
-      {@const Icon = item.icon}
-      {@const active = navActive === item.key}
+      {const Icon = $derived(item.icon)}
+      {const active = $derived(navActive === item.key)}
       <button
         type="button"
         onclick={() => (activeTab = item.key)}

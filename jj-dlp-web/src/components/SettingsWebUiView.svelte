@@ -151,7 +151,7 @@
 
     <div class="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
       {#each skins as skin (skin)}
-        {@const active = settings.skin === skin}
+        {const active = $derived(settings.skin === skin)}
         <button
           type="button"
           onclick={() => onSaveSettings({ ...settings, skin })}

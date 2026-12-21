@@ -1,7 +1,7 @@
 export const ZOOM_MAX = 5;
 export const CLEAR_RATIO = 1.1;
 export const UNCLEAR_RATIO = 0.9;
-export const ZOOM_START_RATIO = 1.25;
+export const ZOOM_START_RATIO = 1.5;
 export const CLICK_GUARD_MS = 350;
 
 interface Pt {
@@ -107,7 +107,7 @@ export class PinchZoom {
   }
 
   /** Attaches the touch listeners to the element that is zoomed. */
-  action = (node: HTMLElement) => {
+  attach = (node: HTMLElement) => {
     const mine = (e: TouchEvent): Touch[] => Array.from(e.touches).filter((t) => node.contains(t.target as Node));
 
     const onStart = (e: TouchEvent) => {
@@ -189,15 +189,13 @@ export class PinchZoom {
     node.addEventListener('touchcancel', onEnd);
     node.addEventListener('gesturestart', stopGesture);
     node.addEventListener('gesturechange', stopGesture);
-    return {
-      destroy: () => {
-        node.removeEventListener('touchstart', onStart);
-        node.removeEventListener('touchmove', onMove);
-        node.removeEventListener('touchend', onEnd);
-        node.removeEventListener('touchcancel', onEnd);
-        node.removeEventListener('gesturestart', stopGesture);
-        node.removeEventListener('gesturechange', stopGesture);
-      },
+    return () => {
+      node.removeEventListener('touchstart', onStart);
+      node.removeEventListener('touchmove', onMove);
+      node.removeEventListener('touchend', onEnd);
+      node.removeEventListener('touchcancel', onEnd);
+      node.removeEventListener('gesturestart', stopGesture);
+      node.removeEventListener('gesturechange', stopGesture);
     };
   };
 }

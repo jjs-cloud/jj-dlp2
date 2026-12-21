@@ -190,9 +190,10 @@
         {:else}
           <div class="divide-y divide-[var(--jj-border)]/70">
             {#each site.accounts as acct (acct.name)}
-              {@const isSelected =
-                selectedAccount?.siteId === site.id && selectedAccount.name.toLowerCase() === acct.name.toLowerCase()}
-              {@const count = countByAccount.get(`${site.id}:${acct.name.toLowerCase()}`) ?? 0}
+              {const isSelected = $derived(
+                selectedAccount?.siteId === site.id && selectedAccount.name.toLowerCase() === acct.name.toLowerCase()
+              )}
+              {const count = $derived(countByAccount.get(`${site.id}:${acct.name.toLowerCase()}`) ?? 0)}
               <div class="flex items-center gap-1 px-2 py-1.5">
                 <button
                   type="button"
@@ -257,7 +258,7 @@
 
   <!-- Account Settings Bottom Sheet / Modal -->
   {#if editing}
-    {@const cur = editing}
+    {const cur = $derived(editing)}
     <Modal onclose={() => (editing = null)} size="md" rise={20}>
       <div class="flex items-center justify-between gap-3">
         <div>
@@ -334,7 +335,7 @@
 
   <!-- Confirm Remove Account Dialog -->
   {#if confirmRemove}
-    {@const target = confirmRemove}
+    {const target = $derived(confirmRemove)}
     <Modal onclose={() => (confirmRemove = null)}>
       <h3 class="text-base font-semibold text-[var(--jj-text)]">Remove @{target.name}?</h3>
       <p class="mt-1.5 text-sm text-[var(--jj-muted)]">

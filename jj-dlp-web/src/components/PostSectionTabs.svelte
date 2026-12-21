@@ -23,7 +23,7 @@
 <!-- Unviewed / Viewed / Starred (and Failed when present) filter bar. -->
 <div class="flex w-full items-center gap-1 overflow-x-auto rounded-xl border border-[var(--jj-border)] bg-[var(--jj-surface)] p-1 sm:w-auto">
   {#each items as item (item.key)}
-    {@const active = section === item.key}
+    {const active = $derived(section === item.key)}
     <button
       type="button"
       onclick={() => onChange(item.key)}

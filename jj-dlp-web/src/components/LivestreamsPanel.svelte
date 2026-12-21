@@ -268,8 +268,8 @@
 
   <!-- Site blocks -->
   {#each groups as { site, list }, i (site.id)}
-    {@const up = i > 0 ? groups[i - 1].site.id : null}
-    {@const down = i < groups.length - 1 ? groups[i + 1].site.id : null}
+    {const up = $derived(i > 0 ? groups[i - 1].site.id : null)}
+    {const down = $derived(i < groups.length - 1 ? groups[i + 1].site.id : null)}
     <section class={cardClass}>
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h2 class="font-display max-w-full truncate text-lg font-semibold" style:color={siteColor(site.color)}>
@@ -314,8 +314,8 @@
 
   <!-- Priority menu -->
   {#if priorityStreamer && prioritySite}
-    {@const st = priorityStreamer}
-    {@const stSite = prioritySite}
+    {const st = $derived(priorityStreamer)}
+    {const stSite = $derived(prioritySite)}
     <Modal onclose={() => (priorityFor = null)} rise={20}>
       <div class="flex items-center justify-between gap-3">
         <h3 class="truncate text-base font-semibold">{st.name} · Check priority</h3>
@@ -333,7 +333,7 @@
       {/if}
       <div class="pb-safe mt-4 space-y-2">
         {#each CHECK_PRIORITIES as p (p)}
-          {@const active = p === st.priority}
+          {const active = $derived(p === st.priority)}
           <button
             type="button"
             disabled={busyKey === `priority-${st.id}`}
@@ -367,7 +367,7 @@
 
   <!-- Remove confirmation -->
   {#if confirmRemove}
-    {@const target = confirmRemove}
+    {const target = $derived(confirmRemove)}
     <Modal onclose={() => (confirmRemove = null)}>
       <h3 class="text-base font-semibold text-[var(--jj-text)]">Remove {target.name}?</h3>
       <p class="mt-1.5 text-sm text-[var(--jj-muted)]">This stops monitoring {target.name} and removes it from the list.</p>

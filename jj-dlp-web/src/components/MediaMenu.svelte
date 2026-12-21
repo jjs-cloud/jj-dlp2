@@ -8,9 +8,9 @@
     label: string | null;
     muted: boolean;
     onToggleMute: () => void;
-    /** Whether videos start playing automatically. Omit to hide the option. */
-    autoplay?: boolean;
-    onToggleAutoplay?: () => void;
+    /** Whether the next item starts when this one ends. Omit to hide the option. */
+    autoAdvance?: boolean;
+    onToggleAutoAdvance?: () => void;
     /** The method in use, or null while it is not known yet. */
     method: Method | null;
     canCopy: boolean;
@@ -18,7 +18,7 @@
     class?: string;
   }
 
-  let { label, muted, onToggleMute, autoplay, onToggleAutoplay, method, canCopy, onChoose, class: className = '' }: Props = $props();
+  let { label, muted, onToggleMute, autoAdvance, onToggleAutoAdvance, method, canCopy, onChoose, class: className = '' }: Props = $props();
 
   let open = $state(false);
 
@@ -66,9 +66,9 @@
         onToggleMute();
         open = false;
       })}
-      {#if onToggleAutoplay}
-        {@render row('Autoplay', autoplay === true, false, () => {
-          onToggleAutoplay();
+      {#if onToggleAutoAdvance}
+        {@render row('Auto-advance', autoAdvance === true, false, () => {
+          onToggleAutoAdvance();
           open = false;
         })}
       {/if}

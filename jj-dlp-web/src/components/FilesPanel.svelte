@@ -272,7 +272,7 @@
 
   <div class="space-y-3">
     {#each groups as site (site.key)}
-      {@const siteOpen = expanded.has(site.key)}
+      {const siteOpen = $derived(expanded.has(site.key))}
       <section class="overflow-hidden rounded-xl border border-[var(--jj-border)] bg-[var(--jj-surface)]">
         <button
           type="button"
@@ -287,7 +287,7 @@
 
         {#if siteOpen}
           {#each site.streamers as streamer (streamer.key)}
-            {@const open = expanded.has(streamer.key)}
+            {const open = $derived(expanded.has(streamer.key))}
             <div class="border-t border-[var(--jj-border)]">
               <button
                 type="button"
@@ -321,7 +321,7 @@
   </div>
 
   {#if selected}
-    {@const sel = selected}
+    {const sel = $derived(selected)}
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <div class="fixed inset-0 z-40 flex flex-col justify-end bg-black/60" onclick={closeSheet}>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -373,7 +373,7 @@
   {/if}
 
   {#if playing}
-    {@const file = playing}
+    {const file = $derived(playing)}
     <div class="fixed inset-0 z-50 flex flex-col bg-black">
       <div class="flex items-center gap-3 px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <span class="min-w-0 flex-1 truncate text-sm text-white/90">{file.name}</span>

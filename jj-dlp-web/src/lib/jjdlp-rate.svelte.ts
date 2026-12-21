@@ -14,8 +14,9 @@ export class RateToggle {
     });
   }
 
-  toggle = () => {
-    const next = this.rate === FAST_RATE ? 1 : FAST_RATE;
+  /** Switches to `target`, or back to normal speed when already at it. */
+  toggle = (target: number = FAST_RATE) => {
+    const next = this.rate === target ? 1 : target;
     this.rate = next;
     this.#seq += 1;
     this.pill = { id: this.#seq, text: `${next}x` };

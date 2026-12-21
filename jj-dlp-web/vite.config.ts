@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => {
       outDir: 'out',
       emptyOutDir: true,
       assetsDir: '_next/static',
+      // hls.js is one library (about 580 kB) that is only loaded when an HLS stream plays, so it cannot usefully be split.
+      chunkSizeWarningLimit: 600,
     },
     server: host ? { proxy: { '/api': { target: host, changeOrigin: true } } } : {},
   };
