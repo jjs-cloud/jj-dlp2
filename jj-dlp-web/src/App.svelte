@@ -43,7 +43,7 @@
 
   const settings = $derived(connectionSettings.value);
 
-  let activeTab = $state<NavTab>('livestreams');
+  let activeTab = $state<NavTab>('posts');
   let status = $state.raw<PostsStatusPayload>(EMPTY_STATUS);
   let health = $state<ConnectionHealth>('connecting');
   let statusDetail = $state('');
@@ -220,8 +220,8 @@
   );
 
   const navItems = $derived<Array<{ key: NavTab; label: string; icon: typeof Layers; badge?: number }>>([
-    { key: 'livestreams', label: 'Livestreams', icon: Radio },
     { key: 'posts', label: 'Posts', icon: Layers, badge: unviewedTotal },
+    { key: 'livestreams', label: 'Livestreams', icon: Radio },
     { key: 'files', label: 'Files', icon: FolderOpen },
     { key: 'logs', label: 'Log', icon: FileText },
     { key: 'settings', label: 'Settings', icon: Settings },

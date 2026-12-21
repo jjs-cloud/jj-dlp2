@@ -2213,7 +2213,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - The password is saved as a salted PBKDF2-SHA256 hash in `settings.json`, never as the password itself
     - After the first sign in a login cookie keeps the browser signed in for 30 days after its last use. The logins are kept in `web_next_sessions.json`, so they survive a restart of jj-dlp
     - Changing the username or the password signs every browser out
-- Livestreams page - The first page of the web page, and the page it opens on. It shows the streamers of the Livestreams tab and refreshes at the poll interval set on the Settings page of the web page
+- Livestreams page - The second page button, after **Posts**. It shows the streamers of the Livestreams tab and refreshes at the poll interval set on the Settings page of the web page
     - Add row - A site list, a username box and an **Add** button at the top. The list holds the sites that have a URL template (see [Livestreams tab](#livestreams-tab)). A name that is already in the list is refused
         - Names can only hold letters, digits and `_ - . @`, so a name cannot change the rest of the stream address
     - Summary - How many streamers are live, how many are recording and how many there are in total. **Clear warnings** is shown beside it only while a warning chip is showing, and hides every chip and keeps the counts, as in the app (see [Output warnings](#output-warnings))
@@ -2229,6 +2229,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - **Remove** - Asks **Remove <name>?** to confirm, then deletes the streamer from the list
         - A setup problem that blocks the streamer's recording is shown under the row
     - Every action made on the page is added to the log as `[WebUI <address of the browser>] <what was done>`
+- Page order - **Posts**, **Livestreams**, **Files**, **Log** and **Settings**. The web page opens on **Posts**, showing **Feed** with the **Unviewed** list
 - Bottom bar - On a phone, the bar with the page buttons stays at the bottom of the screen while the page above it scrolls. It is hidden while a text box is being typed in
 - Feed and Accounts - The top bar of the Posts page and the Accounts page holds a **Feed** button and an **Accounts** button, which share the width of the page below them, with the page that is showing highlighted. The bottom bar and the sidebar have no **Accounts** button, and **Posts** stays highlighted there while Accounts is showing
     - Opening the Posts tab - Coming to **Posts** from another page always shows **Feed** with the **Unviewed** list
