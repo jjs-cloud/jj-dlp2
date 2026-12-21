@@ -54,6 +54,31 @@
 
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
+  // Only this element scrolls, never the page: iOS can leave fixed elements misplaced after its keyboard closes.
+  let scroller = $state<HTMLDivElement>();
+  let typing = $state(false);
+
+  const NOT_TYPED = ['button', 'checkbox', 'color', 'file', 'radio', 'range', 'reset', 'submit'];
+
+  /** True for a field that brings up an on-screen keyboard. */
+  function isTextField(el: EventTarget | null): boolean {
+    return el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !NOT_TYPED.includes(el.type));
+  }
+
+  // The bottom bar is hidden while typing. After the keyboard closes, any shift iOS left on the page is undone.
+  function handleFocusOut() {
+    setTimeout(() => {
+      typing = isTextField(document.activeElement);
+      if (!typing) window.scrollTo(0, 0);
+    }, 100);
+  }
+
+  // A focused field that is removed with its tab may not report losing focus.
+  $effect(() => {
+    void activeTab;
+    typing = isTextField(document.activeElement);
+  });
+
   $effect(() => {
     applySkinAttribute(settings.skin);
   });
@@ -211,7 +236,9 @@
   ] as const;
 </script>
 
-<div class="flex min-h-dvh flex-col lg:flex-row">
+<svelte:document onfocusin={(e) => (typing = isTextField(e.target))} onfocusout={handleFocusOut} />
+
+<div class="flex h-dvh flex-col overflow-hidden lg:flex-row">
   <!-- Desktop Left Sidebar -->
   <aside class="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-60 lg:shrink-0 lg:flex-col lg:border-r lg:border-[var(--jj-border)] lg:bg-[var(--jj-surface)]/80 lg:p-4">
     <div class="px-2 py-1">
@@ -258,110 +285,115 @@
   </aside>
 
   <!-- Main Shell Column -->
-  <div class="flex min-w-0 flex-1 flex-col pb-20 lg:pb-0">
-    <!-- Sticky Header: Feed/Accounts switch on those pages, page title elsewhere -->
-    <header class="sticky top-0 z-30 border-b border-[var(--jj-border)] bg-[var(--jj-bg)]/90 backdrop-blur-md">
-      <div class="mx-auto flex h-[52px] w-full max-w-7xl items-center px-4 lg:h-16 lg:px-8">
-        {#if feedSection}
-          <div class="mx-auto grid w-full max-w-2xl grid-cols-2 gap-2" role="group" aria-label="Feed or Accounts">
-            {#each FEED_TABS as item (item.key)}
-              {const active = $derived(activeTab === item.key)}
-              <button
-                type="button"
-                aria-pressed={active}
-                onclick={() => (activeTab = item.key)}
-                class={[
-                  'min-h-[40px] rounded-lg border px-3 text-sm transition-colors whitespace-nowrap',
-                  active
-                    ? 'border-[var(--jj-accent)] bg-[var(--jj-accent)] font-semibold text-[#060913]'
-                    : 'border-[var(--jj-border)] bg-[var(--jj-surface)] font-medium text-[var(--jj-text)] hover:border-[var(--jj-accent)]',
-                ]}
-              >
-                {item.label}
-              </button>
-            {/each}
-          </div>
-        {:else}
-          <div class="flex min-w-0 items-center gap-3">
-            <span class="font-display text-base font-bold text-[var(--jj-text)] whitespace-nowrap lg:hidden">jj-dlp</span>
-            <span class="hidden text-base font-semibold text-[var(--jj-text)] lg:inline">
-              {activeTab === 'livestreams' ? 'Livestreams' : activeTab === 'files' ? 'Files' : activeTab === 'logs' ? 'Engine' : 'Settings · Web UI'}
-            </span>
-            <span class="flex items-center gap-1.5 text-xs text-[var(--jj-muted)] lg:hidden">
-              <span class="h-2 w-2 rounded-full" style:background-color={connectionColor} aria-hidden="true"></span>
-              <span class="truncate">{health === 'connected' ? 'Live' : health}</span>
-            </span>
-          </div>
-        {/if}
-      </div>
-    </header>
+  <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
+    <div bind:this={scroller} class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <!-- Sticky Header: Feed/Accounts switch on those pages, page title elsewhere -->
+      <header class="sticky top-0 z-30 border-b border-[var(--jj-border)] bg-[var(--jj-bg)]/90 backdrop-blur-md">
+        <div class="mx-auto flex h-[52px] w-full max-w-7xl items-center px-4 lg:h-16 lg:px-8">
+          {#if feedSection}
+            <div class="mx-auto grid w-full max-w-2xl grid-cols-2 gap-2" role="group" aria-label="Feed or Accounts">
+              {#each FEED_TABS as item (item.key)}
+                {const active = $derived(activeTab === item.key)}
+                <button
+                  type="button"
+                  aria-pressed={active}
+                  onclick={() => (activeTab = item.key)}
+                  class={[
+                    'min-h-[40px] rounded-lg border px-3 text-sm transition-colors whitespace-nowrap',
+                    active
+                      ? 'border-[var(--jj-accent)] bg-[var(--jj-accent)] font-semibold text-[#060913]'
+                      : 'border-[var(--jj-border)] bg-[var(--jj-surface)] font-medium text-[var(--jj-text)] hover:border-[var(--jj-accent)]',
+                  ]}
+                >
+                  {item.label}
+                </button>
+              {/each}
+            </div>
+          {:else}
+            <div class="flex min-w-0 items-center gap-3">
+              <span class="font-display text-base font-bold text-[var(--jj-text)] whitespace-nowrap lg:hidden">jj-dlp</span>
+              <span class="hidden text-base font-semibold text-[var(--jj-text)] lg:inline">
+                {activeTab === 'livestreams' ? 'Livestreams' : activeTab === 'files' ? 'Files' : activeTab === 'logs' ? 'Engine' : 'Settings · Web UI'}
+              </span>
+              <span class="flex items-center gap-1.5 text-xs text-[var(--jj-muted)] lg:hidden">
+                <span class="h-2 w-2 rounded-full" style:background-color={connectionColor} aria-hidden="true"></span>
+                <span class="truncate">{health === 'connected' ? 'Live' : health}</span>
+              </span>
+            </div>
+          {/if}
+        </div>
+      </header>
 
-    <!-- Inline Toast Banner -->
-    {#if toast}
-      <div transition:fly={{ y: -8, duration: 150 }} class="mx-4 mt-3 lg:mx-8">
-        <div
-          class={[
-            'rounded-xl border px-4 py-2.5 text-xs font-medium',
-            toast.ok
-              ? 'border-[var(--jj-live)]/40 bg-[var(--jj-live)]/10 text-[var(--jj-live)]'
-              : 'border-[var(--jj-danger)]/40 bg-[var(--jj-danger)]/10 text-[var(--jj-danger)]',
-          ]}
-        >
-          {toast.text}
+      <!-- Inline Toast Banner -->
+      {#if toast}
+        <div transition:fly={{ y: -8, duration: 150 }} class="mx-4 mt-3 lg:mx-8">
+          <div
+            class={[
+              'rounded-xl border px-4 py-2.5 text-xs font-medium',
+              toast.ok
+                ? 'border-[var(--jj-live)]/40 bg-[var(--jj-live)]/10 text-[var(--jj-live)]'
+                : 'border-[var(--jj-danger)]/40 bg-[var(--jj-danger)]/10 text-[var(--jj-danger)]',
+            ]}
+          >
+            {toast.text}
+          </div>
         </div>
-      </div>
-    {/if}
-
-    <!-- Active Page Content -->
-    <main class={['mx-auto w-full max-w-7xl flex-1 p-4 lg:p-8', feedSection && 'pb-20 lg:pb-20']}>
-      {#if activeTab === 'livestreams'}
-        <LivestreamsPanel pollSecs={settings.pollSecs} onToast={showToast} onAuthError={handleLiveAuthError} />
-      {:else if activeTab === 'posts'}
-        <div class="mx-auto max-w-2xl">
-          <PostsWorkspace
-            {status}
-            newestFirst={settings.newestFirst}
-            onToggleSort={() => handleSaveSettings({ ...settings, newestFirst: !settings.newestFirst })}
-            {section}
-            onSectionChange={(s) => (section = s)}
-            {selectedAccount}
-            onSelectAccount={(acc) => (selectedAccount = acc)}
-            onAction={handleAction}
-          />
-        </div>
-      {:else if activeTab === 'accounts'}
-        <div class="mx-auto max-w-2xl">
-          <AccountsPanel
-            {status}
-            {section}
-            onSectionChange={(s) => (section = s)}
-            {selectedAccount}
-            onSelectAccount={(acc) => {
-              selectedAccount = acc;
-              activeTab = 'posts';
-            }}
-            onAction={handleAction}
-            {busyKey}
-          />
-        </div>
-      {:else if activeTab === 'files'}
-        <FilesPanel onAuthError={handleLiveAuthError} />
-      {:else if activeTab === 'logs'}
-        <LogsPanel lines={status.log} />
-      {:else}
-        <SettingsWebUiView {settings} {health} {statusDetail} onSaveSettings={handleSaveSettings} onTestConnection={testConnection} />
       {/if}
-    </main>
+
+      <!-- Active Page Content -->
+      <main class={['mx-auto w-full max-w-7xl flex-1 p-4 lg:p-8', feedSection && 'pb-20 lg:pb-20']}>
+        {#if activeTab === 'livestreams'}
+          <LivestreamsPanel pollSecs={settings.pollSecs} onToast={showToast} onAuthError={handleLiveAuthError} />
+        {:else if activeTab === 'posts'}
+          <div class="mx-auto max-w-2xl">
+            <PostsWorkspace
+              {status}
+              newestFirst={settings.newestFirst}
+              onToggleSort={() => handleSaveSettings({ ...settings, newestFirst: !settings.newestFirst })}
+              {section}
+              onSectionChange={(s) => (section = s)}
+              {selectedAccount}
+              onSelectAccount={(acc) => (selectedAccount = acc)}
+              onAction={handleAction}
+            />
+          </div>
+        {:else if activeTab === 'accounts'}
+          <div class="mx-auto max-w-2xl">
+            <AccountsPanel
+              {status}
+              {section}
+              onSectionChange={(s) => (section = s)}
+              {selectedAccount}
+              onSelectAccount={(acc) => {
+                selectedAccount = acc;
+                activeTab = 'posts';
+              }}
+              onAction={handleAction}
+              {busyKey}
+            />
+          </div>
+        {:else if activeTab === 'files'}
+          <FilesPanel onAuthError={handleLiveAuthError} />
+        {:else if activeTab === 'logs'}
+          <LogsPanel lines={status.log} />
+        {:else}
+          <SettingsWebUiView {settings} {health} {statusDetail} onSaveSettings={handleSaveSettings} onTestConnection={testConnection} />
+        {/if}
+      </main>
+    </div>
+
+    {#if feedSection}
+      <ScrollTopButton target={scroller} />
+    {/if}
   </div>
 
-  {#if feedSection}
-    <ScrollTopButton />
-  {/if}
-
-  <!-- Mobile Fixed Bottom Navigation Bar (56px + safe area) -->
+  <!-- Mobile Bottom Navigation Bar (64px, safe area included) -->
   <nav
     aria-label="Mobile navigation"
-    class="pb-safe fixed bottom-0 left-0 right-0 z-40 grid h-16 grid-cols-5 border-t border-[var(--jj-border)] bg-[var(--jj-bg)]/95 backdrop-blur-md lg:hidden"
+    class={[
+      'pb-safe z-40 h-16 shrink-0 grid-cols-5 border-t border-[var(--jj-border)] bg-[var(--jj-bg)]/95 backdrop-blur-md lg:hidden',
+      typing ? 'hidden' : 'grid',
+    ]}
   >
     {#each navItems as item (item.key)}
       {const Icon = $derived(item.icon)}

@@ -1,20 +1,27 @@
 <script lang="ts">
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
 
-  let atTop = $state(window.scrollY <= 1);
+  let { target }: { target: HTMLElement | undefined } = $props();
 
-  const update = () => (atTop = window.scrollY <= 1);
+  let atTop = $state(true);
+
+  $effect(() => {
+    const el = target;
+    if (!el) return;
+    const update = () => (atTop = el.scrollTop <= 1);
+    update();
+    el.addEventListener('scroll', update, { passive: true });
+    return () => el.removeEventListener('scroll', update);
+  });
 </script>
 
-<svelte:window onscroll={update} />
-
-<!-- Sits above the mobile bottom bar, and in the corner on wide screens. -->
+<!-- Sits in the bottom right corner of the scrolling area, so above the mobile bottom bar. -->
 {#if !atTop}
   <button
     type="button"
-    onclick={() => window.scrollTo({ top: 0, behavior: 'instant' })}
+    onclick={() => target?.scrollTo({ top: 0, behavior: 'instant' })}
     aria-label="Back to top"
-    class="fixed bottom-[calc(4rem+0.75rem)] right-4 z-30 flex h-11 w-11 items-center justify-center rounded-full border border-[var(--jj-border)] bg-[var(--jj-surface)]/95 text-[var(--jj-text)] shadow-lg backdrop-blur-md transition-colors hover:border-[var(--jj-accent)] lg:bottom-6 lg:right-6"
+    class="absolute bottom-3 right-4 z-30 flex h-11 w-11 items-center justify-center rounded-full border border-[var(--jj-border)] bg-[var(--jj-surface)]/95 text-[var(--jj-text)] shadow-lg backdrop-blur-md transition-colors hover:border-[var(--jj-accent)] lg:bottom-6 lg:right-6"
   >
     <ArrowUp class="h-5 w-5" />
   </button>

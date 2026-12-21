@@ -74,6 +74,13 @@
 }
 
 @layer base {
+  html,
+  body {
+    /* The app scrolls inside its own content area; see App.svelte. */
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
   html {
     background-color: var(--jj-bg);
     color: var(--jj-text);

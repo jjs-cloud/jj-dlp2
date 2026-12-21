@@ -2229,6 +2229,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - **Remove** - Asks **Remove <name>?** to confirm, then deletes the streamer from the list
         - A setup problem that blocks the streamer's recording is shown under the row
     - Every action made on the page is added to the log as `[WebUI <address of the browser>] <what was done>`
+- Bottom bar - On a phone, the bar with the page buttons stays at the bottom of the screen while the page above it scrolls. It is hidden while a text box is being typed in
 - Feed and Accounts - The top bar of the Posts page and the Accounts page holds a **Feed** button and an **Accounts** button, which share the width of the page below them, with the page that is showing highlighted. The bottom bar and the sidebar have no **Accounts** button, and **Posts** stays highlighted there while Accounts is showing
     - Opening the Posts tab - Coming to **Posts** from another page always shows **Feed** with the **Unviewed** list
     - Back to top - On Feed and Accounts, an up arrow at the bottom right jumps to the top of the page. It is hidden while the page is at the top
