@@ -41,6 +41,9 @@
   const ZONE_EDGE = 0.3;
   const HOLD_ZONE_START = 1 - ZONE_EDGE;
   const PHOTO_MS = 5000;
+  // A list longer than BAR_MAX shows its top-bar segments a page at a time, so they never get too thin to see.
+  const BAR_MAX = 100;
+  const BAR_PAGE = 90;
 
   // One <video> element lives for the whole viewer so iOS keeps it unlocked for sound after the first tap.
   let videoEl: HTMLVideoElement | undefined = $state();
@@ -52,6 +55,12 @@
   let photoMs = 0;
   let photoAdvanced = false;
 
+  // The post object is replaced when it changes (starring it, for one); effects that must only run for another post read this.
+  const postId = $derived(post.id);
+  const barPaged = $derived(count > BAR_MAX);
+  const barStart = $derived(barPaged ? index - (index % BAR_PAGE) : 0);
+  const barCount = $derived(barPaged ? Math.min(BAR_PAGE, count - barStart) : count);
+  const barHasMore = $derived(barStart + barCount < count);
   const streamable = $derived(canStream(post));
   const isVideo = $derived(!post.photo);
   const hasVideo = $derived(isVideo && streamable);
@@ -59,10 +68,10 @@
   // The UI only stays hidden where it can be brought back by pinching, so not on unsaved posts.
   const uiHidden = $derived(zoom.hidden && streamable);
   const shownPaused = $derived(isPhoto ? photoPaused : paused);
-  const mediaUrl = $derived(`/api/posts/media/${encodeURIComponent(post.id)}`);
+  const mediaUrl = $derived(`/api/posts/media/${encodeURIComponent(postId)}`);
   const canSave = $derived(post.state === 'Remote' || post.state === 'Failed');
 
-  const play = new PlayMethod(() => 'posts', () => post.id, () => hasVideo);
+  const play = new PlayMethod(() => 'posts', () => postId, () => hasVideo);
   const streamMethod = $derived(play.method === 'copy' || play.method === 'encode' ? play.method : null);
 
   const rateToggle = new RateToggle();
@@ -100,7 +109,7 @@
   }
 
   $effect(() => {
-    void post.id;
+    void postId;
     untrack(() => {
       paused = false;
       photoPaused = false;
@@ -123,13 +132,13 @@
   $effect(() => {
     void rateToggle.rate;
     void play.method;
-    void post.id;
+    void postId;
     void videoEl;
     applyRate();
   });
 
   $effect(() => {
-    void post.id;
+    void postId;
     void play.method;
     untrack(() => {
       message = '';
@@ -140,7 +149,7 @@
     video: () => videoEl,
     enabled: () => hasVideo && streamMethod !== null,
     scope: () => 'posts',
-    id: () => post.id,
+    id: () => postId,
     method: () => streamMethod ?? 'copy',
     onMessage: (m) => (message = m),
     onPlayBlocked: () => {
@@ -153,7 +162,7 @@
   $effect(() => {
     const v = videoEl;
     if (!v || play.method !== 'direct') return;
-    void post.id;
+    void postId;
     untrack(() => {
       v.muted = muted;
       v.play().catch((err: unknown) => {
@@ -195,7 +204,7 @@
           photoMs = Math.min(PHOTO_MS, photoMs + dt);
           if (photoMs >= PHOTO_MS) {
             photoAdvanced = true;
-            if (autoAdvance) onNext();
+            if (autoAdvance) advance();
           }
         }
         frac = photoMs / PHOTO_MS;
@@ -213,6 +222,12 @@
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   });
+
+  /** Moves on after an item has played to its end; after the last one the viewer closes. */
+  function advance() {
+    if (index >= count - 1) onExit();
+    else onNext();
+  }
 
   function togglePlay() {
     const v = videoEl;
@@ -239,8 +254,11 @@
     const rect = e.currentTarget.getBoundingClientRect();
     const frac = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
     if (frac < ZONE_EDGE) onPrev();
-    else if (frac > 1 - ZONE_EDGE) onNext();
-    else toggleCurrent();
+    else if (frac > 1 - ZONE_EDGE) {
+      // Without auto-advance, a right-side tap on the last item closes the viewer.
+      if (!autoAdvance && index >= count - 1) onExit();
+      else onNext();
+    } else toggleCurrent();
   }
 </script>
 
@@ -270,7 +288,7 @@
       }}
       onloadedmetadata={applyRate}
       onended={() => {
-        if (autoAdvance) onNext();
+        if (autoAdvance) advance();
       }}
       onerror={() => {
         if (play.method === 'direct') {
@@ -358,12 +376,18 @@
     </div>
 
     <div class="pointer-events-none absolute inset-x-0 top-0 z-20 px-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
-      <div class="flex gap-[2px]">
-        {#each { length: count } as _, i (i)}
-          <div class="h-[3px] min-w-0 flex-1 overflow-hidden rounded-full bg-white/30">
-            {#if i < index}
+      <div class={['flex', barPaged ? 'gap-px' : 'gap-[2px]']}>
+        {#each { length: barCount } as _, i (i)}
+          <!-- The long last segment means that more items follow this page. -->
+          <div
+            class={[
+              'h-[3px] overflow-hidden rounded-full bg-white/30',
+              barHasMore && i === barCount - 1 ? 'w-[12%] shrink-0' : 'min-w-0 flex-1',
+            ]}
+          >
+            {#if barStart + i < index}
               <div class="h-full w-full bg-white"></div>
-            {:else if i === index}
+            {:else if barStart + i === index}
               <div bind:this={fillEl} class="h-full bg-white" style="width: 0%"></div>
             {/if}
           </div>

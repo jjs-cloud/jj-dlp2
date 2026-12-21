@@ -139,7 +139,7 @@
 
     <!-- Build time -->
     <div class="mt-4 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-      <span class="w-28 shrink-0 text-xs font-medium text-[var(--jj-muted)]">Built</span>
+      <span class="w-28 shrink-0 text-xs font-medium text-[var(--jj-muted)]">Build date</span>
       <span class="font-mono text-sm text-[var(--jj-muted)] tabular-nums">{buildTime}</span>
     </div>
   </section>

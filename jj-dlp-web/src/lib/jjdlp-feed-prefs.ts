@@ -5,7 +5,7 @@ export interface FeedPrefs {
   autoAdvance: boolean;
 }
 
-export const DEFAULT_FEED_PREFS: FeedPrefs = { muted: false, autoAdvance: true };
+export const DEFAULT_FEED_PREFS: FeedPrefs = { muted: false, autoAdvance: false };
 
 /** The saved feed viewer settings; anything missing or invalid falls back to its default. */
 export function loadFeedPrefs(): FeedPrefs {

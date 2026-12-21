@@ -57,6 +57,12 @@
     applySkinAttribute(settings.skin);
   });
 
+  // Coming to Posts from another tab starts on Feed with the Unviewed list.
+  function openTab(key: NavTab) {
+    if (key === 'posts' && navActive !== 'posts') section = 'unviewed';
+    activeTab = key;
+  }
+
   function showToast(text: string, ok = true) {
     toast = { text, ok };
     if (toastTimer) clearTimeout(toastTimer);
@@ -217,7 +223,7 @@
         {const active = $derived(navActive === item.key)}
         <button
           type="button"
-          onclick={() => (activeTab = item.key)}
+          onclick={() => openTab(item.key)}
           class={[
             'flex min-h-[44px] w-full items-center justify-between rounded-xl px-3 text-sm font-medium transition-colors whitespace-nowrap',
             active
@@ -357,7 +363,7 @@
       {const active = $derived(navActive === item.key)}
       <button
         type="button"
-        onclick={() => (activeTab = item.key)}
+        onclick={() => openTab(item.key)}
         class={[
           'relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 transition-colors',
           active ? 'text-[var(--jj-accent)]' : 'text-[var(--jj-muted)]',
