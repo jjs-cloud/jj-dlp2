@@ -223,7 +223,7 @@
     return () => cancelAnimationFrame(raf);
   });
 
-  /** Moves on after an item has played to its end; after the last one the viewer closes. */
+  /** Moves to the next item; from the last one the viewer closes. */
   function advance() {
     if (index >= count - 1) onExit();
     else onNext();
@@ -255,9 +255,8 @@
     const frac = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
     if (frac < ZONE_EDGE) onPrev();
     else if (frac > 1 - ZONE_EDGE) {
-      // Without auto-advance, a right-side tap on the last item closes the viewer.
-      if (!autoAdvance && index >= count - 1) onExit();
-      else onNext();
+      // A right-side tap on the last item closes the viewer.
+      advance();
     } else toggleCurrent();
   }
 </script>
