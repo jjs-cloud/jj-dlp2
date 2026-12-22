@@ -146,7 +146,7 @@ pub(super) fn live_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String
             let priority = payload.get("priority").and_then(Value::as_str).and_then(parse_priority).ok_or_else(|| bad(400, "invalid priority"))?;
             let (name, options) = streamer(id)?;
             ctx.client.send(PolicyCommand::SetStreamerOptions { id, options: StreamerOptions { priority, ..options } });
-            format!("Set {name} to {priority} priority")
+            format!("Set {name} to {priority} check frequency")
         }
         "set_pause_checking" => {
             let id = get_u64("streamer_id").ok_or_else(|| bad(400, "missing streamer"))?;

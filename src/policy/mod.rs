@@ -211,6 +211,8 @@ pub enum PolicyCommand {
     /// Pauses a live streamer until its current live span ends, then enables it again.
     SkipStream(StreamerId),
     SetStreamerOptions { id: StreamerId, options: StreamerOptions },
+    /// Changes only the check frequency of several streamers, saving once.
+    SetStreamerPriorities(Vec<(StreamerId, CheckPriority)>),
     /// Renames a streamer; a blank name uses the one derived from its URL.
     SetStreamerName { id: StreamerId, name: String },
     /// Saves the priority order (highest first), the always-record streamers and the recording limit.
@@ -2009,6 +2011,18 @@ impl Policy {
                     self.mark_log_toggles(id, &old, &options);
                     self.commit();
                     self.run_schedules();
+                }
+            }
+            PolicyCommand::SetStreamerPriorities(changes) => {
+                let mut changed = false;
+                for (id, priority) in changes {
+                    if let Some(s) = self.settings.streamers.iter_mut().find(|s| s.id == id && s.options.priority != priority) {
+                        s.options.priority = priority;
+                        changed = true;
+                    }
+                }
+                if changed {
+                    self.commit();
                 }
             }
             PolicyCommand::SetStreamerName { id, name } => {

@@ -822,6 +822,7 @@ impl PostsMonitor {
                 self.emit_status();
             }
             PostsCommand::SetAccountSettings { site_id, name, priority, tikwm } => self.set_account_settings(site_id, &name, priority, tikwm),
+            PostsCommand::SetAccountPriorities(changes) => self.set_account_priorities(changes),
             PostsCommand::SetPaused(paused) => {
                 for site in &mut self.cfg.sites {
                     site.paused = paused;
@@ -1138,14 +1139,37 @@ impl PostsMonitor {
         acct.priority = priority;
         acct.tikwm = tikwm;
         if priority_changed {
-            let latest = self.cfg.site(site_id).map(|s| Instant::now() + Duration::from_secs(s.interval_for(priority)));
-            if let (Some(latest), Some(t)) = (latest, self.next_check.get_mut(&(site_id, name.to_string()))) {
-                *t = (*t).min(latest);
-            }
+            self.pull_in_check(site_id, name, priority);
         }
         self.save_cfg();
         self.emit_config();
         self.emit_status();
+    }
+
+    /// Sets several accounts' priorities, saving and reporting once.
+    fn set_account_priorities(&mut self, changes: Vec<(SiteId, String, CheckPriority)>) {
+        let mut changed = false;
+        for (site_id, name, priority) in changes {
+            let Some(acct) = self.cfg.site_mut(site_id).and_then(|s| s.accounts.iter_mut().find(|a| a.name == name)) else { continue };
+            if acct.priority != priority {
+                acct.priority = priority;
+                self.pull_in_check(site_id, &name, priority);
+                changed = true;
+            }
+        }
+        if changed {
+            self.save_cfg();
+            self.emit_config();
+            self.emit_status();
+        }
+    }
+
+    /// Brings an account's next check forward when its new interval is shorter than the wait left.
+    fn pull_in_check(&mut self, site_id: SiteId, name: &str, priority: CheckPriority) {
+        let latest = self.cfg.site(site_id).map(|s| Instant::now() + Duration::from_secs(s.interval_for(priority)));
+        if let (Some(latest), Some(t)) = (latest, self.next_check.get_mut(&(site_id, name.to_string()))) {
+            *t = (*t).min(latest);
+        }
     }
 
     fn remove_account(&mut self, site_id: SiteId, name: &str) {

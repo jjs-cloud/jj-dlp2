@@ -101,7 +101,7 @@
       <button
         type="button"
         onclick={() => onPriority(s)}
-        aria-label={`Check priority ${s.priority} for ${s.name}`}
+        aria-label={`Check frequency ${s.priority} for ${s.name}`}
         class={[
           'min-h-[44px] min-w-[44px] rounded-lg border px-2.5 font-mono text-xs tabular-nums transition-colors hover:border-[var(--jj-accent)]',
           s.waiting_on ? 'border-[var(--jj-warn)]/70 text-[var(--jj-warn)]' : 'border-[var(--jj-border)] text-[var(--jj-muted)]',

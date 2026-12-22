@@ -1735,7 +1735,7 @@ impl App {
             );
         }
         let header = row![
-            iced::widget::text(format!("{} Check priority", clip(&st.name, 30))).font(s.font).size(18).color(s.accent2),
+            iced::widget::text(format!("{} Check frequency", clip(&st.name, 30))).font(s.font).size(18).color(s.accent2),
             Space::new().width(Length::Fill),
             button(btn_label(&s, "X").size(13))
                 .on_press(Msg::PriorityMenu(None))
@@ -1860,7 +1860,7 @@ impl App {
             ),
             cell(
                 labeled(
-                    "Check priority",
+                    "Check frequency",
                     pick_list(priority_choices_list, priority_selected, move |c: PriorityChoice| {
                         Msg::StreamerEdit(id, StreamerField::Priority(c.priority))
                     })
@@ -2214,6 +2214,7 @@ impl App {
         let switcher = row![
             switch("Livestreams", SettingsTab::Sites),
             switch("Posts", SettingsTab::Posts),
+            switch("Check Frequency", SettingsTab::Frequency),
             switch("Priority", SettingsTab::Priority),
             switch("Rates", SettingsTab::Rates),
             switch("Notifications", SettingsTab::Notifications),
@@ -2233,6 +2234,7 @@ impl App {
         let body = match self.settings_tab {
             SettingsTab::Sites => self.settings_sites(s),
             SettingsTab::Posts => self.posts_settings(s),
+            SettingsTab::Frequency => self.frequency_settings(s),
             SettingsTab::Priority => self.priority_settings(s),
             SettingsTab::Rates => self.rates_settings(s),
             SettingsTab::Notifications => self.notifications_settings(s),
@@ -2693,7 +2695,7 @@ impl App {
             ),
             cell(
                 labeled(
-                    "Priority for new streamers",
+                    "Frequency for new streamers",
                     pick_list(CheckPriority::ALL, Some(d.new_priority), move |p| Msg::Draft(id, DraftField::NewPriority(p)))
                         .padding(5)
                         .text_size(13)

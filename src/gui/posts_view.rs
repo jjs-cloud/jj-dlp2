@@ -263,7 +263,7 @@ impl App {
                 let choices = priority_choices(|p| site.interval_for(p));
                 let selected = choices.iter().find(|c| c.priority == d.priority).cloned();
                 let mut priority = column![
-                    muted(&s, "Check priority"),
+                    muted(&s, "Check frequency"),
                     pick_list(choices, selected, {
                         let name = name.clone();
                         move |c: PriorityChoice| send(PostsMsg::AccountEdit(sid, name.clone(), AccountField::Priority(c.priority)))
@@ -363,7 +363,7 @@ impl App {
             col = col.push(muted(&s, format!("Removed {} days after dismissal, once no longer listed.", crate::policy::posts::DISMISSED_KEEP_DAYS)));
         }
         let acct = p.account.as_ref().map(|(sid, n)| (*sid, n.as_str()));
-        let dismissed_link = (p.section != Section::Dismissed && p.count(Section::Dismissed, acct) > 0).then(|| {
+        let dismissed_link = (!matches!(p.section, Section::Unviewed | Section::Dismissed) && p.count(Section::Dismissed, acct) > 0).then(|| {
             button(btn_label(&s, "View dismissed posts").size(12))
                 .on_press(send(PostsMsg::SetSection(Section::Dismissed)))
                 .padding([6.0, 14.0])
@@ -694,7 +694,7 @@ impl App {
             ),
             cell(
                 column![
-                    muted(&s, "Priority for new accounts"),
+                    muted(&s, "Frequency for new accounts"),
                     pick_list(CheckPriority::ALL, Some(d.new_priority), move |p| send(PostsMsg::Site(id, SiteField::NewPriority(p))))
                         .padding(5)
                         .text_size(13)

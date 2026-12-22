@@ -342,7 +342,7 @@
       {/if}
     {/if}
 
-    {#if section !== 'dismissed' && dismissedCount > 0}
+    {#if section !== 'unviewed' && section !== 'dismissed' && dismissedCount > 0}
       <div class="flex justify-center">
         <button type="button" onclick={viewDismissed} class="min-h-[44px] px-4 text-xs text-[var(--jj-muted)] underline underline-offset-4 hover:text-[var(--jj-text)]">
           View dismissed posts

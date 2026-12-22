@@ -318,7 +318,7 @@
     {const stSite = $derived(prioritySite)}
     <Modal onclose={() => (priorityFor = null)} rise={20}>
       <div class="flex items-center justify-between gap-3">
-        <h3 class="truncate text-base font-semibold">{st.name} · Check priority</h3>
+        <h3 class="truncate text-base font-semibold">{st.name} · Check frequency</h3>
         <button
           type="button"
           aria-label="Close"

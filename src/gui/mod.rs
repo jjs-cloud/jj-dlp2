@@ -3,6 +3,7 @@
 mod drives;
 mod files;
 mod files_view;
+mod frequency;
 pub(crate) mod logcolor;
 mod logs;
 mod logs_view;
@@ -128,6 +129,7 @@ pub enum LogTab {
 pub enum SettingsTab {
     Sites,
     Posts,
+    Frequency,
     Priority,
     Rates,
     Notifications,
@@ -886,6 +888,7 @@ pub enum Msg {
     Files(files::FilesMsg),
     Posts(posts::PostsMsg),
     Priority(priority::PriorityMsg),
+    Frequency(frequency::FrequencyMsg),
     SetSettingsTab(SettingsTab),
     SetNotifyTab(NotifyTab),
     PickNotifySite(SiteId),
@@ -1213,6 +1216,7 @@ pub struct App {
     files: files::FilesState,
     posts: posts::PostsState,
     priority: priority::PriorityState,
+    frequency: frequency::FrequencyState,
     disks: disks::Snapshot,
     extra_drives: Vec<PathBuf>,
     drive_order: Vec<PathBuf>,
@@ -1327,6 +1331,7 @@ impl App {
             files: files::FilesState::new(),
             posts: posts::PostsState::new(),
             priority: priority::PriorityState::default(),
+            frequency: frequency::FrequencyState::default(),
             disks: disks::Snapshot::default(),
             extra_drives: prefs::load_extra_drives().into_iter().map(PathBuf::from).collect(),
             drive_order: prefs::load_drive_order().into_iter().map(PathBuf::from).collect(),
@@ -1671,6 +1676,7 @@ impl App {
             Msg::Logs(m) => return self.logs_update(m),
             Msg::Posts(m) => return self.posts_update(m),
             Msg::Priority(m) => return self.priority_update(m),
+            Msg::Frequency(m) => return self.frequency_update(m),
             Msg::SetSettingsTab(w) => {
                 self.settings_tab = w;
                 if w == SettingsTab::WebUi {
@@ -2393,6 +2399,7 @@ fn update_label(msg: &Msg) -> &'static str {
         Msg::Logs(_) => "gui.update[logs]",
         Msg::Posts(_) => "gui.update[posts]",
         Msg::Priority(_) => "gui.update[priority]",
+        Msg::Frequency(_) => "gui.update[frequency]",
         _ => "gui.update[other]",
     }
 }

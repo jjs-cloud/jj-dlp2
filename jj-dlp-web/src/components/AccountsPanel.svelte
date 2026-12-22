@@ -283,7 +283,7 @@
 
       <div class="mt-4 space-y-4">
         <label class="block space-y-1.5">
-          <span class="text-xs font-medium text-[var(--jj-muted)]">Check priority</span>
+          <span class="text-xs font-medium text-[var(--jj-muted)]">Check frequency</span>
           <select bind:value={draftPriority} class={[fieldClass, 'w-full']}>
             {#each CHECK_PRIORITIES as p (p)}
               <option value={p}>{p} ({cur.site.intervals?.[p] ?? 900}s)</option>
