@@ -3,7 +3,7 @@
 mod drives;
 mod files;
 mod files_view;
-mod logcolor;
+pub(crate) mod logcolor;
 mod logs;
 mod logs_view;
 mod notify_view;
@@ -894,6 +894,7 @@ pub enum Msg {
     GlobalNtfyRandomize,
     GlobalNtfyRevert,
     SetLogTab(LogTab),
+    SetLogFilter(String),
     Logs(logs::LogsMsg),
     ThemeChosen(ThemeKind),
     OpenConfigDir,
@@ -1151,6 +1152,8 @@ pub struct App {
     /// A random topic has been offered in the global topic box this session.
     ntfy_seeded: bool,
     log_tab: LogTab,
+    /// Text the Engine log is filtered by; not saved.
+    log_filter: String,
     logs: logs::LogsState,
     global_out: String,
     /// The global video and image player commands being typed.
@@ -1270,6 +1273,7 @@ impl App {
             global_ntfy: String::new(),
             ntfy_seeded: false,
             log_tab: LogTab::Engine,
+            log_filter: String::new(),
             logs: logs::LogsState::new(),
             global_out: String::new(),
             global_video_player: String::new(),
@@ -1694,6 +1698,7 @@ impl App {
                 let n = GlobalNotify { ntfy_topic: self.global_ntfy.trim().to_string(), ..self.settings.notifications.clone() };
                 self.client.send(PolicyCommand::SetGlobalNotify(n));
             }
+            Msg::SetLogFilter(v) => self.log_filter = v,
             Msg::SetLogTab(w) => {
                 self.log_tab = w;
                 if w == LogTab::Output {

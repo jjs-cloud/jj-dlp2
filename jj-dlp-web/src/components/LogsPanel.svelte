@@ -5,7 +5,16 @@
   import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
 
-  let { lines }: { lines: string[] } = $props();
+  import type { LogLevel } from '../lib/jjdlp-types';
+
+  let { lines, levels = [] }: { lines: string[]; levels?: LogLevel[] } = $props();
+
+  const TONES: Record<LogLevel, string> = {
+    error: 'text-[var(--jj-log-danger)]',
+    warn: 'text-[var(--jj-warn)]',
+    good: 'text-[var(--jj-live)]',
+    info: 'text-[var(--jj-log-text)]',
+  };
 
   let query = $state('');
   let pinned = $state(true);
@@ -14,8 +23,9 @@
 
   const filtered = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return lines;
-    return lines.filter((line) => line.toLowerCase().includes(q));
+    const rows = lines.map((line, i) => ({ line, level: levels[i] ?? 'info' }));
+    if (!q) return rows;
+    return rows.filter((row) => row.line.toLowerCase().includes(q));
   });
 
   $effect(() => {
@@ -31,7 +41,7 @@
 
   async function copyAll() {
     try {
-      await navigator.clipboard.writeText(filtered.join('\n'));
+      await navigator.clipboard.writeText(filtered.map((row) => row.line).join('\n'));
       copied = true;
       setTimeout(() => (copied = false), 1800);
     } catch {
@@ -39,12 +49,10 @@
     }
   }
 
-  function toneOf(line: string): string {
-    const lower = line.toLowerCase();
-    if (lower.includes('error') || lower.includes('failed')) return 'text-[var(--jj-danger)]';
-    if (lower.includes('warn')) return 'text-[var(--jj-warn)]';
-    if (lower.includes('saved') || lower.includes('listening')) return 'text-[var(--jj-live)]';
-    return 'text-[var(--jj-text)]/90';
+  /** Splits `YYYY-MM-DD HH:MM:SS  text` so the timestamp can be dimmed; it is empty when absent. */
+  function splitStamp(line: string): [string, string] {
+    const found = /^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) {2}(.*)$/.exec(line);
+    return found ? [found[1], found[2]] : ['', line];
   }
 </script>
 
@@ -113,8 +121,12 @@
       <p class="text-[var(--jj-muted)]">No log lines match your filter.</p>
     {:else}
       <div class="space-y-1">
-        {#each filtered as line}
-          <div class={['break-words', toneOf(line)]}>{line}</div>
+        {#each filtered as row}
+          {@const [stamp, message] = splitStamp(row.line)}
+          <div class="flex gap-3.5">
+            {#if stamp}<span class="shrink-0 text-[var(--jj-log-muted)]">{stamp}</span>{/if}
+            <span class={['min-w-0 break-words', TONES[row.level]]}>{message}</span>
+          </div>
         {/each}
       </div>
     {/if}

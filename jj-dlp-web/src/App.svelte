@@ -375,7 +375,7 @@
         {:else if activeTab === 'files'}
           <FilesPanel onAuthError={handleLiveAuthError} />
         {:else if activeTab === 'logs'}
-          <LogsPanel lines={status.log} />
+          <LogsPanel lines={status.log} levels={status.log_levels} />
         {:else}
           <SettingsWebUiView {settings} {health} {statusDetail} onSaveSettings={handleSaveSettings} onTestConnection={testConnection} />
         {/if}

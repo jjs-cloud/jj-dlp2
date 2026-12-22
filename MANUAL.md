@@ -2461,6 +2461,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Open Log button - Shown at the top right of the tab, on both sub-tabs. Opens `ui.log.txt` in the settings folder in your default app (see [Settings](#settings))
     - **Engine** - The messages described below
     - **Output** - The log files of the sites and streamers (see [Output sub-tab](#output-sub-tab))
+- Filter - A **Filter log lines…** box at the top right of the **Engine** sub-tab. Only messages containing the typed text are shown. The match is not case sensitive and includes the time of each message
+    - The count beside the heading reads `Showing <shown> of <total> recent lines`
+    - **Clear** button - Shown while the box has text, and empties it
+    - The filter is not remembered after jj-dlp is closed
 - Messages - The most recent engine messages, with times in your local time. The number kept is the **Buffer Length** in the Log card on the Settings tab, 500 by default (see [Settings tab](#settings-tab)): 
 - streamers going live
 - recordings starting
@@ -2512,6 +2516,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - `jj-dlp vX is up to date` after Check now
 - Colors - The time of each message is dimmed. The message is red, amber or green when it contains a word from the Red words, Amber words or Green words lists in the Log card on the Settings tab and none of that color's not words (see [Settings tab](#settings-tab)), and is shown in the normal color otherwise
     - Colors are worked out from the message text when it is shown, so messages saved in `ui.log.txt` are colored too, and changing a list recolors every message at once
+    - The **Log** page of the Web UI colors its messages with the same lists, and uses the app's text colors of the theme chosen for the Web UI
 - History - Messages are saved to `ui.log.txt` in the settings folder with the full local date and time, and the Log tab shows the saved messages again after jj-dlp restarts (see [Settings](#settings))
     - Each launch adds a `--- session started (vX) ---` message, so the messages of different sessions can be told apart
     - When `ui.log.txt` grows past 4 MB it is cut back to its newest 5000 lines

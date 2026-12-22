@@ -3,6 +3,8 @@
 use super::auth::{self, Sessions, SESSION_TTL};
 use super::state::Shared;
 use crate::api::{now_secs, CheckPriority, SiteKey};
+use crate::gui::logcolor::{split_stamp, Matcher};
+use crate::gui::prefs;
 use crate::policy::posts::{Post, PostState, PostsCommand, Preset};
 use crate::policy::{PolicyClient, PolicyCommand};
 use serde_json::{json, Value};
@@ -701,6 +703,8 @@ fn posts_dismissed_json(shared: &Shared) -> Value {
 }
 
 fn posts_status_json(shared: &Shared) -> Value {
+    // The saved color words of the desktop app; read before the snapshot is locked.
+    let log_match = Matcher::new(&prefs::load_log_words());
     let snap = shared.lock();
     let now = now_secs();
     let mut live_sites = snap.posts_cfg.sites.iter().filter(|s| s.has_enabled_accounts()).peekable();
@@ -798,6 +802,7 @@ fn posts_status_json(shared: &Shared) -> Value {
         "dismissed": dismissed,
         "notices": snap.posts_notices.iter().collect::<Vec<_>>(),
         "log": snap.log.iter().rev().collect::<Vec<_>>(),
+        "log_levels": snap.log.iter().rev().map(|line| log_match.level(split_stamp(line).1).name()).collect::<Vec<_>>(),
     })
 }
 

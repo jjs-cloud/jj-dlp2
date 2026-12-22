@@ -22,6 +22,10 @@
   --jj-live: #4ade9a;
   --jj-warn: #fbbf5b;
   --jj-danger: #ff6b86;
+  /* The desktop app's colors for log lines. */
+  --jj-log-text: #e8eeff;
+  --jj-log-muted: #8b98c6;
+  --jj-log-danger: #ff6b86;
   --jj-radius: 14px;
 }
 
@@ -38,6 +42,10 @@
   --jj-live: #39ff88;
   --jj-warn: #ffd24a;
   --jj-danger: #ff3b5c;
+  /* The desktop app's colors for log lines. */
+  --jj-log-text: #f3ebff;
+  --jj-log-muted: #9084b8;
+  --jj-log-danger: #ff3b5c;
   --jj-radius: 14px;
 }
 
@@ -54,6 +62,10 @@
   --jj-live: #22d3ee;
   --jj-warn: #e6ff3d;
   --jj-danger: #ff5b4d;
+  /* The desktop app's colors for log lines. */
+  --jj-log-text: #b8ffc8;
+  --jj-log-muted: #4f9a63;
+  --jj-log-danger: #ff4d3d;
   --jj-radius: 6px;
 }
 
@@ -70,6 +82,10 @@
   --jj-live: #a6e3a1;
   --jj-warn: #f9e2af;
   --jj-danger: #f38ba8;
+  /* The desktop app's colors for log lines. */
+  --jj-log-text: #cdd6f4;
+  --jj-log-muted: #9399b2;
+  --jj-log-danger: #f38ba8;
   --jj-radius: 12px;
 }
 

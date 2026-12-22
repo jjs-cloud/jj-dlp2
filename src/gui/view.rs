@@ -3108,13 +3108,18 @@ impl App {
 
     fn log_view(&self, s: Skin) -> Element<'_, Msg> {
         // Rows are keyed by line number so a new line does not make every older line re-lay out.
+        let query = self.log_filter.trim().to_lowercase();
+        // Numbered before filtering, so a line keeps its key while the filter changes.
+        let shown: Vec<(usize, &String)> =
+            self.log.iter().enumerate().filter(|(_, line)| query.is_empty() || line.to_lowercase().contains(&query)).collect();
+        let count = shown.len();
         let body: Element<'_, Msg> = if self.log.is_empty() {
             muted(&s, "Nothing logged yet.").into()
+        } else if shown.is_empty() {
+            muted(&s, "No log lines match your filter.").into()
         } else {
-            let rows: Vec<(u64, Element<'_, Msg>)> = self
-                .log
-                .iter()
-                .enumerate()
+            let rows: Vec<(u64, Element<'_, Msg>)> = shown
+                .into_iter()
                 .map(|(i, line)| {
                     let (stamp, msg) = logcolor::split_stamp(line);
                     let color = self.log_match.level(msg).color(s);
@@ -3128,7 +3133,27 @@ impl App {
                 .collect();
             iced::widget::keyed_column(rows).spacing(4).into()
         };
-        let title = row![self.section_title(s, "ENGINE LOG")];
+        let mut title = row![
+            self.section_title(s, "ENGINE LOG"),
+            muted(&s, format!("Showing {count} of {} recent lines", self.log.len())),
+            Space::new().width(Length::Fill),
+            text_input("Filter log lines…", &self.log_filter)
+                .on_input(Msg::SetLogFilter)
+                .padding([5.0, 8.0])
+                .width(260)
+                .size(13)
+                .style(skin::input(s)),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
+        if !self.log_filter.is_empty() {
+            title = title.push(
+                button(btn_label(&s, "Clear").size(12))
+                    .on_press(Msg::SetLogFilter(String::new()))
+                    .padding([5.0, 10.0])
+                    .style(skin::btn(s, BtnKind::Ghost)),
+            );
+        }
         container(column![title, scrollable(body).height(Length::Fill)].spacing(10))
             .padding(14)
             .width(Length::Fill)

@@ -32,6 +32,16 @@ pub enum Level {
 }
 
 impl Level {
+    /// The name the web UI knows the level by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Level::Error => "error",
+            Level::Warn => "warn",
+            Level::Good => "good",
+            Level::Info => "info",
+        }
+    }
+
     pub fn color(self, s: Skin) -> Color {
         match self {
             Level::Error => s.danger,

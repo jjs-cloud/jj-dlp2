@@ -82,6 +82,8 @@ export interface AddSiteOption {
   site_key: string;
 }
 
+export type LogLevel = 'error' | 'warn' | 'good' | 'info';
+
 export interface PostsStatusPayload {
   generated_at: number;
   all_paused: boolean;
@@ -91,6 +93,8 @@ export interface PostsStatusPayload {
   dismissed?: DismissedCount[];
   notices: string[];
   log: string[];
+  /** Color level of each `log` line, worked out with the desktop app's color words. */
+  log_levels?: LogLevel[];
 }
 
 export type ConnectionHealth = 'connecting' | 'connected' | 'auth_error' | 'unreachable';
