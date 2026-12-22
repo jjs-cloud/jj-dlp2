@@ -122,7 +122,7 @@
     {:else}
       <div class="space-y-1">
         {#each filtered as row}
-          {@const [stamp, message] = splitStamp(row.line)}
+          {const [stamp, message] = $derived(splitStamp(row.line))}
           <div class="flex gap-3.5">
             {#if stamp}<span class="shrink-0 text-[var(--jj-log-muted)]">{stamp}</span>{/if}
             <span class={['min-w-0 break-words', TONES[row.level]]}>{message}</span>

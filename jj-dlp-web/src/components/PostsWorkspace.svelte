@@ -112,6 +112,45 @@
   const noAccounts = $derived(status.sites.every((s) => s.accounts.length === 0));
   const openedIds = $derived(status.posts.filter((p) => p.opened_at !== null && !p.viewed).map((p) => p.id));
 
+  // "Mark all viewed" takes two taps: the first one only arms the button.
+  const canMarkAll = $derived(section === 'unviewed' && visiblePosts.length > 0);
+  let confirmAll = $state(false);
+  let markAllBtn = $state<HTMLButtonElement>();
+
+  $effect(() => {
+    if (!canMarkAll) confirmAll = false;
+  });
+
+  // While armed, the button disarms after 4 seconds, like the post cards' Delete button. A tap anywhere
+  // else disarms it too and still does what it normally does. A click (not a pointer event) leaves
+  // scrolling alone, and arrives after the tap has found its target, so the button shrinking cannot
+  // move another control out from under the finger.
+  $effect(() => {
+    if (!confirmAll) return;
+    const timer = setTimeout(() => (confirmAll = false), 4000);
+    const disarm = (e: MouseEvent) => {
+      if (!markAllBtn?.contains(e.target as Node)) confirmAll = false;
+    };
+    // iOS Safari only sends clicks from plain page areas when an ancestor has a pointer cursor.
+    const cursor = document.body.style.cursor;
+    document.body.style.cursor = 'pointer';
+    window.addEventListener('click', disarm, true);
+    return () => {
+      clearTimeout(timer);
+      document.body.style.cursor = cursor;
+      window.removeEventListener('click', disarm, true);
+    };
+  });
+
+  function handleMarkAll() {
+    if (!confirmAll) {
+      confirmAll = true;
+      return;
+    }
+    confirmAll = false;
+    void onAction({ action: 'set_viewed', ids: visiblePosts.map((p) => p.id), viewed: true });
+  }
+
   function handleOpenPost(post: PostItem) {
     feedIds = visiblePosts.map((p) => p.id);
     viewerPostId = post.id;
@@ -191,17 +230,17 @@
         {/if}
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="relative min-w-[200px] flex-1">
+      <div class="flex items-center gap-2">
+        <div class="relative min-w-0 flex-1">
           <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--jj-muted)]" />
           <input
             type="text"
             bind:value={search}
             oninput={() => (limit = PAGE)}
             placeholder="Search title or account…"
-            class="min-h-[44px] w-full rounded-lg border border-[var(--jj-border)] bg-[var(--jj-surface)] pl-9 pr-9 text-base text-[var(--jj-text)] placeholder:text-[var(--jj-muted)]/60 focus:border-[var(--jj-accent)] focus:outline-none sm:text-sm"
+            class="min-h-[44px] w-full rounded-lg border border-[var(--jj-border)] bg-[var(--jj-surface)] pl-9 {search && !confirmAll ? 'pr-9' : 'pr-3'} text-base text-[var(--jj-text)] placeholder:text-[var(--jj-muted)]/60 focus:border-[var(--jj-accent)] focus:outline-none sm:text-sm"
           />
-          {#if search}
+          {#if search && !confirmAll}
             <button
               type="button"
               onclick={() => (search = '')}
@@ -213,19 +252,21 @@
           {/if}
         </div>
 
-        <button type="button" onclick={onToggleSort} class={toolbarBtn}>
+        <button type="button" onclick={onToggleSort} class={[toolbarBtn, 'shrink-0']}>
           <ArrowDownUp class="h-4 w-4 text-[var(--jj-accent2)]" />
           {newestFirst ? 'Newest' : 'Oldest'}
         </button>
 
-        {#if section === 'unviewed' && visiblePosts.length > 0}
+        {#if canMarkAll}
           <button
+            bind:this={markAllBtn}
             type="button"
-            onclick={() => onAction({ action: 'set_viewed', ids: visiblePosts.map((p) => p.id), viewed: true })}
-            class={toolbarBtn}
+            onclick={handleMarkAll}
+            aria-label={confirmAll ? undefined : 'Mark all viewed'}
+            class={[toolbarBtn, 'min-w-[44px] shrink-0 justify-center']}
           >
-            <CheckCheck class="h-4 w-4 text-[var(--jj-live)]" />
-            Mark all viewed
+            <CheckCheck class="h-4 w-4 shrink-0 text-[var(--jj-live)]" />
+            {#if confirmAll}Mark all viewed?{/if}
           </button>
         {/if}
       </div>
