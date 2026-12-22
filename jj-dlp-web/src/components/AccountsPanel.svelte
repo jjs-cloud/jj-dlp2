@@ -352,11 +352,13 @@
         <button
           type="button"
           onclick={async () => {
+            // Read before closing: `target` follows `confirmRemove`, so it is null afterwards.
+            const { siteId, name } = target;
             confirmRemove = null;
-            if (selectedAccount?.siteId === target.siteId && selectedAccount.name.toLowerCase() === target.name.toLowerCase()) {
+            if (selectedAccount?.siteId === siteId && selectedAccount.name.toLowerCase() === name.toLowerCase()) {
               onSelectAccount(null);
             }
-            await onAction({ action: 'remove_account', site_id: target.siteId, name: target.name });
+            await onAction({ action: 'remove_account', site_id: siteId, name });
           }}
           class="min-h-[44px] rounded-lg bg-[var(--jj-danger)] px-4 text-xs font-semibold text-white"
         >

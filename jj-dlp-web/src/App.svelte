@@ -13,6 +13,7 @@
   import ScrollTopButton from './components/ScrollTopButton.svelte';
   import SettingsWebUiView from './components/SettingsWebUiView.svelte';
   import { share } from './lib/jjdlp-share';
+  import { applyPending, unconfirmed, type Pending } from './lib/jjdlp-pending';
   import { applySkinAttribute, connectionSettings, saveConnectionSettings } from './lib/jjdlp-storage.svelte';
   import type {
     ConnectionHealth,
@@ -45,6 +46,14 @@
 
   let activeTab = $state<NavTab>('posts');
   let status = $state.raw<PostsStatusPayload>(EMPTY_STATUS);
+
+  // How long a dismiss or delete may stay unreported before the post is shown as the host has it.
+  const PENDING_MS = 15_000;
+
+  let pending = $state.raw<Pending>(new Set());
+  // The status the pages show: the host's, with pending dismisses and deletes already applied.
+  const shown = $derived(applyPending(status, pending));
+
   let health = $state<ConnectionHealth>('connecting');
   let statusDetail = $state('');
   let toast = $state<{ text: string; ok: boolean } | null>(null);
@@ -129,6 +138,7 @@
       }
 
       status = share(status, data);
+      pending = unconfirmed(pending, status);
       health = 'connected';
       statusDetail = '';
       return 'connected';
@@ -169,8 +179,18 @@
     applySkinAttribute(next.skin);
   }
 
+  function setPending(id: string, hidden: boolean) {
+    const next = new Set(pending);
+    if (hidden) next.add(id);
+    else next.delete(id);
+    pending = next;
+  }
+
   async function handleAction(payload: PostsActionPayload): Promise<void> {
     busyKey = payload.action;
+    const optimisticId = payload.action === 'dismiss' || payload.action === 'delete' ? payload.id : null;
+    if (optimisticId) setPending(optimisticId, true);
+    let accepted = false;
     try {
       const res = await fetch('/api/posts/action', {
         method: 'POST',
@@ -188,12 +208,19 @@
         showToast(json.error || `Action failed (HTTP ${res.status})`, false);
         return;
       }
+      accepted = true;
       if (payload.action !== 'set_opened') showToast(json.message || 'Done', true);
       await fetchStatus();
     } catch {
       showToast('Failed to reach jj-dlp host', false);
     } finally {
       busyKey = null;
+      if (optimisticId) {
+        // A refused request brings the post back at once. An accepted one can still fail on the host
+        // (a locked file, for one), so it is checked again after a while.
+        if (!accepted) setPending(optimisticId, false);
+        else setTimeout(() => void fetchStatus().then(() => setPending(optimisticId, false)), PENDING_MS);
+      }
     }
   }
 
@@ -209,7 +236,7 @@
     else showToast('jj-dlp host not reachable on this origin', false);
   }
 
-  const unviewedTotal = $derived(status.posts.filter((p) => p.state !== 'Removed' && !p.viewed).length);
+  const unviewedTotal = $derived(shown.posts.filter((p) => p.state !== 'Removed' && !p.viewed).length);
 
   const connectionLabel = $derived(
     health === 'connected' ? 'Connected' : health === 'auth_error' ? 'Auth required' : health === 'connecting' ? 'Connecting…' : 'Unreachable',
@@ -347,7 +374,7 @@
         {:else if activeTab === 'posts'}
           <div class="mx-auto max-w-2xl">
             <PostsWorkspace
-              {status}
+              status={shown}
               newestFirst={settings.newestFirst}
               onToggleSort={() => handleSaveSettings({ ...settings, newestFirst: !settings.newestFirst })}
               {section}
@@ -360,7 +387,7 @@
         {:else if activeTab === 'accounts'}
           <div class="mx-auto max-w-2xl">
             <AccountsPanel
-              {status}
+              status={shown}
               {section}
               onSectionChange={(s) => (section = s)}
               {selectedAccount}

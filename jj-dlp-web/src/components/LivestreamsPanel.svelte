@@ -382,8 +382,10 @@
         <button
           type="button"
           onclick={async () => {
+            // Read before closing: `target` follows `confirmRemove`, so it is null afterwards.
+            const { id } = target;
             confirmRemove = null;
-            await runAction({ action: 'remove', streamer_id: target.id }, `streamer-${target.id}`);
+            await runAction({ action: 'remove', streamer_id: id }, `streamer-${id}`);
           }}
           class="min-h-[44px] rounded-lg bg-[var(--jj-danger)] px-4 text-xs font-semibold text-white"
         >

@@ -854,6 +854,12 @@ impl PostsMonitor {
             }
             PostsCommand::Delete(id) => match self.trash(&id) {
                 Ok(note) => {
+                    // A deleted video counts as viewed, also if it is restored later.
+                    if let Some(p) = self.post_mut(&id).filter(|p| !p.photo) {
+                        p.viewed = true;
+                        p.viewed_at = Some(now_secs());
+                        p.opened_at = None;
+                    }
                     self.save_lib();
                     self.emit_changed(&[id]);
                     self.notice(note);
@@ -1250,9 +1256,7 @@ impl PostsMonitor {
             p.state = PostState::Remote;
             p.error.clear();
             p.error_at = None;
-            if p.photo {
-                p.dismiss(now_secs());
-            }
+            p.dismiss(now_secs());
             p.attempts = 0;
         }
         Ok(note)

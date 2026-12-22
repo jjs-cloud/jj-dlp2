@@ -1158,9 +1158,9 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - **Open** - Opens the downloaded post in the site's video player, else the global one, else your default app. A photo is opened in the site's image player, else the global one, else your default image viewer (see [Player commands](#player-commands)). When the post has not been downloaded, it plays the post's stream link while **Open m3u8 instead of site** is on for the site, and otherwise opens the post's page (see [Open m3u8 instead of site](#open-m3u8-instead-of-site))
         - **Viewed** and **Unview**, the star, **Page**, **Folder** and **Delete** - Mark the post, keep it, open its page, show it in your file manager, or send its file to the recycle bin. The button reads **Unview** while the post is viewed or dimmed after being opened
             - Starring a post adds it to the **Starred** list and keeps it from [Auto-delete](#auto-delete)
-            - **Delete** keeps the post in the list and puts it back to `Not saved`, with its thumbnail kept. **Save** downloads it again
+            - **Delete** also dismisses the post, so its card leaves the list, and a video is marked as viewed. **Restore and star** brings it back (see [Dismissed posts](#dismissed-posts))
             - **Delete** also removes the folder the file was in when it is left empty. The download folder itself is never removed
-            - **Delete** on a photo removes its card from the list instead, since a single photo of a post cannot be downloaded again. The other photos of the post are not affected
+            - **Delete** on one photo of a post does not affect the other photos of the post
             - The status message names the file that was sent to the recycle bin. When the saved file cannot be found, the post's id is looked for in the download folder. When there is no file, the message says so, and the post is still put back to `Not saved`
     - Leaving the tab - Switching to another tab sets the list back to **Unviewed** and the account back to **All accounts**, so the tab is in that state the next time it is opened. The search and the sort are not changed. Posts that were opened are moved to the viewed posts at that moment
 - Opening a post - A post that is opened is dimmed at once and stays in the **Unviewed** list until the list is switched, either to **Viewed**, **Starred** or **Failed** in the sidebar or to another tab. Then every opened post is moved to the viewed posts
@@ -1294,14 +1294,14 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Starred posts are never deleted or dismissed. A post that is `Queued` or `Downloading…` is left until the download has finished
     - The age is counted from when the post was found, not from when it was posted, so older posts that are found on an account's first check are not dismissed at once
     - A saved post has its file sent to the recycle bin and is dismissed. The folder the file was in is removed when it is left empty
-    - A post that is `Not saved` or `Failed`, including one whose file you deleted with **Delete**, is dismissed
+    - A post that is `Not saved` or `Failed` is dismissed
     - A dismissed post is removed from the list and is not downloaded again. See [Dismissed posts](#dismissed-posts)
     - Checked when jj-dlp starts, about once an hour after that, and right after the site's settings are saved
 - Log tab - One message is written for each post, `auto-deleted` for a saved one and `auto-dismissed` for one without a saved file, with the file name (example: `Posts: auto-deleted clip.mp4 (unstarred post)`). A post with no recorded file is shown as `@<username> (<post id>)` instead of a file name (see [Log tab](#log-tab))
 
 ### Dismissed posts
 
-- A post is dismissed by **Dismiss**, by auto-delete, or by **Delete** on a photo
+- A post is dismissed by **Dismiss**, by auto-delete, or by **Delete**
 - Viewing them - A **View dismissed posts** link below the post list, in the app (to the right of **Show more** when it is there) and the web page (below **Show more**). It adds a **Dismissed** filter after **Starred**, newest dismissal first, which goes away when another filter or page is chosen. The account and search filters apply
 - **Restore and star** brings a post back as starred and `Not saved`. An extra photo of a photo post that has no saved link of its own cannot be restored
 - Removal - A dismissed post and its thumbnail are removed for good (not to the recycle bin) once it was dismissed more than 30 days ago and a full listing of its account no longer holds it. This applies to every site, whatever its auto-delete setting. Disabled accounts, and fast checks that find nothing new, run no full listing, so their posts wait
@@ -2247,6 +2247,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Feed - The post library, with no account list. The username on a post card opens the account's page in the browser. A post card has no **Page** button
         - **Mark all viewed** - A button with a double checkmark, to the right of the **Newest** or **Oldest** button, shown on the **Unviewed** list while it has posts. The first tap changes it to the checkmark and **Mark all viewed?**, and a second tap marks every post in the list as viewed, after the account and the search have been applied. Tapping anywhere else, or waiting 4 seconds, changes it back, and a tap elsewhere still does what it normally does. Scrolling does not change it back
         - **Delete** - Shown on the card of a downloaded post, without a popup. The first tap changes the button to **Delete?** with a solid red color, and a second tap within 4 seconds deletes the post's file, as **Delete** does in the app. Tapping elsewhere, or waiting, changes it back (see [Posts](#posts))
+        - Instant update - A card changes as soon as **✕** or **Delete?** is tapped, without waiting for the PC running jj-dlp. A dismissed or deleted post disappears. If the request fails, the card comes back at once, and if the change has not happened after about 15 seconds, the card shows the post as it is
         - Empty Feed - While no account has been added, the page says `No accounts added yet` and `Add an account from the Accounts tab to start monitoring for new posts.`. With accounts added, only the first line is shown, and it says why the list is empty
     - Accounts - The account list, **Check all now**, **Pause all** and **Add Account**. Choosing an account shows its posts on Feed
 - Posts viewer - Tapping a post card on the Posts page opens a full-screen feed
