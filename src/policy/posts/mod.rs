@@ -35,6 +35,8 @@ pub enum PostsCommand {
     Delete(String),
     /// Removes a post that is not downloaded from the library, so it is never fetched again.
     Dismiss(String),
+    /// Brings back a dismissed post as starred and not saved.
+    RestoreStarred(String),
     /// Queues a post that is not downloaded, or retries a failed one.
     Download(String),
     /// Downloads a TikTok video in high quality from tikwm, replacing a saved file.

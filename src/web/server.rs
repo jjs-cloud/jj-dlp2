@@ -204,6 +204,9 @@ fn handle(mut req: Request, ctx: &Ctx) {
             }
             send_json_with(req, 200, posts_status_json(&ctx.shared), &extra);
         }
+        (Method::Get, "/api/posts/dismissed") => {
+            send_json(req, 200, posts_dismissed_json(&ctx.shared));
+        }
         (Method::Post, "/api/posts/action") => {
             if !same_origin(&host, &origin) {
                 return json_error(req, 403, "cross-origin request rejected");
@@ -648,6 +651,55 @@ fn http_url_or_empty(url: &str) -> &str {
 }
 
 /// Full Posts status snapshot in the shape the Svelte GUI consumes.
+/// One post as the web page reads it.
+fn post_json(snap: &super::state::Snapshot, p: &Post) -> Value {
+    let site = snap.posts_cfg.site(p.site_id);
+    let has_media = p.file.as_ref().is_some_and(|f| Path::new(f).is_file());
+    let has_thumb = p.has_thumb && p.thumb_path().is_file();
+    json!({
+        "id": p.id,
+        "site_id": p.site_id,
+        "site_name": site.map_or("Site", |s| s.name.as_str()),
+        "site_key": site.map_or("", |s| s.site_key.as_str()),
+        "account": p.account,
+        "title": p.title,
+        "url": http_url_or_empty(&p.url),
+        "posted_at": p.posted_at,
+        "duration": p.duration,
+        "found_at": p.found_at,
+        "has_thumb": has_thumb,
+        "has_media": has_media,
+        "state": post_state_str(p.state),
+        "error": p.error,
+        "attempts": p.attempts,
+        "viewed": p.viewed,
+        "opened_at": p.opened_at,
+        "starred": p.starred,
+        "photo": p.photo,
+        "num": p.num,
+        "hq": p.hq,
+        "hq_want": p.hq_want,
+        "wait_until": p.wait_until,
+    })
+}
+
+/// The dismissed posts, sent only when the page asks for them.
+fn posts_dismissed_json(shared: &Shared) -> Value {
+    let snap = shared.lock();
+    let posts: Vec<Value> = snap
+        .posts
+        .iter()
+        .filter(|p| p.state == PostState::Removed)
+        .map(|p| {
+            let mut v = post_json(&snap, p);
+            v["dismissed_at"] = json!(p.dismissed_since());
+            v["can_restore"] = json!(p.can_restore());
+            v
+        })
+        .collect();
+    json!({ "posts": posts })
+}
+
 fn posts_status_json(shared: &Shared) -> Value {
     let snap = shared.lock();
     let now = now_secs();
@@ -730,41 +782,12 @@ fn posts_status_json(shared: &Shared) -> Value {
         }
     }
 
-    let posts: Vec<Value> = snap
-        .posts
-        .iter()
-        .filter(|p| p.state != PostState::Removed)
-        .map(|p| {
-            let site = snap.posts_cfg.site(p.site_id);
-            let has_media = p.file.as_ref().is_some_and(|f| Path::new(f).is_file());
-            let has_thumb = p.has_thumb && p.thumb_path().is_file();
-            json!({
-                "id": p.id,
-                "site_id": p.site_id,
-                "site_name": site.map_or("Site", |s| s.name.as_str()),
-                "site_key": site.map_or("", |s| s.site_key.as_str()),
-                "account": p.account,
-                "title": p.title,
-                "url": http_url_or_empty(&p.url),
-                "posted_at": p.posted_at,
-                "duration": p.duration,
-                "found_at": p.found_at,
-                "has_thumb": has_thumb,
-                "has_media": has_media,
-                "state": post_state_str(p.state),
-                "error": p.error,
-                "attempts": p.attempts,
-                "viewed": p.viewed,
-                "opened_at": p.opened_at,
-                "starred": p.starred,
-                "photo": p.photo,
-                "num": p.num,
-                "hq": p.hq,
-                "hq_want": p.hq_want,
-                "wait_until": p.wait_until,
-            })
-        })
-        .collect();
+    let posts: Vec<Value> = snap.posts.iter().filter(|p| p.state != PostState::Removed).map(|p| post_json(&snap, p)).collect();
+    let mut counts: std::collections::BTreeMap<(crate::policy::posts::SiteId, &str), usize> = std::collections::BTreeMap::new();
+    for p in snap.posts.iter().filter(|p| p.state == PostState::Removed) {
+        *counts.entry((p.site_id, p.account.as_str())).or_default() += 1;
+    }
+    let dismissed: Vec<Value> = counts.into_iter().map(|((site_id, account), count)| json!({ "site_id": site_id, "account": account, "count": count })).collect();
 
     json!({
         "generated_at": now,
@@ -772,6 +795,7 @@ fn posts_status_json(shared: &Shared) -> Value {
         "sites": sites,
         "add_options": add_options,
         "posts": posts,
+        "dismissed": dismissed,
         "notices": snap.posts_notices.iter().collect::<Vec<_>>(),
         "log": snap.log.iter().rev().collect::<Vec<_>>(),
     })
@@ -902,6 +926,11 @@ fn posts_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionEr
             let id = get_id()?;
             ctx.client.send(PolicyCommand::Posts(PostsCommand::Dismiss(id)));
             "Dismissed post".to_string()
+        }
+        "restore_star" => {
+            let id = get_id()?;
+            ctx.client.send(PolicyCommand::Posts(PostsCommand::RestoreStarred(id)));
+            "Restored and starred post".to_string()
         }
         "open_page" => {
             let id = get_id()?;

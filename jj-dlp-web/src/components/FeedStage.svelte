@@ -40,7 +40,8 @@
   const PLAY_ICON_MS = 2000;
   const ZONE_EDGE = 0.3;
   const HOLD_ZONE_START = 1 - ZONE_EDGE;
-  const PHOTO_MS = 5000;
+  // How long an item without a video (a photo, or a post that is not saved) is shown.
+  const TIMED_MS = 5000;
   // A list longer than BAR_MAX shows its top-bar segments a page at a time, so they never get too thin to see.
   const BAR_MAX = 100;
   const BAR_PAGE = 90;
@@ -51,9 +52,9 @@
   let paused = $state(false);
   let message = $state('');
   let showPlayIcon = $state(false);
-  let photoPaused = $state(false);
-  let photoMs = 0;
-  let photoAdvanced = false;
+  let timerPaused = $state(false);
+  let timerMs = 0;
+  let timerDone = false;
 
   // The post object is replaced when it changes (starring it, for one); effects that must only run for another post read this.
   const postId = $derived(post.id);
@@ -64,10 +65,9 @@
   const streamable = $derived(canStream(post));
   const isVideo = $derived(!post.photo);
   const hasVideo = $derived(isVideo && streamable);
-  const isPhoto = $derived(!isVideo && streamable);
   // The UI only stays hidden where it can be brought back by pinching, so not on unsaved posts.
   const uiHidden = $derived(zoom.hidden && streamable);
-  const shownPaused = $derived(isPhoto ? photoPaused : paused);
+  const shownPaused = $derived(hasVideo ? paused : timerPaused);
   const mediaUrl = $derived(`/api/posts/media/${encodeURIComponent(postId)}`);
   const canSave = $derived(post.state === 'Remote' || post.state === 'Failed');
 
@@ -112,9 +112,9 @@
     void postId;
     untrack(() => {
       paused = false;
-      photoPaused = false;
-      photoMs = 0;
-      photoAdvanced = false;
+      timerPaused = false;
+      timerMs = 0;
+      timerDone = false;
       // Zoom starts over for each item, but a hidden UI stays hidden.
       const keepClear = zoom.clear;
       zoom.reset();
@@ -191,7 +191,7 @@
     return () => window.clearTimeout(t);
   });
 
-  // Fills the current top-bar segment from the video position, or runs the photo timer.
+  // Fills the current top-bar segment from the video position, or runs the timer.
   $effect(() => {
     let raf = 0;
     let last = performance.now();
@@ -199,21 +199,21 @@
       const dt = Math.min(100, Math.max(0, now - last));
       last = now;
       let frac = 0;
-      if (isPhoto) {
-        if (!photoPaused && !photoAdvanced) {
-          photoMs = Math.min(PHOTO_MS, photoMs + dt);
-          if (photoMs >= PHOTO_MS) {
-            photoAdvanced = true;
-            if (autoAdvance) advance();
-          }
-        }
-        frac = photoMs / PHOTO_MS;
-      } else {
+      if (hasVideo) {
         const v = videoEl;
-        if (v && hasVideo) {
+        if (v) {
           const total = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : (play.info?.duration ?? 0);
           frac = total > 0 ? v.currentTime / total : 0;
         }
+      } else {
+        if (!timerPaused && !timerDone) {
+          timerMs = Math.min(TIMED_MS, timerMs + dt);
+          if (timerMs >= TIMED_MS) {
+            timerDone = true;
+            if (autoAdvance) advance();
+          }
+        }
+        frac = timerMs / TIMED_MS;
       }
       const f = fillEl;
       if (f) f.style.width = `${Math.min(1, Math.max(0, frac)) * 100}%`;
@@ -242,7 +242,7 @@
 
   function toggleCurrent() {
     if (hasVideo) togglePlay();
-    else if (isPhoto) photoPaused = !photoPaused;
+    else timerPaused = !timerPaused;
   }
 
   function handleTap(e: MouseEvent & { currentTarget: HTMLElement }) {

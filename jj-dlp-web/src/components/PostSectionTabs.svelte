@@ -7,15 +7,17 @@
     section: PostSection;
     account: AccountRef | null;
     onChange: (next: PostSection) => void;
+    dismissedCount: number;
   }
 
-  let { posts, section, account, onChange }: Props = $props();
+  let { posts, section, account, onChange, dismissedCount }: Props = $props();
 
   const failed = $derived(countSection(posts, 'failed', account));
   const items = $derived<Array<{ key: PostSection; label: string; count: number }>>([
     { key: 'unviewed', label: 'Unviewed', count: countSection(posts, 'unviewed', account) },
     { key: 'viewed', label: 'Viewed', count: countSection(posts, 'viewed', account) },
     { key: 'starred', label: 'Starred', count: countSection(posts, 'starred', account) },
+    ...(section === 'dismissed' ? [{ key: 'dismissed' as const, label: 'Dismissed', count: dismissedCount }] : []),
     ...(failed > 0 || section === 'failed' ? [{ key: 'failed' as const, label: 'Failed', count: failed }] : []),
   ]);
 </script>

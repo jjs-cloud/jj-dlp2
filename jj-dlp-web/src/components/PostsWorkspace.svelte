@@ -7,6 +7,7 @@
   import X from '@lucide/svelte/icons/x';
   import type { PostItem, PostSection, PostsActionPayload, PostsStatusPayload } from '../lib/jjdlp-types';
   import { canStream, inSection, matchesAccount } from '../lib/jjdlp-posts';
+  import DismissedCard from './DismissedCard.svelte';
   import PostCard from './PostCard.svelte';
   import PostFeedViewer from './PostFeedViewer.svelte';
   import PostSectionTabs from './PostSectionTabs.svelte';
@@ -25,6 +26,8 @@
   let { status, newestFirst, onToggleSort, section, onSectionChange, selectedAccount, onSelectAccount, onAction }: Props = $props();
 
   const PAGE = 40;
+  // The host's DISMISSED_KEEP_DAYS.
+  const DISMISSED_KEEP_DAYS = 30;
 
   let search = $state('');
   let limit = $state(PAGE);
@@ -32,6 +35,43 @@
   let feedIds = $state.raw<string[]>([]);
   let feedOpen = $state(false);
   let scrollTargetId: string | null = null;
+  let rootEl = $state<HTMLDivElement>();
+  // Fetched only while the Dismissed filter is open; null while loading.
+  let dismissedPosts = $state.raw<PostItem[] | null>(null);
+
+  const dismissedTotal = $derived((status.dismissed ?? []).reduce((n, d) => n + d.count, 0));
+  const dismissedCount = $derived(
+    (status.dismissed ?? [])
+      .filter((d) => !selectedAccount || (d.site_id === selectedAccount.siteId && d.account.toLowerCase() === selectedAccount.name.toLowerCase()))
+      .reduce((n, d) => n + d.count, 0),
+  );
+
+  // Refetches when the number of dismissed posts changes.
+  $effect(() => {
+    void dismissedTotal;
+    if (section !== 'dismissed') {
+      dismissedPosts = null;
+      return;
+    }
+    const controller = new AbortController();
+    void fetch('/api/posts/dismissed', { cache: 'no-store', credentials: 'same-origin', signal: controller.signal })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((data: { posts: PostItem[] }) => (dismissedPosts = data.posts))
+      .catch(() => {
+        if (!controller.signal.aborted) dismissedPosts = [];
+      });
+    return () => controller.abort();
+  });
+
+  function viewDismissed() {
+    handleSetSection('dismissed');
+    rootEl?.closest('.overflow-y-auto')?.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function restorePost(target: PostItem) {
+    dismissedPosts = dismissedPosts?.filter((p) => p.id !== target.id) ?? null;
+    void onAction({ action: 'restore_star', id: target.id });
+  }
 
   const accountUrls = $derived.by(() => {
     const map = new Map<string, string>();
@@ -53,15 +93,16 @@
 
   const visiblePosts = $derived.by(() => {
     const q = search.trim().toLowerCase();
-    const list = status.posts.filter((p) => {
+    const dismissed = section === 'dismissed';
+    const list = (dismissed ? (dismissedPosts ?? []) : status.posts).filter((p) => {
       if (!inSection(p, section)) return false;
       if (!matchesAccount(p, selectedAccount)) return false;
       if (q && !p.title.toLowerCase().includes(q) && !p.account.toLowerCase().includes(q)) return false;
       return true;
     });
     list.sort((a, b) => {
-      const ta = a.posted_at ?? a.found_at;
-      const tb = b.posted_at ?? b.found_at;
+      const ta = dismissed ? (a.dismissed_at ?? 0) : (a.posted_at ?? a.found_at);
+      const tb = dismissed ? (b.dismissed_at ?? 0) : (b.posted_at ?? b.found_at);
       return newestFirst ? tb - ta : ta - tb;
     });
     return list;
@@ -84,8 +125,9 @@
     }
   }
 
-  // Marks opened posts viewed when leaving the Posts tab.
+  // Marks opened posts viewed when leaving the Posts tab. The Dismissed filter does not outlive the list.
   onDestroy(() => {
+    if (section === 'dismissed') onSectionChange('unviewed');
     const ids = openedIds;
     if (ids.length > 0) void onAction({ action: 'set_viewed', ids, viewed: true });
   });
@@ -129,13 +171,13 @@
     'flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[var(--jj-border)] bg-[var(--jj-surface)] px-3.5 text-xs font-medium text-[var(--jj-text)] transition-colors hover:border-[var(--jj-accent)] whitespace-nowrap';
 </script>
 
-<div class="flex flex-col gap-5">
+<div bind:this={rootEl} class="flex flex-col gap-5">
   <!-- Main Posts Viewport -->
   <div class="min-w-0 flex-1 space-y-4">
     <!-- Library Sections + Toolbar -->
     <div class="space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <PostSectionTabs posts={status.posts} {section} account={selectedAccount} onChange={handleSetSection} />
+        <PostSectionTabs posts={status.posts} {section} account={selectedAccount} onChange={handleSetSection} {dismissedCount} />
 
         {#if selectedAccount}
           <button
@@ -203,11 +245,17 @@
       </div>
     {/if}
 
+    {#if section === 'dismissed'}
+      <p class="text-xs text-[var(--jj-muted)]">Removed {DISMISSED_KEEP_DAYS} days after dismissal, once no longer listed.</p>
+    {/if}
+
     <!-- Empty State or Posts Grid -->
     {#if visiblePosts.length === 0}
       <div class="flex flex-col items-center justify-center rounded-2xl border border-[var(--jj-border)] bg-[var(--jj-surface)] px-6 py-14 text-center">
         <p class="text-base font-semibold text-[var(--jj-text)]">
-          {noAccounts
+          {section === 'dismissed'
+            ? dismissedPosts === null ? 'Loading…' : 'No dismissed posts'
+            : noAccounts
             ? 'No accounts added yet'
             : section === 'unviewed'
               ? "You're all caught up"
@@ -226,6 +274,9 @@
     {:else}
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {#each shownPosts as post (post.id)}
+          {#if section === 'dismissed'}
+            <DismissedCard {post} onRestore={restorePost} />
+          {:else}
           <PostCard
             {post}
             accountUrl={accountUrls.get(`${post.site_id}:${post.account.toLowerCase()}`)}
@@ -233,6 +284,7 @@
             onDelete={(p) => void deletePost(p)}
             {onAction}
           />
+          {/if}
         {/each}
       </div>
 
@@ -247,6 +299,14 @@
           </button>
         </div>
       {/if}
+    {/if}
+
+    {#if section !== 'dismissed' && dismissedCount > 0}
+      <div class="flex justify-center">
+        <button type="button" onclick={viewDismissed} class="min-h-[44px] px-4 text-xs text-[var(--jj-muted)] underline underline-offset-4 hover:text-[var(--jj-text)]">
+          View dismissed posts
+        </button>
+      </div>
     {/if}
   </div>
 

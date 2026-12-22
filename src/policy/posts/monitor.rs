@@ -580,6 +580,9 @@ impl PostsMonitor {
             }
             let first = !acct.baselined;
             acct.baselined = acct.baselined || ar.backlog == 0;
+            if let Some(listed) = &ar.listed {
+                self.prune_dismissed(ar.site_id, &ar.name, listed);
+            }
             let mut added = Vec::new();
             for mut post in ar.new_posts {
                 if self.posts.iter().any(|p| p.id == post.id) {
@@ -614,6 +617,25 @@ impl PostsMonitor {
         self.emit_config();
         self.emit_changed(&changed);
         self.emit_status();
+    }
+
+    /// Removes the account's posts dismissed long enough ago that a full listing no longer holds.
+    fn prune_dismissed(&mut self, site_id: SiteId, account: &str, listed: &[String]) {
+        let listed: HashSet<&str> = listed.iter().map(String::as_str).collect();
+        let keep = super::model::DISMISSED_KEEP_DAYS * SECS_PER_DAY;
+        let now = now_secs();
+        let removed = self.take_posts(|p| {
+            p.site_id == site_id
+                && p.account.eq_ignore_ascii_case(account)
+                && p.state == PostState::Removed
+                && now.saturating_sub(p.dismissed_since()) >= keep
+                && !p.listed_in(&listed)
+        });
+        if !removed.is_empty() {
+            self.log(format!("Posts: removed {} old dismissed posts of @{account}", removed.len()));
+            self.save_lib();
+            self.emit(PostsEvent::Removed(removed));
+        }
     }
 
     /// Sends the desktop and ntfy notifications the site asks for.
@@ -840,9 +862,14 @@ impl PostsMonitor {
             },
             PostsCommand::Dismiss(id) => {
                 if let Some(p) = self.post_mut(&id).filter(|p| matches!(p.state, PostState::Remote | PostState::Failed)) {
-                    p.state = PostState::Removed;
-                    p.error.clear();
-                    p.error_at = None;
+                    p.dismiss(now_secs());
+                }
+                self.save_lib();
+                self.emit_changed(&[id]);
+            }
+            PostsCommand::RestoreStarred(id) => {
+                if let Some(p) = self.post_mut(&id).filter(|p| p.state == PostState::Removed && p.can_restore()) {
+                    p.restore_starred();
                 }
                 self.save_lib();
                 self.emit_changed(&[id]);
@@ -1220,37 +1247,49 @@ impl PostsMonitor {
         };
         if let Some(p) = self.post_mut(id) {
             p.file = None;
-            p.state = if p.photo { PostState::Removed } else { PostState::Remote };
-            if p.photo {
-                let _ = std::fs::remove_file(p.thumb_path());
-                p.has_thumb = false;
-            }
+            p.state = PostState::Remote;
             p.error.clear();
             p.error_at = None;
+            if p.photo {
+                p.dismiss(now_secs());
+            }
             p.attempts = 0;
         }
         Ok(note)
     }
 
-    /// Deletes the files of unstarred posts older than their site's auto-delete age.
+    /// Dismisses unstarred posts older than their site's auto-delete age, deleting the files of the saved ones.
+    /// Queued and downloading posts are left until they finish.
     fn sweep(&mut self) {
         let now = now_secs();
         let limits: HashMap<SiteId, u64> =
             self.cfg.sites.iter().filter_map(|s| s.auto_delete_days.map(|d| (s.id, d.saturating_mul(SECS_PER_DAY)))).collect();
-        let old: Vec<(String, String)> = self
+        let old: Vec<(String, String, bool)> = self
             .posts
             .iter()
-            .filter(|p| !p.starred && p.state == PostState::Ready)
+            .filter(|p| !p.starred && matches!(p.state, PostState::Ready | PostState::Remote | PostState::Failed))
             .filter(|p| limits.get(&p.site_id).is_some_and(|max| now.saturating_sub(p.found_at) >= *max))
-            .map(|p| (p.id.clone(), p.log_label()))
+            .map(|p| (p.id.clone(), p.log_label(), p.state == PostState::Ready))
             .collect();
-        let deleted: Vec<(String, String)> = old.into_iter().filter(|(id, _)| self.trash(id).is_ok()).collect();
-        if !deleted.is_empty() {
-            let ids: Vec<String> = deleted.iter().map(|(id, _)| id.clone()).collect();
+        let mut ids = Vec::new();
+        let mut messages = Vec::new();
+        for (id, name, saved) in old {
+            // A file that could not be deleted keeps its post, to be tried again at the next sweep.
+            if saved && self.trash(&id).is_err() {
+                continue;
+            }
+            if let Some(p) = self.post_mut(&id) {
+                p.dismiss(now);
+            }
+            let action = if saved { "auto-deleted" } else { "auto-dismissed" };
+            messages.push(format!("Posts: {action} {name} (unstarred post)"));
+            ids.push(id);
+        }
+        if !ids.is_empty() {
             self.save_lib();
             self.emit_changed(&ids);
-            for (_, name) in &deleted {
-                self.log(format!("Posts: auto-deleted {name} (unstarred post)"));
+            for message in messages {
+                self.log(message);
             }
         }
     }
@@ -1330,6 +1369,7 @@ mod tests {
                 lookups: Vec::new(),
                 latest_id: latest.map(String::from),
                 backlog: 0,
+                listed: None,
             }],
         };
         m.on_checked(report(Some("7")));
@@ -1359,6 +1399,7 @@ mod tests {
                 lookups: Vec::new(),
                 latest_id: None,
                 backlog,
+                listed: None,
             }],
         };
         m.on_checked(report(7));

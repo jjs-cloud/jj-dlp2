@@ -13,7 +13,7 @@ export const CHECK_PRIORITIES: CheckPriority[] = ['Highest', 'High', 'Normal', '
 
 export type PostState = 'Remote' | 'Queued' | 'Downloading' | 'Ready' | 'Failed' | 'Removed';
 
-export type PostSection = 'unviewed' | 'viewed' | 'starred' | 'failed';
+export type PostSection = 'unviewed' | 'viewed' | 'starred' | 'dismissed' | 'failed';
 
 export interface PostItem {
   id: string;
@@ -39,6 +39,15 @@ export interface PostItem {
   hq: boolean;
   hq_want: boolean;
   wait_until: number | null;
+  /** Only on dismissed posts. */
+  dismissed_at?: number;
+  can_restore?: boolean;
+}
+
+export interface DismissedCount {
+  site_id: number;
+  account: string;
+  count: number;
 }
 
 export interface PostAccount {
@@ -79,6 +88,7 @@ export interface PostsStatusPayload {
   sites: PostSiteSummary[];
   add_options: AddSiteOption[];
   posts: PostItem[];
+  dismissed?: DismissedCount[];
   notices: string[];
   log: string[];
 }
@@ -101,6 +111,7 @@ export type PostsActionPayload =
   | { action: 'set_account_settings'; site_id: number; name: string; priority: CheckPriority; tikwm: boolean | null }
   | { action: 'set_viewed'; ids: string[]; viewed: boolean }
   | { action: 'set_opened'; ids: string[] }
+  | { action: 'restore_star'; id: string }
   | { action: 'set_starred'; id: string; starred: boolean }
   | { action: 'download'; id: string }
   | { action: 'download_hq'; id: string }

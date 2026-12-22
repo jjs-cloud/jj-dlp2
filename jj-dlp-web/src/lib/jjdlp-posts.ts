@@ -7,8 +7,10 @@ export interface AccountRef {
 
 /** True when the post belongs to the given library section. */
 export function inSection(post: PostItem, section: PostSection): boolean {
-  if (post.state === 'Removed') return false;
+  if ((post.state === 'Removed') !== (section === 'dismissed')) return false;
   switch (section) {
+    case 'dismissed':
+      return true;
     case 'unviewed':
       return !post.viewed;
     case 'viewed':

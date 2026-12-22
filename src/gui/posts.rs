@@ -47,6 +47,8 @@ pub enum Section {
     Unviewed,
     Viewed,
     Starred,
+    /// Only listed while it is open.
+    Dismissed,
     Failed,
 }
 
@@ -56,16 +58,18 @@ impl Section {
             Section::Unviewed => "Unviewed",
             Section::Viewed => "Viewed",
             Section::Starred => "Starred",
+            Section::Dismissed => "Dismissed",
             Section::Failed => "Failed",
         }
     }
 }
 
 fn in_section(p: &Post, section: Section) -> bool {
-    if p.state == PostState::Removed {
+    if (p.state == PostState::Removed) != (section == Section::Dismissed) {
         return false;
     }
     match section {
+        Section::Dismissed => true,
         Section::Unviewed => !p.viewed,
         Section::Viewed => p.viewed,
         Section::Starred => p.starred,
@@ -400,7 +404,8 @@ impl PostsState {
     pub fn visible(&self) -> Vec<&Post> {
         let q = self.search.trim().to_lowercase();
         let mut v: Vec<&Post> = self.posts.iter().filter(|p| in_section(p, self.section) && self.account_ok(p) && matches_query(p, &q)).collect();
-        v.sort_by_key(|p| p.sort_time());
+        let dismissed = self.section == Section::Dismissed;
+        v.sort_by_key(|p| if dismissed { p.dismissed_since() } else { p.sort_time() });
         if self.newest_first {
             v.reverse();
         }
@@ -623,6 +628,7 @@ pub enum PostsMsg {
     Reveal(String),
     Delete(String),
     Dismiss(String),
+    RestoreStarred(String),
     MarkAllViewed,
     NewestFirst(bool),
     CardWidth(f32),
@@ -724,6 +730,7 @@ impl App {
             PostsMsg::Reveal(id) => self.posts_send(PostsCommand::Reveal(id)),
             PostsMsg::Delete(id) => self.posts_send(PostsCommand::Delete(id)),
             PostsMsg::Dismiss(id) => self.posts_send(PostsCommand::Dismiss(id)),
+            PostsMsg::RestoreStarred(id) => self.posts_send(PostsCommand::RestoreStarred(id)),
             PostsMsg::MarkAllViewed => {
                 let ids: Vec<String> = self.posts.visible().iter().map(|p| p.id.clone()).collect();
                 self.posts.say(format!("Marked {} as viewed", ids.len()));

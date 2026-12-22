@@ -63,6 +63,8 @@ pub struct AccountReport {
     pub latest_id: Option<String>,
     /// Posts found but left for the next check because the batch was full.
     pub backlog: usize,
+    /// Every id of a successful full listing; `None` when no full listing was made.
+    pub listed: Option<Vec<String>>,
 }
 
 impl AccountReport {
@@ -78,6 +80,7 @@ impl AccountReport {
             lookups: Vec::new(),
             latest_id: None,
             backlog: 0,
+            listed: None,
         }
     }
 }
@@ -273,8 +276,9 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
         let stderr = String::from_utf8_lossy(&out.stderr);
         return AccountReport { error: Some(error_line(&stderr).unwrap_or_else(|| format!("yt-dlp exited with {}", out.status))), lookups, ..AccountReport::blank(site, acct) };
     }
+    let listed = (out.status.success() && !entries.is_empty()).then(|| entries.iter().map(|e| e.id.clone()).collect());
     let new_posts: Vec<Post> = entries.into_iter().filter(|e| !known.contains(&e.id)).map(|e| make_post(site, acct, e)).collect();
-    AccountReport { new_posts, channel_id, lookups, ..AccountReport::blank(site, acct) }
+    AccountReport { new_posts, channel_id, lookups, listed, ..AccountReport::blank(site, acct) }
 }
 
 /// Checks an X account with the basic HTML scraper: lists its recent posts from the profile page and keeps those yt-dlp finds a video in.
@@ -288,6 +292,7 @@ async fn check_x_account(site: &PostSite, acct: &Account, user: &str, known: &Ha
     if ids.is_empty() {
         return AccountReport { error: Some("X returned no posts; the profile may be private or need a login".into()), ..report };
     }
+    report.listed = Some(ids.clone());
     let ids: Vec<String> = ids.into_iter().filter(|id| !known.contains(id) && !no_video.contains(id)).collect();
     let last_error = check_x_videos(site, acct, user, ids, &mut report).await;
     if report.new_posts.is_empty() && report.no_video.is_empty() {
@@ -394,12 +399,16 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
             .or_else(|| gallerydl::module_warning(&stderr))
             .or_else(|| module_absent.then(|| SNAPCHAT_PLUGIN_MISSING.to_string()));
         if error.is_none() && matches!(source, Source::Snapchat(_)) && out.status.success() && !out.stdout.is_empty() {
+            report.listed = Some(Vec::new());
             return report;
         }
         let why = error.unwrap_or_else(|| "gallery-dl found no posts; the account may be private or Firefox is not logged in".into());
         return fail(report, why);
     }
     let latest = gallerydl::latest_id(&listed);
+    if gallerydl::error_line(&stderr).is_none() {
+        report.listed = Some(listed.iter().map(|p| p.id.clone()).collect());
+    }
     let unknown: Vec<GalleryPost> = listed.into_iter().filter(|p| !known.contains(&p.id) && !no_video.contains(&p.id)).collect();
     let (batch, left) = gallerydl::batch(unknown, matches!(source, Source::Snapchat(_)));
     report.backlog = left;

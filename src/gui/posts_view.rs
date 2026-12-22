@@ -184,6 +184,10 @@ impl App {
         for sec in [Section::Unviewed, Section::Viewed, Section::Starred] {
             nav = nav.push(nav_item(s, sec.label().to_string(), p.count(sec, acct), p.section == sec, None, None, PostsMsg::SetSection(sec)));
         }
+        if p.section == Section::Dismissed {
+            let sec = Section::Dismissed;
+            nav = nav.push(nav_item(s, sec.label().to_string(), p.count(sec, acct), true, None, None, PostsMsg::SetSection(sec)));
+        }
         let failed = p.count(Section::Failed, acct);
         if failed > 0 {
             nav = nav.push(nav_item(s, "Failed".into(), failed, p.section == Section::Failed, None, None, PostsMsg::SetSection(Section::Failed)));
@@ -355,7 +359,24 @@ impl App {
         for ((_, name), e) in errors {
             col = col.push(warn_text(&s, format!("⚠ {name}: {}", clip(e, 200))));
         }
+        if p.section == Section::Dismissed {
+            col = col.push(muted(&s, format!("Removed {} days after dismissal, once no longer listed.", crate::policy::posts::DISMISSED_KEEP_DAYS)));
+        }
+        let acct = p.account.as_ref().map(|(sid, n)| (*sid, n.as_str()));
+        let dismissed_link = (p.section != Section::Dismissed && p.count(Section::Dismissed, acct) > 0).then(|| {
+            button(btn_label(&s, "View dismissed posts").size(12))
+                .on_press(send(PostsMsg::SetSection(Section::Dismissed)))
+                .padding([6.0, 14.0])
+                // Borderless and muted, brightening under the pointer.
+                .style(move |_, status| {
+                    let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+                    button::Style { text_color: if hot { s.text } else { s.muted }, ..Default::default() }
+                })
+        });
         if visible.is_empty() {
+            if let Some(link) = dismissed_link {
+                col = col.push(link);
+            }
             let empty = container(self.posts_empty(s)).height(Length::Fill);
             return col.push(empty).push(self.posts_add_bar(s)).height(Length::Fill).into();
         }
@@ -371,14 +392,22 @@ impl App {
             }
             grid = grid.push(r);
         }
-        if visible.len() > shown.len() {
-            let more = format!("Show more ({} remaining)", visible.len() - shown.len());
-            grid = grid.push(
-                button(btn_label(&s, more).size(12))
-                    .on_press(send(PostsMsg::ShowMore))
-                    .padding([6.0, 14.0])
-                    .style(skin::btn(s, BtnKind::Ghost)),
-            );
+        // "Show more" and the dismissed link share one row.
+        let more = (visible.len() > shown.len()).then(|| {
+            button(btn_label(&s, format!("Show more ({} remaining)", visible.len() - shown.len())).size(12))
+                .on_press(send(PostsMsg::ShowMore))
+                .padding([6.0, 14.0])
+                .style(skin::btn(s, BtnKind::Ghost))
+        });
+        if more.is_some() || dismissed_link.is_some() {
+            let mut footer = Row::new().spacing(8).align_y(Alignment::Center);
+            if let Some(more) = more {
+                footer = footer.push(more);
+            }
+            if let Some(link) = dismissed_link {
+                footer = footer.push(link);
+            }
+            grid = grid.push(footer);
         }
         col.push(scrollable(container(grid).padding(iced::Padding { right: 10.0, ..Default::default() })).height(Length::Fill))
             .push(self.posts_add_bar(s))
@@ -427,6 +456,7 @@ impl App {
             Section::Unviewed => "You're all caught up.",
             Section::Viewed => "Posts you have viewed will appear here.",
             Section::Starred => "Star a post to keep it here.",
+            Section::Dismissed => "No dismissed posts.",
             Section::Failed => "No failed downloads.",
         };
         muted(&s, text).into()
@@ -496,7 +526,7 @@ impl App {
         .width(iw)
         .height(ih);
         let thumb = button(stack([preview, overlay.into()]))
-            .on_press_maybe((post.state != PostState::Downloading).then(|| send(PostsMsg::Play(post.id.clone()))))
+            .on_press_maybe((!matches!(post.state, PostState::Downloading | PostState::Removed)).then(|| send(PostsMsg::Play(post.id.clone()))))
             .padding(0)
             .style(|_, _| button::Style::default());
 
@@ -580,6 +610,16 @@ impl App {
                 tooltip(err, tip(s, clip(&post.error, 200)), tooltip::Position::Top).into()
             });
         }
+        // A dismissed card only offers to come back.
+        let (row1, row2) = if post.state == PostState::Removed {
+            let mut r = Row::new().spacing(6);
+            if post.can_restore() {
+                r = r.push(card_btn(s, "Restore and star", PostsMsg::RestoreStarred(id.clone()), BtnKind::Primary));
+            }
+            (r, row![card_btn(s, "Page", PostsMsg::OpenPage(id.clone()), BtnKind::Ghost)].spacing(6))
+        } else {
+            (row1, row2)
+        };
         container(body.push(row1).push(row2)).padding(CARD_PAD).width(w).style(skin::card(s, None)).into()
     }
 
@@ -649,7 +689,7 @@ impl App {
         let identity = row![
             cell(input("Site name", "", &d.name, SiteField::Name, d.name.trim().is_empty()), Length::FillPortion(1)),
             cell(
-                input("Delete files of unstarred posts after (days, blank = never)", "Never", &d.auto_delete, SiteField::AutoDelete, bad_number(&d.auto_delete, 1)),
+                input("Delete/dismiss files of unstarred posts after (days, blank = never)", "Never", &d.auto_delete, SiteField::AutoDelete, bad_number(&d.auto_delete, 1)),
                 Length::FillPortion(1),
             ),
         ]

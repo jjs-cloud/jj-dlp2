@@ -111,7 +111,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Account ID lookup - Adds an account from the URL of one of its videos, and keeps the account's ID for checks that cannot find the account from its profile address alone (see [Account ID lookup](#account-id-lookup))
 - Site settings - Every Posts setting is set per site on the Settings tab, with **Save changes**, **Revert** and **Defaults** buttons (see [Posts site settings](#posts-site-settings))
 - Cancel - Stops a post that is queued or downloading, and goes back to **Save** (see [Posts](#posts))
-- Auto-delete - Deletes the files of unstarred posts after a set number of days, per site (see [Auto-delete](#auto-delete))
+- Auto-delete - Deletes the files of unstarred posts and dismisses the posts after a set number of days, per site (see [Auto-delete](#auto-delete))
 - Open m3u8 instead of site - Plays a post that is not downloaded from its stream link, instead of opening its page, per site (see [Open m3u8 instead of site](#open-m3u8-instead-of-site))
 - Notifications - Desktop and ntfy notifications about new posts, set per site on the Notifications page (see [Posts](#posts))
 - Auto-download limits - Skips an automatic download that is larger than a set size or takes longer than a set time, per site (see [Auto-download limits](#auto-download-limits))
@@ -1228,7 +1228,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Path to yt-dlp executable - The full path to yt-dlp. Shown to the right of **Post lister:** and to the left of **Path to gallery-dl executable**. Leave blank to use the fallback shown as hint text
         - Profile URL template - The profile address for the site, with `{username}` where the account's name goes. Required, and it has no hint text. Saving a changed template rewrites the saved URL of every account whose URL was built from the old template; an account added from a pasted URL that does not match the old template is left as it is. The field has a red border while it is blank, and Save changes and Add site are unavailable until it has a value
         - Download folder (blank = global/posts) - Where the site's posts are saved. **Browse** chooses a folder and **Open** opens it
-        - Delete files of unstarred posts after (days, blank = never) - Turns on [Auto-delete](#auto-delete). Shown to the right of **Site name**. Save changes is unavailable until it is blank or a whole number of at least 1
+        - Delete/dismiss files of unstarred posts after (days, blank = never) - Turns on [Auto-delete](#auto-delete). Shown to the right of **Site name**. Save changes is unavailable until it is blank or a whole number of at least 1
         - Post lister: - A dropdown with **yt-dlp**, **Basic HTML scraper (X only)** and **gallery-dl**. It chooses what finds the posts of the site's accounts, and the default is **yt-dlp**, which uses the checker command (see [Post lister](#post-lister))
         - Path to gallery-dl executable - The full path to gallery-dl. Shown to the right of **Path to yt-dlp executable**, and greyed out, blank and without hint text unless **gallery-dl** is chosen. Leave blank to use the fallback shown as hint text (see [gallery-dl path](#gallery-dl-path))
         - gallery-dl listing arguments - The gallery-dl arguments or options to pass when listing an account. Greyed out, blank and without hint text unless **gallery-dl** is chosen. Leave blank to use the fallback shown as hint text. `{url}` is replaced by the account's profile URL, without a trailing `/` and, for Instagram, without `/posts`. `{gallery_dl_dir}` is replaced by the folder of the gallery-dl executable bundled with the app, even when **Path to gallery-dl executable** points elsewhere (`bin/gallery-dl/windows`, `bin/gallery-dl/linux` or `bin/gallery-dl/macos`, found beside the app). Nothing is added to it, so write the tab in the arguments when one is needed, such as `{url}/tweets` for X. The field has a red border, and Save changes is unavailable, while it has text without `{url}`
@@ -1289,13 +1289,23 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 ### Auto-delete
 
-- Auto-delete - Deletes the files of unstarred posts a set number of days after they were found, so the files do not take up space for ever
-    - Set per site with **Delete files of unstarred posts after (days, blank = never)**. A blank field never deletes files. Every template except Twitch Vods starts at 30 days, including New Site
-    - Starred posts are never deleted, and only posts that have a downloaded file are affected, so a post that is `Not saved`, `Queued`, `Downloading…` or `Failed` is left as it is
-    - The age is counted from when the post was found, not from when it was posted, so older posts that are found on an account's first check are not deleted at once
-    - The file is sent to the recycle bin, in the same way as the **Delete** button of the post card. The post stays in the list as `Not saved`, with its thumbnail, and **Save** downloads it again. The folder it was in is removed when it is left empty
-    - Checked about once an hour, and right after the site's settings are saved
-- Log tab - One message is written for each file that is deleted, with the file name (example: `Posts: auto-deleted clip.mp4 (unstarred post)`). A post with no recorded file is shown as `@<username> (<post id>)` instead of a file name (see [Log tab](#log-tab))
+- Auto-delete - Dismisses unstarred posts a set number of days after they were found, and deletes the files of the ones that are saved, so old posts and their files do not pile up
+    - Set per site with **Delete/dismiss files of unstarred posts after (days, blank = never)**. A blank field never deletes or dismisses anything. Every template except Twitch Vods starts at 30 days, including New Site
+    - Starred posts are never deleted or dismissed. A post that is `Queued` or `Downloading…` is left until the download has finished
+    - The age is counted from when the post was found, not from when it was posted, so older posts that are found on an account's first check are not dismissed at once
+    - A saved post has its file sent to the recycle bin and is dismissed. The folder the file was in is removed when it is left empty
+    - A post that is `Not saved` or `Failed`, including one whose file you deleted with **Delete**, is dismissed
+    - A dismissed post is removed from the list and is not downloaded again. See [Dismissed posts](#dismissed-posts)
+    - Checked when jj-dlp starts, about once an hour after that, and right after the site's settings are saved
+- Log tab - One message is written for each post, `auto-deleted` for a saved one and `auto-dismissed` for one without a saved file, with the file name (example: `Posts: auto-deleted clip.mp4 (unstarred post)`). A post with no recorded file is shown as `@<username> (<post id>)` instead of a file name (see [Log tab](#log-tab))
+
+### Dismissed posts
+
+- A post is dismissed by **Dismiss**, by auto-delete, or by **Delete** on a photo
+- Viewing them - A **View dismissed posts** link below the post list, in the app (to the right of **Show more** when it is there) and the web page (below **Show more**). It adds a **Dismissed** filter after **Starred**, newest dismissal first, which goes away when another filter or page is chosen. The account and search filters apply
+- **Restore and star** brings a post back as starred and `Not saved`. An extra photo of a photo post that has no saved link of its own cannot be restored
+- Removal - A dismissed post and its thumbnail are removed for good (not to the recycle bin) once it was dismissed more than 30 days ago and a full listing of its account no longer holds it. This applies to every site, whatever its auto-delete setting. Disabled accounts, and fast checks that find nothing new, run no full listing, so their posts wait
+- Posts dismissed by an earlier version count their 30 days from when they were found
 
 ### Auto-download limits
 
@@ -2244,7 +2254,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Swipe down - Closes the feed and goes back to the Posts page, scrolled to the post that was showing. The back arrow at the top left of a wide screen and Esc do the same
         - Top progress bar - One segment for each post, filled as the posts are passed, with the current one filling as its video plays. With more than 100 posts, it shows 90 segments at a time, and the last of them is long to show that more posts follow. When the post of the long segment is done, the bar starts again from the first segment with the next posts. The final set of posts has one segment each and no long segment
         - Video - Plays when it becomes the post that is showing. It repeats while **Auto-advance** is off. Tapping the middle of the screen pauses or plays it
-        - Auto-advance - Off by default. While on, the next post is shown when a video ends, or after 5 seconds on a photo, and the feed closes after the last post. The choice is remembered in the browser
+        - Auto-advance - Off by default. While on, the next post is shown when a video ends, or after 5 seconds on a photo or on a post that is not saved, and the feed closes after the last post. The choice is remembered in the browser
         - 2x and 0.5x speed - Touching and holding the right side of a video for about a third of a second switches between normal and 2x speed, and the left side between normal and 0.5x speed. A small label shows the speed for a second. The speed stays until it is switched again, also on the next posts, and goes back to normal when the feed is closed
         - Pinch to zoom - Works on a video, playing or paused, on a touch screen only
             - Small pinch out - Hides everything except the progress line (clear display), without zooming
@@ -2487,7 +2497,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - posts whose automatic download is skipped for being over the size limit or the time limit
 - accounts whose check fails or changes
 - accounts whose ID lookup from a video URL fails
-- posts whose files are deleted by auto-delete, one message for each file, with the file name
+- posts that are deleted or dismissed by auto-delete, one message for each post
 - posts whose stream link cannot be found, or whose player cannot be started
 - Files tab jobs that finish, fail or are cancelled
 - update checks that fail

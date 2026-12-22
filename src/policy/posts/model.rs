@@ -750,6 +750,43 @@ pub enum PostState {
     Removed,
 }
 
+/// How long a dismissed post is kept before it may be removed from the library.
+pub const DISMISSED_KEEP_DAYS: u64 = 30;
+
+impl Post {
+    /// Hides the post; it is kept for a while so that it is not fetched again.
+    pub fn dismiss(&mut self, now: u64) {
+        self.state = PostState::Removed;
+        self.dismissed_at = Some(now);
+        self.error.clear();
+        self.error_at = None;
+    }
+
+    /// Brings a dismissed post back as starred and not saved.
+    pub fn restore_starred(&mut self) {
+        self.state = PostState::Remote;
+        self.dismissed_at = None;
+        self.starred = true;
+        self.attempts = 0;
+    }
+
+    /// When the post was dismissed. Posts dismissed before this was recorded use the time they were found.
+    pub fn dismissed_since(&self) -> u64 {
+        self.dismissed_at.unwrap_or(self.found_at)
+    }
+
+    /// False for an extra photo card split off a download: saving it again would fetch the first photo.
+    pub fn can_restore(&self) -> bool {
+        let extra = self.id.rsplit_once('_').is_some_and(|(_, n)| n.parse::<u32>().is_ok_and(|n| n > 1));
+        !(extra && self.photo && self.num == 0 && self.image_urls.is_empty() && !super::gallerydl::is_snap_story_url(&self.url))
+    }
+
+    /// True when a listing with these ids still holds the post, or the post this card is one file of.
+    pub fn listed_in(&self, listed: &std::collections::HashSet<&str>) -> bool {
+        listed.contains(self.id.as_str()) || self.id.rsplit_once('_').is_some_and(|(base, n)| n.parse::<u32>().is_ok() && listed.contains(base))
+    }
+}
+
 /// One post found on an account.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -794,6 +831,9 @@ pub struct Post {
     /// True while a high-quality download was asked for and has not finished.
     #[serde(skip_serializing_if = "is_false")]
     pub hq_want: bool,
+    /// Unix time the post was dismissed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dismissed_at: Option<u64>,
     /// Unix time the card's download starts, set only on the next card of a site.
     #[serde(skip)]
     pub wait_until: Option<u64>,
