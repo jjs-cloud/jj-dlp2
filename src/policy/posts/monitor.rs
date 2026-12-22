@@ -1803,7 +1803,7 @@ mod tests {
 
     fn monitor_with_account() -> (PostsMonitor, UnboundedReceiver<PolicyEvent>, SiteId) {
         let (mut m, rx) = monitor();
-        m.handle(PostsCommand::AddSite(paused_site("Test")));
+        m.handle(PostsCommand::AddSite(PostSite { new_priority: CheckPriority::Normal, ..paused_site("Test") }));
         let site_id = m.cfg.sites[0].id;
         m.handle(PostsCommand::AddAccount { site_id, input: "alice".into() });
         (m, rx, site_id)

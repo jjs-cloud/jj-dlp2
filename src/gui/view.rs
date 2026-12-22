@@ -2691,6 +2691,17 @@ impl App {
                 labeled("Path to yt-dlp executable", field(DEFAULT_EXE, &d.exe, DraftField::Exe)),
                 Length::FillPortion(1)
             ),
+            cell(
+                labeled(
+                    "Priority for new streamers",
+                    pick_list(CheckPriority::ALL, Some(d.new_priority), move |p| Msg::Draft(id, DraftField::NewPriority(p)))
+                        .padding(5)
+                        .text_size(13)
+                        .width(Length::Fill)
+                        .into(),
+                ),
+                Length::Fixed(200.0)
+            ),
         ]
         .spacing(8);
 

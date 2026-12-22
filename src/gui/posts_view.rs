@@ -692,6 +692,18 @@ impl App {
                 input("Delete/dismiss files of unstarred posts after (days, blank = never)", "Never", &d.auto_delete, SiteField::AutoDelete, bad_number(&d.auto_delete, 1)),
                 Length::FillPortion(1),
             ),
+            cell(
+                column![
+                    muted(&s, "Priority for new accounts"),
+                    pick_list(CheckPriority::ALL, Some(d.new_priority), move |p| send(PostsMsg::Site(id, SiteField::NewPriority(p))))
+                        .padding(5)
+                        .text_size(13)
+                        .width(Length::Fill),
+                ]
+                .spacing(2)
+                .into(),
+                Length::Fixed(200.0),
+            ),
         ]
         .spacing(8);
 

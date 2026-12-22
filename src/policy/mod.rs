@@ -1,7 +1,7 @@
 //! Policy layer: owns the config files, applies edits, tells the engine to reload and decides when it records.
 
 use crate::api::{
-    now_secs, CheckEvery, Command, Control, EngineClient, Event, FolderLayout, GlobalNotify, Players, ProcessInfo, Quality, RecorderId, RecorderState,
+    now_secs, CheckEvery, CheckPriority, Command, Control, EngineClient, Event, FolderLayout, GlobalNotify, Players, ProcessInfo, Quality, RecorderId, RecorderState,
     Settings, Site, SiteId, SiteKey, StartupDelay, StreamChecker, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, LOG_HISTORY_MAX,
 };
 use crate::engine::{logfile, EngineParts};
@@ -64,6 +64,7 @@ pub struct NewSite {
     pub checker_args: String,
     pub recorder_args: String,
     pub url_template: String,
+    pub new_priority: CheckPriority,
     pub output_dir: String,
     pub folder_layout: FolderLayout,
     pub log_checker_stdout: bool,
@@ -129,6 +130,7 @@ impl NewSite {
             checker_args: self.checker_args,
             recorder_args: self.recorder_args,
             url_template: self.url_template,
+            new_priority: self.new_priority,
             output_dir: self.output_dir,
             folder_layout: self.folder_layout,
             log_checker_stdout: self.log_checker_stdout,
@@ -1876,6 +1878,8 @@ impl Policy {
             return false;
         }
         let url = build_url(&site.url_template, &username);
+        // Read before `alloc_id` borrows `self` mutably.
+        let priority = site.new_priority;
         if self.settings.streamers.iter().any(|s| s.site_id == site_id && s.url == url) {
             self.log(format!("{url} is already monitored"));
             return false;
@@ -1889,7 +1893,7 @@ impl Policy {
             name,
             url,
             enabled: true,
-            options: StreamerOptions { log_stdout: self.settings.log_new, log_stderr: self.settings.log_new, ..StreamerOptions::default() },
+            options: StreamerOptions { priority, log_stdout: self.settings.log_new, log_stderr: self.settings.log_new, ..StreamerOptions::default() },
             schedule_runs: Default::default(),
         });
         self.commit();
@@ -2302,6 +2306,7 @@ mod tests {
             quick_check: false,
             quick_check_secs: None,
             restart_stalled: true,
+            new_priority: crate::api::CheckPriority::Normal,
             stream_checker: StreamChecker::default(),
             gallery_dl_exe: String::new(),
             gallery_dl_args: String::new(),
@@ -2431,6 +2436,7 @@ mod e2e {
                 quick_check: false,
                 quick_check_secs: None,
                 restart_stalled: true,
+                new_priority: crate::api::CheckPriority::Normal,
                 stream_checker: StreamChecker::default(),
                 gallery_dl_exe: String::new(),
                 gallery_dl_args: String::new(),

@@ -1,7 +1,7 @@
 //! Presets for new sites; only site-specific fields are pre-filled, the rest fall back at run time.
 
 use super::NewSite;
-use crate::api::{CheckEvery, FolderLayout, SiteKey, StreamChecker};
+use crate::api::{CheckEvery, CheckPriority, FolderLayout, SiteKey, StreamChecker};
 
 /// Colour given to new blank sites.
 pub const DEFAULT_SITE_COLOR: &str = "#7AA2F7";
@@ -127,6 +127,7 @@ pub fn new_site(preset: Preset) -> NewSite {
         checker_args: checker.into(),
         recorder_args: recorder.into(),
         url_template: url_template.into(),
+        new_priority: CheckPriority::Normal,
         output_dir: String::new(),
         folder_layout: FolderLayout::default(),
         log_checker_stdout: false,

@@ -326,6 +326,9 @@ pub struct Site {
     pub recorder_args: String,
     /// Stream URL pattern; `{username}` is replaced with the name typed when adding a streamer.
     pub url_template: String,
+    /// The check priority a streamer added to this site starts with.
+    #[serde(default)]
+    pub new_priority: CheckPriority,
     /// Empty means use the global output directory.
     pub output_dir: String,
     /// Subfolders recordings are placed in below the output folder.
@@ -1048,6 +1051,7 @@ mod tests {
             quick_check: false,
             quick_check_secs: None,
             restart_stalled: true,
+            new_priority: CheckPriority::Normal,
             stream_checker: StreamChecker::default(),
             gallery_dl_exe: String::new(),
             gallery_dl_args: String::new(),

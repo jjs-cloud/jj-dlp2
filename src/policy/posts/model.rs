@@ -354,6 +354,8 @@ pub struct PostSite {
     pub download_args: String,
     /// Profile URL pattern; `{username}` is replaced with the name typed when adding an account.
     pub url_template: String,
+    /// The check priority an account added to this site starts with.
+    pub new_priority: CheckPriority,
     /// Empty means `posts` inside the global output folder.
     pub output_dir: String,
     pub paused: bool,
@@ -411,6 +413,7 @@ impl Default for PostSite {
             tikwm_checks: String::new(),
             download_args: String::new(),
             url_template: String::new(),
+            new_priority: CheckPriority::Lowest,
             output_dir: String::new(),
             paused: false,
             auto_download: true,
@@ -659,7 +662,7 @@ impl PostSite {
     pub fn account_from_input(&self, input: &str) -> Option<Account> {
         let (name, url) = self.parse_input(input)?;
         let dup = self.accounts.iter().any(|a| a.name.eq_ignore_ascii_case(&name) || a.url == url);
-        (!dup).then_some(Account { name, url, enabled: true, baselined: false, log_stdout: false, log_stderr: false, channel_id: None, latest_id: None, priority: CheckPriority::Normal, tikwm: None })
+        (!dup).then_some(Account { name, url, enabled: true, baselined: false, log_stdout: false, log_stderr: false, channel_id: None, latest_id: None, priority: self.new_priority, tikwm: None })
     }
 
     /// The notice for input `account_from_input` rejected: already added, or not a valid username or URL.
