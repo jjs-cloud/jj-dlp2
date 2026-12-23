@@ -1679,6 +1679,7 @@ impl App {
             Msg::Frequency(m) => return self.frequency_update(m),
             Msg::SetSettingsTab(w) => {
                 self.settings_tab = w;
+                self.frequency.resort();
                 if w == SettingsTab::WebUi {
                     self.web_ip = crate::web::local_ip();
                 }
@@ -2502,6 +2503,11 @@ pub(crate) fn interval_short(secs: u64) -> String {
 /// The five priorities labelled with their intervals, Highest first.
 pub(crate) fn priority_choices(interval_for: impl Fn(CheckPriority) -> u64) -> Vec<PriorityChoice> {
     CheckPriority::ALL.iter().map(|p| PriorityChoice { priority: *p, label: format!("{p} (every {})", interval_text(interval_for(*p))) }).collect()
+}
+
+/// The five priorities labelled with their intervals in a few characters, Highest first.
+pub(crate) fn short_priority_choices(interval_for: impl Fn(CheckPriority) -> u64) -> Vec<PriorityChoice> {
+    CheckPriority::ALL.iter().map(|p| PriorityChoice { priority: *p, label: format!("{p} ({})", interval_short(interval_for(*p))) }).collect()
 }
 
 #[cfg(test)]

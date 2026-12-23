@@ -5,7 +5,7 @@ use super::logs::LogsMsg;
 use super::skin::{self, BtnKind, Skin, ThemeKind};
 use super::{
     App, DraftField, Msg, NEW_SITE_ID, OutputLog, PickerTarget, SITE_SWATCHES, ScheduleIssue, SettingsTab, SiteDraft, SiteOption, SiteSel, SiteSelOption, StreamerDraft,
-    LogTab, PriorityChoice, StreamerField, Tab, UpdateStage, interval_short, priority_choices, prefs,
+    LogTab, PriorityChoice, StreamerField, Tab, UpdateStage, interval_short, priority_choices, short_priority_choices, prefs,
 };
 use crate::api::*;
 use chrono::{Local, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
@@ -122,6 +122,23 @@ fn split_url_host(url: &str) -> (String, String, String) {
     let start = url.find("://").map_or(0, |i| i + 3);
     let end = url[start..].find(['/', '?', '#']).map_or(url.len(), |i| start + i);
     (url[..start].to_string(), url[start..end].to_string(), url[end..].to_string())
+}
+
+/// Sort-direction icon: an arrow beside horizontal lines, longest at the top for ascending.
+pub(super) fn sort_dir_icon<'a>(s: Skin, asc: bool) -> Element<'a, Msg> {
+    let bar = move |w: f32| -> Element<'static, Msg> {
+        container(Space::new())
+            .width(w)
+            .height(2.0)
+            .style(move |_| container::Style { background: Some(s.text.into()), ..Default::default() })
+            .into()
+    };
+    let widths = if asc { [14.0, 10.0, 6.0] } else { [6.0, 10.0, 14.0] };
+    let bars = column![bar(widths[0]), bar(widths[1]), bar(widths[2])].spacing(2);
+    row![iced::widget::text(if asc { "▲" } else { "▼" }).font(s.font).size(10).color(s.text), bars]
+        .spacing(4)
+        .align_y(Alignment::Center)
+        .into()
 }
 
 pub(super) fn clip(s: &str, max: usize) -> String {
@@ -632,7 +649,7 @@ impl App {
                 .text_size(12),
         );
         title = title.push(
-            button(self.sort_dir_icon(s))
+            button(sort_dir_icon(s, self.sort_asc))
                 .on_press(Msg::ToggleSortDir)
                 .padding([5.0, 8.0])
                 .style(skin::btn(s, BtnKind::Ghost)),
@@ -685,23 +702,6 @@ impl App {
         column![title, scrollable(col).id(super::livestreams_scroll_id()).height(Length::Fill)]
             .spacing(12)
             .push(container(self.streamer_add_bar(s)).padding(iced::Padding { right: 8.0, ..Default::default() }))
-            .into()
-    }
-
-    /// Sort-direction icon: an arrow beside horizontal lines, longest at the top for ascending.
-    fn sort_dir_icon(&self, s: Skin) -> Element<'_, Msg> {
-        let bar = move |w: f32| -> Element<'static, Msg> {
-            container(Space::new())
-                .width(w)
-                .height(2.0)
-                .style(move |_| container::Style { background: Some(s.text.into()), ..Default::default() })
-                .into()
-        };
-        let widths = if self.sort_asc { [14.0, 10.0, 6.0] } else { [6.0, 10.0, 14.0] };
-        let bars = column![bar(widths[0]), bar(widths[1]), bar(widths[2])].spacing(2);
-        row![iced::widget::text(if self.sort_asc { "▲" } else { "▼" }).font(s.font).size(10).color(s.text), bars]
-            .spacing(4)
-            .align_y(Alignment::Center)
             .into()
     }
 
@@ -2684,6 +2684,10 @@ impl App {
         let dirty = saved.is_none_or(|site| *d != SiteDraft::from_site(site));
         let valid = d.to_new_site(&self.settings.notifications.ntfy_topic, self.parsing_overridden()).is_some();
 
+        // Labelled with the intervals as typed, so the dropdown follows the fields below it.
+        let new_choices = short_priority_choices(|p| d.check_every[p.rank()].trim().parse().unwrap_or(LIVE_INTERVAL_DEFAULTS[p.rank()]).max(MIN_LIVE_INTERVAL_SECS));
+        let new_selected = new_choices.iter().find(|c| c.priority == d.new_priority).cloned();
+
         let identity = row![
             cell(
                 required_field("Site name (example: Twitch)", &d.name, DraftField::Name),
@@ -2695,8 +2699,8 @@ impl App {
             ),
             cell(
                 labeled(
-                    "Frequency for new streamers",
-                    pick_list(CheckPriority::ALL, Some(d.new_priority), move |p| Msg::Draft(id, DraftField::NewPriority(p)))
+                    "Default Check Frequency",
+                    pick_list(new_choices, new_selected, move |c: PriorityChoice| Msg::Draft(id, DraftField::NewPriority(c.priority)))
                         .padding(5)
                         .text_size(13)
                         .width(Length::Fill)

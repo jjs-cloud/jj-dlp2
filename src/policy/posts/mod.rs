@@ -64,8 +64,6 @@ pub enum PostsCommand {
     CheckAccount { site_id: SiteId, name: String },
     /// Sets how often an account is checked and whether tikwm resolves its videos.
     SetAccountSettings { site_id: SiteId, name: String, priority: CheckPriority, tikwm: Option<bool> },
-    /// Changes only the check frequency of several accounts, saving once.
-    SetAccountPriorities(Vec<(SiteId, String, CheckPriority)>),
     /// Opens a site's download folder, creating it when missing.
     OpenOutputDir(SiteId),
     /// Turns the stdout or stderr log of an account's checker or a site's downloader on or off.
