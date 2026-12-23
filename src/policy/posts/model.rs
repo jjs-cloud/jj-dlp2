@@ -13,9 +13,9 @@ pub const POSTS_INTERVAL_DEFAULTS: [u64; 5] = [60, 300, 900, 3600, 21600];
 /// Days before unstarred posts are deleted, in every template but Twitch Vods.
 pub const DEFAULT_AUTO_DELETE_DAYS: u64 = 30;
 /// Megabytes above which automatic downloads are skipped.
-pub const DEFAULT_AUTO_DOWNLOAD_LIMIT_MB: u64 = 15;
+pub const DEFAULT_AUTO_DOWNLOAD_LIMIT_MB: u64 = 30;
 /// Seconds after which automatic downloads are cancelled.
-pub const DEFAULT_AUTO_DOWNLOAD_SECS: u64 = 30;
+pub const DEFAULT_AUTO_DOWNLOAD_SECS: u64 = 120;
 pub const MIN_INTERVAL_SECS: u64 = 15;
 /// Checker arguments used when a site's own are blank; `{url}` is the profile (or post) URL.
 pub const DEFAULT_CHECKER_ARGS: &str = "--verbose --print-traffic --no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 5 {url}";
@@ -53,9 +53,6 @@ const YOUTUBE_SHORTS_CHECKER_ARGS: &str = "--verbose --print-traffic --no-warnin
 const YOUTUBE_VIDEOS_URL_TEMPLATE: &str = "https://www.youtube.com/@{username}";
 const YOUTUBE_VIDEOS_CHECKER_ARGS: &str = "--verbose --print-traffic --no-warnings --ignore-errors --flat-playlist --dump-json --playlist-end 1 {url}/videos";
 const YOUTUBE_VIDEOS_AUTO_DOWNLOAD_LIMIT_MB: u64 = 1000;
-const YOUTUBE_VIDEOS_AUTO_DOWNLOAD_SECS: u64 = 120;
-const TIKTOK_AUTO_DOWNLOAD_LIMIT_MB: u64 = 30;
-const TIKTOK_AUTO_DOWNLOAD_SECS: u64 = 120;
 /// Shorts download arguments; prefer H.264/AAC and merge to MP4 so iPhones can play the file.
 const YOUTUBE_SHORTS_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --no-playlist --no-simulate --no-part -S "vcodec:h264,res,acodec:m4a" --merge-output-format mp4 -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
 const YOUTUBE_VIDEOS_DOWNLOAD_ARGS: &str = r#"--cookies-from-browser firefox --no-warnings --ignore-errors --no-playlist --no-simulate --no-part -P "{dir}" -o "%(uploader)s_%(upload_date)s_%(id)s.%(ext)s" {url}"#;
@@ -469,8 +466,6 @@ impl PostSite {
                 download_args: TIKTOK_DOWNLOAD_ARGS.into(),
                 url_template: TIKTOK_URL_TEMPLATE.into(),
                 use_tiktok_photos: true,
-                auto_download_limit_mb: Some(TIKTOK_AUTO_DOWNLOAD_LIMIT_MB),
-                auto_download_secs: Some(TIKTOK_AUTO_DOWNLOAD_SECS),
                 ..Default::default()
             },
             Preset::YoutubeShorts => PostSite {
@@ -486,7 +481,6 @@ impl PostSite {
                 download_args: YOUTUBE_VIDEOS_DOWNLOAD_ARGS.into(),
                 url_template: YOUTUBE_VIDEOS_URL_TEMPLATE.into(),
                 auto_download_limit_mb: Some(YOUTUBE_VIDEOS_AUTO_DOWNLOAD_LIMIT_MB),
-                auto_download_secs: Some(YOUTUBE_VIDEOS_AUTO_DOWNLOAD_SECS),
                 ..Default::default()
             },
             Preset::TwitchVods => PostSite {
@@ -1270,15 +1264,11 @@ mod tests {
     }
 
     #[test]
-    fn auto_download_limits_default_except_tiktok_and_youtube_videos_and_size_becomes_an_argument() {
+    fn auto_download_limits_default_except_youtube_videos_size_which_becomes_an_argument() {
         for preset in Preset::NAMED.into_iter().chain([Preset::Blank]) {
             let site = PostSite::from_preset(preset);
-            let want = match preset {
-                Preset::YoutubeVideos => (Some(1000), Some(120)),
-                Preset::Tiktok => (Some(30), Some(120)),
-                _ => (Some(15), Some(30)),
-            };
-            assert_eq!((site.auto_download_limit_mb, site.auto_download_secs), want);
+            let limit_mb = if preset == Preset::YoutubeVideos { 1000 } else { 30 };
+            assert_eq!((site.auto_download_limit_mb, site.auto_download_secs), (Some(limit_mb), Some(120)));
         }
         let dl = download_cmd(&tiktok(), "u", "d", Path::new("s.txt"), Some(15));
         assert!(dl.windows(2).any(|w| w == ["--max-filesize", "15M"]));

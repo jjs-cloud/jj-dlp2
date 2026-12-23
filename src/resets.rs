@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// Config revision of this build; bump it whenever entries are added to `RESETS`.
-pub const CONFIG_REV: u32 = 27;
+pub const CONFIG_REV: u32 = 28;
 
 /// Resets to apply; each entry's `rev` is the `CONFIG_REV` it was added at (always above 1).
 ///
@@ -145,6 +145,17 @@ pub const RESETS: &[Reset] = &[
     Reset::always(26, Key::Disabled(DisabledField::Live)).site(SiteKey::Chaturbate),
     // Sets the log green words to the defaults, which drop "is live".
     Reset::always(27, Key::Gui(GuiField::LogGoodWords)),
+    // Raises automatic download limits still at the old 15 MB and 30 seconds to the template values (30 MB, 120 seconds).
+    Reset::if_equals(28, Key::Posts(PostsField::AutoDownloadLimitMb), Val::Num(15)).site(SiteKey::YoutubeShorts),
+    Reset::if_equals(28, Key::Posts(PostsField::AutoDownloadSecs), Val::Num(30)).site(SiteKey::YoutubeShorts),
+    Reset::if_equals(28, Key::Posts(PostsField::AutoDownloadLimitMb), Val::Num(15)).site(SiteKey::TwitchVods),
+    Reset::if_equals(28, Key::Posts(PostsField::AutoDownloadSecs), Val::Num(30)).site(SiteKey::TwitchVods),
+    Reset::if_equals(28, Key::Posts(PostsField::AutoDownloadLimitMb), Val::Num(15)).site(SiteKey::TwitterX),
+    Reset::if_equals(28, Key::Posts(PostsField::AutoDownloadSecs), Val::Num(30)).site(SiteKey::TwitterX),
+    Reset::if_equals(28, Key::Posts(PostsField::AutoDownloadLimitMb), Val::Num(15)).site(SiteKey::Instagram),
+    Reset::if_equals(28, Key::Posts(PostsField::AutoDownloadSecs), Val::Num(30)).site(SiteKey::Instagram),
+    Reset::if_equals(28, Key::Posts(PostsField::AutoDownloadLimitMb), Val::Num(15)).site(SiteKey::Snapchat),
+    Reset::if_equals(28, Key::Posts(PostsField::AutoDownloadSecs), Val::Num(30)).site(SiteKey::Snapchat),
 ];
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.
@@ -1024,11 +1035,28 @@ mod tests {
     #[test]
     fn rev_24_sets_the_tiktok_posts_auto_download_limits_only() {
         let mut cfg = PostsConfig { sites: vec![post_site("TikTok"), post_site("Twitter/X")] };
+        for site in &mut cfg.sites {
+            (site.auto_download_limit_mb, site.auto_download_secs) = (Some(15), Some(30));
+        }
         let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 24).collect();
         assert_eq!(rs.len(), 2);
         reset_posts(&mut cfg, &rs);
         assert_eq!((cfg.sites[0].auto_download_limit_mb, cfg.sites[0].auto_download_secs), (Some(30), Some(120)));
         assert_eq!((cfg.sites[1].auto_download_limit_mb, cfg.sites[1].auto_download_secs), (Some(15), Some(30)));
+    }
+
+    #[test]
+    fn rev_28_only_replaces_the_old_auto_download_limits() {
+        let names = ["Youtube Shorts", "Twitter/X", "Youtube Videos", "Mine"];
+        let mut cfg = PostsConfig { sites: names.into_iter().map(post_site).collect() };
+        for site in &mut cfg.sites {
+            (site.auto_download_limit_mb, site.auto_download_secs) = (Some(15), Some(30));
+        }
+        (cfg.sites[1].auto_download_limit_mb, cfg.sites[1].auto_download_secs) = (Some(50), None);
+        let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 28).collect();
+        reset_posts(&mut cfg, &rs);
+        let got: Vec<_> = cfg.sites.iter().map(|s| (s.auto_download_limit_mb, s.auto_download_secs)).collect();
+        assert_eq!(got, [(Some(30), Some(120)), (Some(50), None), (Some(15), Some(30)), (Some(15), Some(30))]);
     }
 
     #[test]

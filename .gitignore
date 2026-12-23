@@ -3,10 +3,7 @@
 *.lock
 jj-dlp*.zip
 AGENTS.md
-
-#node.js
 node_modules/
-.next/
 out/
-next-env.d.ts
-tsconfig.tsbuildinfo
+APP_PARTS.md
+

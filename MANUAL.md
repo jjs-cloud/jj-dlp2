@@ -1315,6 +1315,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 - Auto-download limits - Stop an automatic download that is too large or takes too long, so a big post does not fill the disk or keep a download running
     - Set per site with **Size limit for auto-downloads (MB, blank = none)** and **Time limit for auto-downloads (seconds, blank = none)** (see [Posts site settings](#posts-site-settings))
+    - Every template, including New Site, starts with a size limit of 30 MB and a time limit of 120 seconds, except that the size limit of Youtube Videos is 1000 MB. (see [Settings](#settings))
     - A blank field turns that limit off, and the hint text shows `None`. The two limits work separately
     - Only apply to automatic downloads, which are the downloads made by **Download new posts automatically** and the automatic tries of a `Failed` post (see [Posts](#posts))
     - **Save** and **Retry** are never held back by the limits, so a post that was skipped can be downloaded by hand
