@@ -18,6 +18,8 @@ const GAP: f32 = 10.0;
 const CARD_PAD: f32 = 8.0;
 /// One 13px line at the default 1.3 line height plus 5px padding top and bottom.
 const ARGS_BOX_H: f32 = 13.0 * 1.3 + 10.0;
+/// Width of the site icon on a card's top line.
+const ICON_W: f32 = 14.0;
 /// Width of the "ago" label on a card's top line.
 const AGO_W: f32 = 46.0;
 /// Narrowest room left for an account name.
@@ -32,10 +34,9 @@ fn send(m: PostsMsg) -> Msg {
 }
 
 /// Pixels left for the account name on a card's top line.
-fn name_room(iw: f32, has_icon: bool, has_hq: bool) -> f32 {
-    let icon = if has_icon { 20.0 } else { 0.0 };
+fn name_room(iw: f32, has_hq: bool) -> f32 {
     let hq = if has_hq { 30.0 } else { 0.0 };
-    (iw - icon - hq - AGO_W - 6.0).max(NAME_MIN_W)
+    (iw - ICON_W - 6.0 - hq - AGO_W - 6.0).max(NAME_MIN_W)
 }
 
 /// `text` cut with a trailing … to fit `budget` character widths; non-ASCII characters count double.
@@ -129,7 +130,7 @@ fn site_icon<'a>(site_key: &str) -> Option<Element<'a, Msg>> {
         ]
     });
     let (_, handle) = handles.iter().find(|(k, _)| *k == site_key)?;
-    Some(iced::widget::image::<Handle>(handle.clone()).width(14.0).height(14.0).into())
+    Some(iced::widget::image::<Handle>(handle.clone()).width(ICON_W).height(ICON_W).into())
 }
 
 /// One entry of the sidebar lists; its border pulses with `pulse` (0..1) when that is set.
@@ -533,10 +534,10 @@ impl App {
         let ago = fmt_ago(self.now.saturating_sub(post.sort_time()));
         let site_icon = self.posts.cfg.sites.iter().find(|x| x.id == post.site_id).and_then(|x| site_icon(&x.site_key));
         let has_hq = !(post.photo || !post.url.to_ascii_lowercase().contains("tiktok.com"));
-        let room = name_room(iw, site_icon.is_some(), has_hq);
+        let room = name_room(iw, has_hq);
         let shown = clip_wide(&post.account, (room / NAME_CHAR_W) as usize);
         let name_btn = button(iced::widget::text(shown.clone()).font(s.font).size(12).color(s.accent2).wrapping(Wrapping::None))
-            .on_press(send(PostsMsg::OpenProfile(post.id.clone())))
+            .on_press(send(PostsMsg::SetAccount(Some((post.site_id, post.account.clone())))))
             .padding(0)
             .style(skin::link_btn(s));
         let name_box: Element<'a, Msg> = container(name_btn).max_width(room).clip(true).into();
@@ -545,11 +546,13 @@ impl App {
         } else {
             tooltip(name_box, tip(s, post.account.clone()), tooltip::Position::Bottom).into()
         };
-        let mut meta = Row::new().spacing(6).align_y(Alignment::Center);
-        if let Some(icon) = site_icon {
-            meta = meta.push(icon);
-        }
-        let meta = meta.push(name).push(muted(&s, ago).size(11));
+        // A site without an icon of its own gets an arrow, so its profile can still be opened.
+        let icon = site_icon.unwrap_or_else(|| iced::widget::text("↗").size(12).color(s.muted).width(ICON_W).into());
+        let profile_btn = button(icon)
+            .on_press(send(PostsMsg::OpenProfile(post.id.clone())))
+            .padding(0)
+            .style(skin::link_btn(s));
+        let meta = Row::new().spacing(6).align_y(Alignment::Center).push(profile_btn).push(name).push(muted(&s, ago).size(11));
         let meta = (if !has_hq {
             meta
         } else {

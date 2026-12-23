@@ -63,9 +63,19 @@
     return () => controller.abort();
   });
 
+  function scrollToTop() {
+    rootEl?.closest('.overflow-y-auto')?.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
   function viewDismissed() {
     handleSetSection('dismissed');
-    rootEl?.closest('.overflow-y-auto')?.scrollTo({ top: 0, behavior: 'instant' });
+    scrollToTop();
+  }
+
+  // Keeps the section and search, and narrows the list to the post's account.
+  function filterAccount(post: PostItem) {
+    onSelectAccount({ siteId: post.site_id, name: post.account });
+    limit = PAGE;
   }
 
   function restorePost(target: PostItem) {
@@ -80,6 +90,10 @@
     }
     return map;
   });
+
+  function accountUrl(post: PostItem): string | undefined {
+    return accountUrls.get(`${post.site_id}:${post.account.toLowerCase()}`);
+  }
 
   const accountErrors = $derived.by(() => {
     const errs: Array<{ siteName: string; account: string; message: string }> = [];
@@ -188,6 +202,14 @@
     }
     feedOpen = false;
     viewerPostId = null;
+  }
+
+  // Unlike closeViewer, this goes to the top of the filtered list, not back to the post.
+  function filterFromViewer(post: PostItem) {
+    feedOpen = false;
+    viewerPostId = null;
+    filterAccount(post);
+    scrollToTop();
   }
 
   // Scrolls the grid to the post that was showing when the viewer closed.
@@ -316,13 +338,14 @@
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {#each shownPosts as post (post.id)}
           {#if section === 'dismissed'}
-            <DismissedCard {post} onRestore={restorePost} />
+            <DismissedCard {post} accountUrl={accountUrl(post)} onRestore={restorePost} onFilterAccount={filterAccount} />
           {:else}
           <PostCard
             {post}
-            accountUrl={accountUrls.get(`${post.site_id}:${post.account.toLowerCase()}`)}
+            accountUrl={accountUrl(post)}
             onOpen={handleOpenPost}
             onDelete={(p) => void deletePost(p)}
+            onFilterAccount={filterAccount}
             {onAction}
           />
           {/if}
@@ -359,6 +382,8 @@
       posts={status.posts}
       onActiveChange={handleFeedActive}
       onExit={closeViewer}
+      {accountUrl}
+      onFilterAccount={filterFromViewer}
       {onAction}
     />
   {/if}

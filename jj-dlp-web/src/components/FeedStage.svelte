@@ -16,6 +16,7 @@
   import { RateToggle } from '../lib/jjdlp-rate.svelte';
   import { PinchZoom } from '../lib/jjdlp-zoom.svelte';
   import { RAIL_BTN_CLASS } from '../lib/jjdlp-ui';
+  import { safeHttpUrl } from '../lib/jjdlp-url';
   import MediaMenu from './MediaMenu.svelte';
   import PostThumbPreview from './PostThumbPreview.svelte';
   import ScrubBar from './ScrubBar.svelte';
@@ -32,10 +33,12 @@
     onNext: () => void;
     onLockChange: (locked: boolean) => void;
     onExit: () => void;
+    accountUrl: string | undefined;
+    onFilterAccount: (post: PostItem) => void;
     onAction: (payload: PostsActionPayload) => Promise<void>;
   }
 
-  let { post, index, count, muted, onToggleMute, autoAdvance, onToggleAutoAdvance, onPrev, onNext, onLockChange, onExit, onAction }: Props = $props();
+  let { post, index, count, muted, onToggleMute, autoAdvance, onToggleAutoAdvance, onPrev, onNext, onLockChange, onExit, accountUrl, onFilterAccount, onAction }: Props = $props();
 
   const PLAY_ICON_MS = 2000;
   const ZONE_EDGE = 0.3;
@@ -70,6 +73,7 @@
   const shownPaused = $derived(hasVideo ? paused : timerPaused);
   const mediaUrl = $derived(`/api/posts/media/${encodeURIComponent(postId)}`);
   const canSave = $derived(post.state === 'Remote' || post.state === 'Failed');
+  const profileHref = $derived(safeHttpUrl(accountUrl ?? ''));
 
   const play = new PlayMethod(() => 'posts', () => postId, () => hasVideo);
   const streamMethod = $derived(play.method === 'copy' || play.method === 'encode' ? play.method : null);
@@ -335,12 +339,16 @@
 
     <div class="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent pb-[calc(max(1rem,env(safe-area-inset-bottom))+0.5rem)] pl-4 pr-20 pt-20">
       <p class="flex min-w-0 items-center text-sm font-semibold text-white">
-        <span class="min-w-0 truncate">@{post.account}</span>
+        <button type="button" onclick={() => onFilterAccount(post)} class="pointer-events-auto -my-1 min-w-0 truncate py-1 hover:underline">@{post.account}</button>
         {#if post.photo}
           <ImageIcon class="ml-1.5 h-3.5 w-3.5 shrink-0 text-white/80" aria-label="Photo" />
         {/if}
         <span class="mx-1.5 shrink-0 text-white/50">·</span>
-        <span class="min-w-0 truncate font-normal text-white/70">{post.site_name}</span>
+        {#if profileHref}
+          <a href={profileHref} target="_blank" rel="noopener noreferrer" class="pointer-events-auto -my-1 min-w-0 truncate py-1 font-normal text-white/70 hover:text-white hover:underline">{post.site_name}</a>
+        {:else}
+          <span class="min-w-0 truncate font-normal text-white/70">{post.site_name}</span>
+        {/if}
         <span class="mx-1.5 shrink-0 text-white/50">·</span>
         <span class="shrink-0 font-normal tabular-nums text-white/70">{formatAgo(post.posted_at ?? post.found_at, slowClock.now)}</span>
       </p>

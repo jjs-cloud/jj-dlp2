@@ -19,10 +19,11 @@
     accountUrl: string | undefined;
     onOpen: (post: PostItem) => void;
     onDelete: (post: PostItem) => void;
+    onFilterAccount: (post: PostItem) => void;
     onAction: (payload: PostsActionPayload) => Promise<void>;
   }
 
-  let { post, accountUrl, onOpen, onDelete, onAction }: Props = $props();
+  let { post, accountUrl, onOpen, onDelete, onFilterAccount, onAction }: Props = $props();
 
   let deleteArmed = $state(false);
 
@@ -132,15 +133,15 @@
   <!-- Unboxed Metadata Row -->
   <div class="mt-2.5 flex items-center justify-between gap-2 px-1 text-xs text-[var(--jj-muted)]">
     <div class="flex min-w-0 items-center gap-1.5">
-      {#if href}
-        <a {href} target="_blank" rel="noopener noreferrer" class="truncate font-medium text-[var(--jj-accent2)] hover:underline">
-          @{post.account}
-        </a>
-      {:else}
-        <span class="truncate font-medium text-[var(--jj-accent2)]">@{post.account}</span>
-      {/if}
+      <button type="button" onclick={() => onFilterAccount(post)} class="truncate font-medium text-[var(--jj-accent2)] hover:underline">
+        @{post.account}
+      </button>
       <span aria-hidden="true">·</span>
-      <span class="truncate">{post.site_name}</span>
+      {#if href}
+        <a {href} target="_blank" rel="noopener noreferrer" class="truncate hover:text-[var(--jj-text)] hover:underline">{post.site_name}</a>
+      {:else}
+        <span class="truncate">{post.site_name}</span>
+      {/if}
       <span aria-hidden="true">·</span>
       <span class="shrink-0 tabular-nums">{formatAgo(post.posted_at ?? post.found_at, slowClock.now)}</span>
     </div>

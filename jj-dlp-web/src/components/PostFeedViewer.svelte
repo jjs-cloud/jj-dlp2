@@ -12,10 +12,12 @@
     posts: PostItem[];
     onActiveChange: (post: PostItem) => void;
     onExit: () => void;
+    accountUrl: (post: PostItem) => string | undefined;
+    onFilterAccount: (post: PostItem) => void;
     onAction: (payload: PostsActionPayload) => Promise<void>;
   }
 
-  let { ids, startId, posts, onActiveChange, onExit, onAction }: Props = $props();
+  let { ids, startId, posts, onActiveChange, onExit, accountUrl, onFilterAccount, onAction }: Props = $props();
 
   let active = $state(untrack(() => Math.max(0, ids.indexOf(startId))));
   const saved = loadFeedPrefs();
@@ -115,6 +117,8 @@
       onNext={next}
       onLockChange={(v) => (locked = v)}
       {onExit}
+      accountUrl={accountUrl(activePost)}
+      {onFilterAccount}
       {onAction}
     />
   {:else}

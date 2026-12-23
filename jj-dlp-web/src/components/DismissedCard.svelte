@@ -7,8 +7,16 @@
   import { safeHttpUrl } from '../lib/jjdlp-url';
   import PostThumbPreview from './PostThumbPreview.svelte';
 
-  let { post, onRestore }: { post: PostItem; onRestore: (post: PostItem) => void } = $props();
+  interface Props {
+    post: PostItem;
+    accountUrl: string | undefined;
+    onRestore: (post: PostItem) => void;
+    onFilterAccount: (post: PostItem) => void;
+  }
 
+  let { post, accountUrl, onRestore, onFilterAccount }: Props = $props();
+
+  const profileHref = $derived(safeHttpUrl(accountUrl ?? ''));
   const href = $derived(safeHttpUrl(post.url));
   const btn = 'flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium whitespace-nowrap';
 </script>
@@ -19,8 +27,14 @@
   </div>
 
   <p class="mt-2.5 truncate px-1 text-xs text-[var(--jj-muted)]">
-    <span class="font-medium text-[var(--jj-accent2)]">@{post.account}</span>
-    · {post.site_name} · {formatAgo(post.posted_at ?? post.found_at, slowClock.now)}
+    <button type="button" onclick={() => onFilterAccount(post)} class="font-medium text-[var(--jj-accent2)] hover:underline">@{post.account}</button>
+    ·
+    {#if profileHref}
+      <a href={profileHref} target="_blank" rel="noopener noreferrer" class="hover:text-[var(--jj-text)] hover:underline">{post.site_name}</a>
+    {:else}
+      {post.site_name}
+    {/if}
+    · {formatAgo(post.posted_at ?? post.found_at, slowClock.now)}
   </p>
   <p class="mt-1.5 line-clamp-2 min-h-[2.5rem] px-1 text-sm leading-snug text-[var(--jj-text)]">{post.title || '(no caption)'}</p>
 
