@@ -33,6 +33,23 @@ enum Mode {
     Update(bool),
 }
 
+/// Adds Homebrew's folders to the end of `PATH`, which apps opened from Finder do not get, so that
+/// yt-dlp, gallery-dl and ffmpeg are found. Call before any other thread starts.
+#[cfg(target_os = "macos")]
+fn add_homebrew_to_path() {
+    let current = std::env::var_os("PATH").unwrap_or_else(|| "/usr/bin:/bin:/usr/sbin:/sbin".into());
+    let mut dirs: Vec<std::path::PathBuf> = std::env::split_paths(&current).collect();
+    for dir in ["/opt/homebrew/bin", "/usr/local/bin"].map(std::path::PathBuf::from) {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    if let Ok(joined) = std::env::join_paths(dirs) {
+        // Safe here: nothing else has started, so no other thread reads the environment yet.
+        unsafe { std::env::set_var("PATH", joined) };
+    }
+}
+
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(windows)]
@@ -51,6 +68,8 @@ fn main() {
         let dir = std::path::PathBuf::from(value);
         settings::set_config_dir(std::path::absolute(&dir).unwrap_or(dir));
     }
+    #[cfg(target_os = "macos")]
+    add_homebrew_to_path();
     crash::install();
     disabled::init();
     if let Some(i) = args.iter().position(|a| a.starts_with("--backend=")) {

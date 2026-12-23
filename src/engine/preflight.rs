@@ -1,9 +1,9 @@
-//! Setup checks for things yt-dlp needs but the app does not ship: ffmpeg and a Firefox profile.
+//! Setup checks for what the configured sites need: ffmpeg, yt-dlp, gallery-dl, a Firefox profile and the bundled plugins.
 
 use super::plugins::{self, Plugin};
 use super::{exepath, hide_window, template};
-use crate::api::{Notice, Site};
-use crate::policy::posts::PostSite;
+use crate::api::{Notice, Site, StreamChecker, DEFAULT_EXE, DEFAULT_GALLERY_DL_EXE};
+use crate::policy::posts::{PostLister, PostSite, VideoDownloader};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -22,6 +22,11 @@ pub async fn run(sites: Vec<Site>, posts: Vec<PostSite>) -> Report {
     let mut notices = Vec::new();
     if !ffmpeg_available(&sites).await {
         notices.push(ffmpeg_notice());
+    }
+    for (tool, path) in required_tools(&sites, &posts) {
+        if !tool_found(&path) {
+            notices.push(tool_notice(tool, &path));
+        }
     }
     if uses_firefox_cookies(&sites) && !has_firefox_profile(&firefox_roots()) {
         notices.push(firefox_notice());
@@ -62,19 +67,121 @@ fn plugin_checks(expected: &[Plugin]) -> (Vec<Notice>, Vec<String>) {
     (notices, found)
 }
 
-/// The command that installs ffmpeg on this OS, when it is known.
-pub fn install_command() -> Option<&'static str> {
+/// A program the sites run that the user may have to install.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tool {
+    Ffmpeg,
+    YtDlp,
+    GalleryDl,
+}
+
+impl Tool {
+    fn name(self) -> &'static str {
+        match self {
+            Tool::Ffmpeg => "ffmpeg",
+            Tool::YtDlp => "yt-dlp",
+            Tool::GalleryDl => "gallery-dl",
+        }
+    }
+}
+
+/// The blank or bare tool paths the enabled sites run; a blank one stands for the default.
+/// A path the user typed with folders in it is left to the run-time errors.
+fn required_tools(sites: &[Site], posts: &[PostSite]) -> Vec<(Tool, String)> {
+    let mut out: Vec<(Tool, String)> = Vec::new();
+    let mut add = |tool: Tool, typed: &str, default: &str| {
+        let typed = typed.trim();
+        if typed.contains(['/', '\\']) {
+            return;
+        }
+        let wanted = (tool, if typed.is_empty() { default } else { typed }.to_string());
+        if !out.contains(&wanted) {
+            out.push(wanted);
+        }
+    };
+    for s in sites.iter().filter(|s| !s.is_disabled()) {
+        add(Tool::YtDlp, &s.exe_path, DEFAULT_EXE);
+        if s.stream_checker == StreamChecker::GalleryDl {
+            add(Tool::GalleryDl, &s.gallery_dl_exe, DEFAULT_GALLERY_DL_EXE);
+        }
+    }
+    for p in posts.iter().filter(|p| !p.is_disabled()) {
+        let gallery = p.post_lister == PostLister::GalleryDl;
+        if !gallery || p.video_downloader == VideoDownloader::YtDlp {
+            add(Tool::YtDlp, &p.exe_path, DEFAULT_EXE);
+        }
+        if gallery {
+            add(Tool::GalleryDl, &p.gallery_dl_path, DEFAULT_GALLERY_DL_EXE);
+        }
+    }
+    out
+}
+
+/// True when running `path` would find a program: a bundled or other relative path, else a name on `PATH`.
+fn tool_found(path: &str) -> bool {
+    let exe = exepath::resolve(path).exe;
+    if exe.contains(['/', '\\']) {
+        return is_program(Path::new(&exe));
+    }
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|v| std::env::split_paths(&v).collect()).unwrap_or_default();
+    // Windows also looks for programs in the app's own folder.
     if cfg!(windows) {
-        Some("winget install --id Gyan.FFmpeg --exact")
-    } else if cfg!(target_os = "macos") {
-        Some("brew install ffmpeg")
+        dirs.extend(std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)));
+    }
+    found_in(&exe, &dirs)
+}
+
+fn found_in(name: &str, dirs: &[PathBuf]) -> bool {
+    dirs.iter().any(|d| is_program(&d.join(name)))
+}
+
+/// True when `path` is a file; Windows also adds `.exe` to a name without an extension.
+fn is_program(path: &Path) -> bool {
+    path.is_file() || (cfg!(windows) && path.extension().is_none() && path.with_extension("exe").is_file())
+}
+
+fn tool_notice(tool: Tool, path: &str) -> Notice {
+    let name = tool.name();
+    let command = install_command_for(tool);
+    let how = match &command {
+        Some(_) => "with the command below",
+        None => "with your package manager",
+    };
+    let then = if cfg!(windows) { "restart jj-dlp" } else { "press Re-check" };
+    let steps = if path.contains(['/', '\\']) {
+        format!(
+            "The bundled {name} was not found at {path}. Restore it from the jj-dlp download, or install {name} {how} and enter {name} as the site's {name} path. Then {then}."
+        )
+    } else if path == name {
+        format!("Your sites use {name}. Install it {how}, then {then}.")
     } else {
-        linux_install_command(&std::fs::read_to_string("/etc/os-release").unwrap_or_default())
+        format!("Your sites run {path}, which is not on your PATH. Install {name} {how} or correct the site's {name} path, then {then}.")
+    };
+    Notice { title: format!("{name} was not found"), steps, command }
+}
+
+/// The command that installs ffmpeg on this OS, when it is known.
+pub fn install_command() -> Option<String> {
+    install_command_for(Tool::Ffmpeg)
+}
+
+fn install_command_for(tool: Tool) -> Option<String> {
+    if cfg!(windows) {
+        let id = match tool {
+            Tool::Ffmpeg => "Gyan.FFmpeg",
+            Tool::YtDlp => "yt-dlp.yt-dlp",
+            Tool::GalleryDl => "mikf.gallery-dl",
+        };
+        Some(format!("winget install --id {id} --exact"))
+    } else if cfg!(target_os = "macos") {
+        Some(format!("brew install {}", tool.name()))
+    } else {
+        linux_install_command(&std::fs::read_to_string("/etc/os-release").unwrap_or_default(), tool)
     }
 }
 
 /// Picks a package-manager command from the ID and ID_LIKE values of an os-release file.
-fn linux_install_command(os_release: &str) -> Option<&'static str> {
+fn linux_install_command(os_release: &str, tool: Tool) -> Option<String> {
     let mut ids: Vec<String> = Vec::new();
     for line in os_release.lines() {
         if let Some((key, value)) = line.split_once('=') {
@@ -83,15 +190,17 @@ fn linux_install_command(os_release: &str) -> Option<&'static str> {
             }
         }
     }
-    ids.iter().find_map(|id| match id.as_str() {
-        "debian" | "ubuntu" | "linuxmint" | "pop" | "raspbian" => Some("sudo apt install ffmpeg"),
-        "fedora" | "rhel" | "centos" | "rocky" | "almalinux" => Some("sudo dnf install ffmpeg-free"),
-        "arch" | "manjaro" | "endeavouros" => Some("sudo pacman -S ffmpeg"),
-        "opensuse" | "opensuse-leap" | "opensuse-tumbleweed" | "suse" | "sles" => Some("sudo zypper install ffmpeg"),
-        "alpine" => Some("sudo apk add ffmpeg"),
-        "void" => Some("sudo xbps-install ffmpeg"),
+    let (install, fedora) = ids.iter().find_map(|id| match id.as_str() {
+        "debian" | "ubuntu" | "linuxmint" | "pop" | "raspbian" => Some(("sudo apt install", false)),
+        "fedora" | "rhel" | "centos" | "rocky" | "almalinux" => Some(("sudo dnf install", true)),
+        "arch" | "manjaro" | "endeavouros" => Some(("sudo pacman -S", false)),
+        "opensuse" | "opensuse-leap" | "opensuse-tumbleweed" | "suse" | "sles" => Some(("sudo zypper install", false)),
+        "alpine" => Some(("sudo apk add", false)),
+        "void" => Some(("sudo xbps-install", false)),
         _ => None,
-    })
+    })?;
+    let package = if fedora && tool == Tool::Ffmpeg { "ffmpeg-free" } else { tool.name() };
+    Some(format!("{install} {package}"))
 }
 
 async fn ffmpeg_available(sites: &[Site]) -> bool {
@@ -122,7 +231,7 @@ fn ffmpeg_notice() -> Notice {
     } else {
         "Recording needs ffmpeg. Install it with your package manager, then press Re-check.".to_string()
     };
-    Notice { title: "ffmpeg was not found".to_string(), steps, command: command.map(str::to_string) }
+    Notice { title: "ffmpeg was not found".to_string(), steps, command }
 }
 
 fn firefox_notice() -> Notice {
@@ -225,12 +334,37 @@ mod tests {
 
     #[test]
     fn picks_install_command_from_os_release() {
-        assert_eq!(linux_install_command("ID=ubuntu\nID_LIKE=debian\n"), Some("sudo apt install ffmpeg"));
-        assert_eq!(linux_install_command("ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n"), Some("sudo apt install ffmpeg"));
-        assert_eq!(linux_install_command("ID=\"fedora\"\n"), Some("sudo dnf install ffmpeg-free"));
-        assert_eq!(linux_install_command("ID=cachyos\nID_LIKE=arch\n"), Some("sudo pacman -S ffmpeg"));
-        assert_eq!(linux_install_command("ID=plan9\n"), None);
-        assert_eq!(linux_install_command(""), None);
+        let cmd = |os: &str| linux_install_command(os, Tool::Ffmpeg);
+        assert_eq!(cmd("ID=ubuntu\nID_LIKE=debian\n").as_deref(), Some("sudo apt install ffmpeg"));
+        assert_eq!(cmd("ID=linuxmint\nID_LIKE=\"ubuntu debian\"\n").as_deref(), Some("sudo apt install ffmpeg"));
+        assert_eq!(cmd("ID=\"fedora\"\n").as_deref(), Some("sudo dnf install ffmpeg-free"));
+        assert_eq!(cmd("ID=cachyos\nID_LIKE=arch\n").as_deref(), Some("sudo pacman -S ffmpeg"));
+        assert_eq!(cmd("ID=plan9\n"), None);
+        assert_eq!(cmd(""), None);
+        assert_eq!(linux_install_command("ID=fedora\n", Tool::GalleryDl).as_deref(), Some("sudo dnf install gallery-dl"));
+        assert_eq!(linux_install_command("ID=arch\n", Tool::YtDlp).as_deref(), Some("sudo pacman -S yt-dlp"));
+    }
+
+    #[test]
+    fn requires_only_the_blank_or_bare_tools_sites_use() {
+        assert!(required_tools(&[], &[]).is_empty());
+        let mut x = PostSite::from_preset(crate::policy::posts::Preset::TwitterX);
+        x.gallery_dl_path = "my-gallery-dl".into();
+        x.video_downloader = VideoDownloader::Direct;
+        assert_eq!(required_tools(&[], &[x.clone()]), vec![(Tool::GalleryDl, "my-gallery-dl".to_string())]);
+        x.gallery_dl_path = "/opt/gallery-dl".into();
+        assert!(required_tools(&[], &[x]).is_empty());
+        let tiktok = PostSite::from_preset(crate::policy::posts::Preset::Tiktok);
+        assert_eq!(required_tools(&[], &[tiktok]), vec![(Tool::YtDlp, DEFAULT_EXE.to_string())]);
+    }
+
+    #[test]
+    fn finds_a_program_in_the_search_folders() {
+        let dir = temp("path");
+        assert!(!found_in("jj-tool", std::slice::from_ref(&dir)));
+        std::fs::write(dir.join(if cfg!(windows) { "jj-tool.exe" } else { "jj-tool" }), b"x").unwrap();
+        assert!(found_in("jj-tool", std::slice::from_ref(&dir)));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
