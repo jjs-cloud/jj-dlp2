@@ -13,6 +13,7 @@ mod sampler;
 pub(crate) mod template;
 
 use crate::api::*;
+use crate::policy::posts::PostSite;
 use crate::settings;
 use checker::{CheckReport, LiveEntry, SiteSnapshot, SiteWorker, Slot};
 use diagnose::Problem;
@@ -215,7 +216,7 @@ impl Engine {
         self.first_start = crate::delay::Start::at_launch(self.settings.startup_delay.live);
         self.sync_workers();
         self.first_start = crate::delay::Start::Now;
-        self.start_preflight(false);
+        self.start_preflight(false, None);
         let mut cmds_open = true;
         loop {
             tokio::select! {
@@ -269,6 +270,7 @@ impl Engine {
     fn handle_command(&mut self, cmd: Command) {
         match cmd {
             Command::Reload => self.reload(),
+            Command::PostsChanged(posts) => self.start_preflight(false, Some(posts)),
             Command::StartRecording { id } => self.start_recording(id, false),
             Command::StartSegment { id } => self.start_recording(id, true),
             Command::StopSegment { id } => self.stop_recorder(id),
@@ -303,7 +305,7 @@ impl Engine {
                         }
                     }
                 }
-                self.start_preflight(true);
+                self.start_preflight(true, None);
             }
             Command::Shutdown => self.begin_shutdown(),
         }
@@ -349,7 +351,7 @@ impl Engine {
         self.sync_workers();
         self.clear_paused_states();
         self.sync_live_lanes();
-        self.start_preflight(false);
+        self.start_preflight(false, None);
         let streamers = self.settings.streamers.clone();
         for s in streamers.iter().filter(|s| kept.contains(&s.id)) {
             self.apply_log_options(s);
@@ -875,11 +877,15 @@ impl Engine {
         }
     }
 
-    fn start_preflight(&self, manual: bool) {
+    /// Runs the setup checks; `posts` is read from posts.json when not given.
+    fn start_preflight(&self, manual: bool, posts: Option<Vec<PostSite>>) {
         let sites = self.settings.sites.clone();
         let tx = self.internal_tx.clone();
         tokio::spawn(async move {
-            let posts = tokio::task::spawn_blocking(|| crate::policy::posts::read_config_quiet().map(|c| c.sites).unwrap_or_default()).await.unwrap_or_default();
+            let posts = match posts {
+                Some(p) => p,
+                None => tokio::task::spawn_blocking(|| crate::policy::posts::read_config_quiet().map(|c| c.sites).unwrap_or_default()).await.unwrap_or_default(),
+            };
             let report = preflight::run(sites, posts).await;
             let _ = tx.send(Internal::Preflight { report, manual });
         });

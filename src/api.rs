@@ -1,5 +1,6 @@
 //! Engine API: commands in, events out.
 
+use crate::policy::posts::PostSite;
 use chrono::{NaiveDateTime, NaiveTime};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
@@ -782,6 +783,8 @@ pub enum Control {
 pub enum Command {
     /// Re-reads the config files and applies them; keeps the current settings if the file is invalid.
     Reload,
+    /// The Posts sites changed; runs the setup checks against these.
+    PostsChanged(Vec<PostSite>),
     /// Starts recording a live streamer that has no recorder running.
     StartRecording { id: StreamerId },
     /// Starts an extra recorder for a streamer that is already recording, for a split.

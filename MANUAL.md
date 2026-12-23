@@ -442,12 +442,13 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 ## Setup notices
 
-- Checked at launch, whenever livestream settings change and on **Re-check**, and shown at the top of the Livestreams tab as **SETUP NEEDED**
+- Checked at launch, whenever livestream settings, Posts sites or Posts accounts change and on **Re-check**, and shown as a **SETUP NEEDED** popup on the Livestreams and Posts tabs
     - ffmpeg was not found - Shown when ffmpeg is not on your `PATH`. Not shown if a site's command uses `--ffmpeg-location`, or on Windows if `ffmpeg.exe` is in the yt-dlp folder
     - yt-dlp was not found, gallery-dl was not found - Shown when an enabled Livestreams or Posts site uses the tool and its path is blank or a bare name, but no program is there. A blank path means the bundled copy on Windows and Linux, and your `PATH` on macOS. Paths with folders that you typed yourself are not checked. Every Livestreams site uses yt-dlp, and gallery-dl when **Stream checker** is **gallery-dl**. A Posts site uses gallery-dl when it is the post lister, and yt-dlp when it is not, or when videos are downloaded with yt-dlp
     - Firefox has no profile yet - Shown when a site's command uses `--cookies-from-browser firefox` and no Firefox cookie database is found
     - Plugin jj-tiktok-live, jj-tiktok-feed or snapchat_rsc is missing - Shown when a site's command uses a bundled plugin whose file is not in the `bin` folder (see [TikTok live plugin](#tiktok-live-plugin), [TikTok feed plugin](#tiktok-feed-plugin)). The notice names the folder to copy and where. The plugins are checked for the Tiktok Livestreams site, and for Posts sites that use the feed plugin or the `gallery-dl-custom` folder
     - Plugin jj-tiktok-live is not loading - Shown when the file is there but a check of the Tiktok Livestreams site did not get the plugin's `[jj-tiktoklive]` line. It clears when a check gets the line
+- Close the popup with **X** or by clicking outside it. While notices remain, a **Problems found** button at the right of the tab bar on both tabs opens it again. It also opens by itself when a new notice appears, when you add a streamer or account while a notice remains, and at the next launch
 - Command - The command that installs the missing ffmpeg, yt-dlp or gallery-dl on your system, with a **Copy** button
     - Windows - `winget install --id Gyan.FFmpeg --exact`, `winget install --id yt-dlp.yt-dlp --exact` or `winget install --id mikf.gallery-dl --exact`
     - macOS - `brew install ffmpeg`, `brew install yt-dlp` or `brew install gallery-dl`

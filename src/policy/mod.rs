@@ -2067,6 +2067,7 @@ impl Policy {
                 }
                 self.log(format!("Posts site {name} switched {}", if off { "off" } else { "on" }));
                 self.posts.emit_snapshot();
+                self.engine.send(Command::PostsChanged(self.posts.sites().to_vec()));
             }
             PolicyCommand::OpenConfigDir => {
                 let dir = settings::config_dir();
@@ -2125,7 +2126,21 @@ impl Policy {
                 self.emit_update_config();
                 self.run_check(false);
             }
-            PolicyCommand::Posts(cmd) => self.posts.handle(cmd),
+            PolicyCommand::Posts(cmd) => {
+                let setup = matches!(
+                    cmd,
+                    posts::PostsCommand::AddSite(_)
+                        | posts::PostsCommand::UpdateSite(_)
+                        | posts::PostsCommand::RemoveSite(_)
+                        | posts::PostsCommand::AddAccount { .. }
+                        | posts::PostsCommand::AddAccountToPreset { .. }
+                        | posts::PostsCommand::RemoveAccount { .. }
+                );
+                self.posts.handle(cmd);
+                if setup {
+                    self.engine.send(Command::PostsChanged(self.posts.sites().to_vec()));
+                }
+            }
             PolicyCommand::SetWebConfig { enabled, port, user, new_password } => {
                 self.set_web_config(enabled, port, user, new_password);
             }

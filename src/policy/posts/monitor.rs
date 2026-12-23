@@ -199,6 +199,10 @@ impl PostsMonitor {
         }
     }
 
+    pub fn sites(&self) -> &[PostSite] {
+        &self.cfg.sites
+    }
+
     fn emit_config(&self) {
         self.emit(PostsEvent::Config(self.cfg.clone()));
     }

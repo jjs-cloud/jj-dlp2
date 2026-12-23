@@ -951,6 +951,8 @@ pub enum Msg {
     GlobalOutChosen(Option<PathBuf>),
     OpenGlobalOut,
     Recheck,
+    OpenSetup,
+    CloseSetup,
     ClearWarnings,
     DismissWarning(StreamerId, WarningChip),
     CopyText(String),
@@ -1136,6 +1138,8 @@ pub struct App {
     checks: HashMap<SiteId, CheckInfo>,
     issues: HashMap<StreamerId, String>,
     notices: Vec<Notice>,
+    /// True once the setup popup is closed; a new notice or an added streamer or account reopens it.
+    setup_dismissed: bool,
     processes: BTreeMap<RecorderId, ProcessInfo>,
     recording_files: HashMap<RecorderId, RecordingFile>,
     log: VecDeque<String>,
@@ -1260,6 +1264,7 @@ impl App {
             checks: HashMap::new(),
             issues: HashMap::new(),
             notices: Vec::new(),
+            setup_dismissed: false,
             processes: BTreeMap::new(),
             recording_files: HashMap::new(),
             log: VecDeque::new(),
@@ -1754,6 +1759,7 @@ impl App {
                         self.new_streamer = username;
                     } else {
                         self.add_site = Some(choice.target);
+                        self.setup_dismissed = false;
                         self.client.send(match choice.target {
                             SiteTarget::Site(site_id) => PolicyCommand::AddStreamer { site_id, name, username },
                             SiteTarget::Template(preset) => PolicyCommand::AddStreamerToPreset { preset, name, username },
@@ -1999,6 +2005,8 @@ impl App {
                 crate::filemgr::ops::open_detached(dir);
             }
             Msg::Recheck => self.client.send(PolicyCommand::Recheck),
+            Msg::OpenSetup => self.setup_dismissed = false,
+            Msg::CloseSetup => self.setup_dismissed = true,
             Msg::ClearWarnings => self.client.send(PolicyCommand::ClearWarnings),
             Msg::DismissWarning(id, chip) => self.client.send(PolicyCommand::DismissWarning(id, chip)),
             Msg::CopyText(text) => return iced::clipboard::write(text),
@@ -2280,7 +2288,12 @@ impl App {
                         self.issues.remove(&id);
                     }
                 },
-                Event::Preflight(notices) => self.notices = notices,
+                Event::Preflight(notices) => {
+                    if notices.iter().any(|n| !self.notices.contains(n)) {
+                        self.setup_dismissed = false;
+                    }
+                    self.notices = notices;
+                }
                 Event::ProcessUpdate(p) => {
                     self.processes.insert(p.id, p);
                 }

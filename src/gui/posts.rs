@@ -970,6 +970,7 @@ impl App {
         }
         let input = std::mem::take(&mut self.posts.add_name);
         self.posts.add_site = Some(choice.target);
+        self.setup_dismissed = false;
         self.posts_send(match choice.target {
             AddTarget::Site(site_id) => PostsCommand::AddAccount { site_id, input },
             AddTarget::Template(preset) => PostsCommand::AddAccountToPreset { preset, input },

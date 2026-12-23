@@ -359,6 +359,8 @@ impl App {
             self.priority_menu_window(s, id)
         } else if let Some(key) = &self.posts.account_settings {
             self.account_settings_window(s, key)
+        } else if !self.notices.is_empty() && !self.setup_dismissed && matches!(self.tab, Tab::Livestreams | Tab::Posts) {
+            self.setup_window(s)
         } else {
             Space::new().into()
         };
@@ -601,7 +603,7 @@ impl App {
                 b.style(skin::btn(s, kind))
             }
         };
-        row![
+        let mut bar = row![
             tab("Livestreams".to_string(), Tab::Livestreams),
             tab(self.posts_tab_label(), Tab::Posts),
             tab("Processes".to_string(), Tab::Processes),
@@ -609,8 +611,17 @@ impl App {
             tab("Settings".to_string(), Tab::Settings),
             tab("Log".to_string(), Tab::Log)
         ]
-        .spacing(8)
-        .into()
+        .spacing(8);
+        // Reopens the setup popup on the tabs that show it.
+        if !self.notices.is_empty() && matches!(self.tab, Tab::Livestreams | Tab::Posts) {
+            bar = bar.push(Space::new().width(Length::Fill)).push(
+                button(t(&s, "Problems found").size(14).color(s.warn))
+                    .on_press(Msg::OpenSetup)
+                    .padding([7.0, 18.0])
+                    .style(skin::btn(s, BtnKind::Ghost)),
+            );
+        }
+        bar.into()
     }
 
     pub(super) fn section_title<'a>(&self, s: Skin, label: &'a str) -> Element<'a, Msg> {
@@ -658,9 +669,6 @@ impl App {
             right: 8.0,
             ..Default::default()
         });
-        if !self.notices.is_empty() {
-            col = col.push(self.setup_notices(s));
-        }
         if self.compact {
             col = self.compact_list(s, col);
         } else {
@@ -851,13 +859,8 @@ impl App {
             col = col.push(muted(&s, "No streamers yet. Pick a site and add a username below."));
             return col;
         }
-        let notices_h = if self.notices.is_empty() {
-            0.0
-        } else {
-            48.0 + 80.0 * self.notices.len() as f32
-        };
         let banner_h = if self.update.is_some() { 70.0 } else { 0.0 };
-        let extra_h = problems.len() as f32 * 32.0 + notices_h + banner_h + ADD_BAR_H;
+        let extra_h = problems.len() as f32 * 32.0 + banner_h + ADD_BAR_H;
         let (cols, row_h) = self.compact_layout(entries.len(), extra_h);
         let longest_site = entries
             .iter()
@@ -1157,7 +1160,8 @@ impl App {
         .into()
     }
 
-    fn setup_notices(&self, s: Skin) -> Element<'_, Msg> {
+    /// The "Setup needed" popup over a dimmed page.
+    fn setup_window(&self, s: Skin) -> Element<'_, Msg> {
         let header = row![
             self.section_title(s, "SETUP NEEDED"),
             Space::new().width(Length::Fill),
@@ -1165,9 +1169,17 @@ impl App {
                 .on_press(Msg::Recheck)
                 .padding([6.0, 12.0])
                 .style(skin::btn(s, BtnKind::Ghost)),
+            button(btn_label(&s, "X").size(13))
+                .on_press(Msg::CloseSetup)
+                .padding([4.0, 10.0])
+                .style(skin::btn(s, BtnKind::Ghost)),
         ]
+        .spacing(8)
         .align_y(Alignment::Center);
-        let mut col = Column::new().spacing(10).push(header);
+        let mut col = Column::new().spacing(10).padding(iced::Padding {
+            right: 12.0,
+            ..Default::default()
+        });
         for n in &self.notices {
             let mut item = Column::new()
                 .spacing(4)
@@ -1200,11 +1212,18 @@ impl App {
             }
             col = col.push(item);
         }
-        container(col)
-            .padding(14)
+        let card = container(column![header, scrollable(col)].spacing(12))
+            .padding(18)
             .width(Length::Fill)
-            .style(skin::card(s, None))
-            .into()
+            .max_width(620.0)
+            .max_height(520.0)
+            .style(skin::card(s, None));
+        let dim = |_: &iced::Theme| container::Style {
+            background: Some(iced::Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.6))),
+            ..Default::default()
+        };
+        let backdrop = container(opaque(card)).padding(40.0).center_x(Length::Fill).center_y(Length::Fill).style(dim);
+        opaque(mouse_area(backdrop).on_press(Msg::CloseSetup))
     }
 
     fn processes(&self, s: Skin) -> Element<'_, Msg> {
