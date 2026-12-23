@@ -565,7 +565,7 @@ impl App {
                     .padding(0)
                     .style(move |_, status| button::Style {
                         background: None,
-                        text_color: if lit || status == button::Status::Hovered { Color::WHITE } else { grey },
+                        text_color: if lit { s.live } else if status == button::Status::Hovered { Color::WHITE } else { grey },
                         border: Border::default(),
                         shadow: iced::Shadow::default(),
                         snap: false,

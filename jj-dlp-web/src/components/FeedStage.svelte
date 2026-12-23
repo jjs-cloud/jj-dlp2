@@ -74,6 +74,7 @@
   const mediaUrl = $derived(`/api/posts/media/${encodeURIComponent(postId)}`);
   const canSave = $derived(post.state === 'Remote' || post.state === 'Failed');
   const profileHref = $derived(safeHttpUrl(accountUrl ?? ''));
+  const hqTiktok = $derived(post.hq && !post.photo && post.url.toLowerCase().includes('tiktok.com'));
 
   const play = new PlayMethod(() => 'posts', () => postId, () => hasVideo);
   const streamMethod = $derived(play.method === 'copy' || play.method === 'encode' ? play.method : null);
@@ -351,6 +352,10 @@
         {/if}
         <span class="mx-1.5 shrink-0 text-white/50">·</span>
         <span class="shrink-0 font-normal tabular-nums text-white/70">{formatAgo(post.posted_at ?? post.found_at, slowClock.now)}</span>
+        {#if hqTiktok}
+          <span class="mx-1.5 shrink-0 text-white/50">·</span>
+          <span class="shrink-0 font-mono text-xs text-[var(--jj-live)]">HQ</span>
+        {/if}
       </p>
       {#if !streamable}
         <p class="mt-0.5 text-xs font-medium text-white/80">{stateNote(post)}</p>
