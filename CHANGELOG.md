@@ -3,6 +3,7 @@ Major changes:
 - Expanded the capabilities of the Web UI. You can now view posts directly in the web app.
 Minor changes:
 - In the Files tab, added a "Sync posts" button. This allows the app to "find" your posts again if you move your Posts folder.
+- Added the "Check Frequency" tab in Settings. This tab allows you to more easily adjust the check frequency of all streamers and accounts.
 
 ## v2.0.5
 Major changes:
