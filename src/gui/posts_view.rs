@@ -5,7 +5,7 @@ use super::posts::{AccountDraft, AccountField, AccountKey, AddOption, AddTarget,
 use super::prefs;
 use super::skin::{self, BtnKind, Skin};
 use super::view::{btn_label, chip, clip, fmt_ago, muted, t, warn_text};
-use super::{priority_choices, short_priority_choices, App, Msg, PriorityChoice};
+use super::{priority_choices, App, Msg, PriorityChoice};
 use crate::api::CheckPriority;
 use crate::policy::posts::{self, PhotoDownloader, Post, PostLister, PostSite, PostState, Preset, VideoDownloader};
 use iced::widget::text::Wrapping;
@@ -687,7 +687,7 @@ impl App {
         let ytdlp_unused = gallery && d.video_downloader != VideoDownloader::YtDlp;
 
         // Labelled with the intervals as typed, so the dropdown follows the fields below it.
-        let new_choices = short_priority_choices(|n| d.check_every[n.rank()].trim().parse().unwrap_or(posts::POSTS_INTERVAL_DEFAULTS[n.rank()]).max(posts::MIN_INTERVAL_SECS));
+        let new_choices = priority_choices(|n| d.check_every[n.rank()].trim().parse().unwrap_or(posts::POSTS_INTERVAL_DEFAULTS[n.rank()]).max(posts::MIN_INTERVAL_SECS));
         let new_selected = new_choices.iter().find(|c| c.priority == d.new_priority).cloned();
         let identity = row![
             cell(input("Site name", "", &d.name, SiteField::Name, d.name.trim().is_empty()), Length::FillPortion(1)),
@@ -705,7 +705,7 @@ impl App {
                 ]
                 .spacing(2)
                 .into(),
-                Length::Fixed(200.0),
+                Length::Fixed(220.0),
             ),
         ]
         .spacing(8);

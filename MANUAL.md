@@ -33,7 +33,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Split recordings - Starts a new part of a recording after a set number of minutes, per site and per streamer (see [Split recordings](#split-recordings))
 - Auto-suffix - Names a recording that starts again during the same stream with the next `_partN`, per site and per streamer (see [Auto-suffix](#auto-suffix))
 - Upgrade quality - Restarts a recording once when the stream starts offering a higher quality than the one being recorded, per site and per streamer (see [Upgrade quality](#upgrade-quality))
-- Priority - Limits how many streamers are recorded at once, and decides which streamers are recorded first when the limit is reached, with an **Always record** switch per streamer (see [Priority](#priority))
+- Priority - Limits how many streamers are recorded at once, and decides which streamers are recorded first when the limit is reached, with an **Always record** switch per streamer (see [Recording Priority](#recording-priority))
 - Recording file checks - Shows a red `STALLED N×` chip when a recording's file is missing or stops growing, and keeps it until it is dismissed or clears itself, with the timings and the **Warn** switch set per site on the Notifications page (see [Recording file checks](#recording-file-checks))
 - Restart stalled recordings - Stops a recording that has become `STALLED` and starts it again, up to a limit for each live time, per site (see [Restart stalled recordings](#restart-stalled-recordings))
 - Restart warnings - Shows a `RESTARTED N×` chip when a recorder starts again after exiting unexpectedly, with the timings, the threshold and the **Warn** switch set per site on the Notifications page (see [Restart warnings](#restart-warnings))
@@ -135,7 +135,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Idle animation - The pulsing in the title and on the status dots only runs while something is live, recording, being checked or needs attention, so jj-dlp uses very little CPU while it is idle. It also pauses while the window is minimized, and it stays off while **Enable animations** is turned off (see [Settings](#settings-tab))
 - Row colors - Turns a streamer's row red while a recording is stalled and yellow while `STALLED N×` is still shown after the recording has recovered, or while `RESTARTED N×`, `INTERRUPT N×` or `ERROR N×` is shown, in both the streamer row and Compact view, unless **Flash** is turned off for the kind of the chip (see [Livestreams tab](#livestreams-tab) and [Compact view](#compact-view))
 - Flash switches - Turn the pulsing of the **Livestreams** tab button and the coloring of a streamer's row off for one kind of warning (**Stalled**, **Restarts**, **Interrupts** or **Errors**) of a site, while its warning chips and the **Clear warnings** button still work as normal, set per site on the Notifications page (see [Settings tab](#settings-tab))
-- Settings sub-tabs - Switches the Settings tab between **Livestreams**, **Posts**, **Check Frequency**, **Priority**, **Rates**, **Notifications**, **Web UI** and **General** (see [Settings tab](#settings-tab))
+- Settings sub-tabs - Switches the Settings tab between **Livestreams**, **Posts**, **Check Frequency**, **Recording Priority**, **Rates**, **Notifications**, **Web UI** and **General** (see [Settings tab](#settings-tab))
 - Web UI - A web page served by jj-dlp for watching and managing streamers, and playing recordings, from a phone or another PC on the local network, in GUI mode and in `--no-gui` mode, protected by a username and password and turned on from the **Web UI** page of the Settings tab (see [Web UI](#web-ui))
 - Site templates - Every site template is always available in the site list when adding a streamer or a Posts account, so no site needs to be set up first (see [Livestreams tab](#livestreams-tab), [Posts](#posts) and [Settings tab](#settings-tab))
 - Settings are saved automatically, and the settings folder can be opened from the GUI
@@ -322,7 +322,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - **Added** - By when the streamer was added. Ascending puts the streamer that was added first at the top
     - **Last live** - By when the checker last saw the streamer live (see [Last live](#last-live)). Ascending puts the streamer that was seen live longest ago at the top, and descending puts the most recent first. A streamer with no time yet counts as older than every other streamer
         - A streamer that is live counts as the most recent, and live streamers are equal to each other, so they stay in Priority order and do not change places as the checker sees them live again
-    - **Priority** - By the order of the Priority list. Ascending puts the highest priority at the top (see [Priority](#priority))
+    - **Priority** - By the order of the Priority list. Ascending puts the highest priority at the top (see [Recording Priority](#recording-priority))
     - Streamers that are equal for the chosen sort are kept in Priority order
 - Direction button - Shown to the right of the sort list. Click it to switch between ascending and descending
     - Ascending - An up arrow followed by horizontal lines that are longest at the top
@@ -542,7 +542,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Set per site with **Restart stalled recordings** in the Site card (see [Settings tab](#settings-tab)). There is no setting for a single streamer
     - It depends on the recording file checks, because a recording is only restarted once it is `STALLED` (see [Recording file checks](#recording-file-checks))
 - When it restarts - As soon as a recording becomes `STALLED`, while the streamer is still being recorded
-    - A streamer that is paused, switched off by its schedule, or about to be stopped for another reason is not restarted (see [Schedule](#schedule) and [Priority](#priority))
+    - A streamer that is paused, switched off by its schedule, or about to be stopped for another reason is not restarted (see [Schedule](#schedule) and [Recording Priority](#recording-priority))
     - The recorder is stopped in the same way as for a paused streamer, so a recorder that does not exit on its own is stopped after a short wait, and the new recording starts once the old one is gone (see [Stopping behaviour](#stopping-behaviour))
     - The new recording is named by the auto-suffix setting (see [Auto-suffix](#auto-suffix))
     - It does not count as a restart (see [Restart warnings](#restart-warnings))
@@ -663,7 +663,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - A streamer who goes offline and comes back sooner than **Consider a stream ended after (minutes)** keeps the same live time, so no second notification is sent
         - Pausing and then turning **Record** back on does not start a new live time, so it sends nothing
         - A second went live notification is sent when an intro delay ends and recording starts (see [Intro delay](#intro-delay))
-        - A second went live notification is also sent when a streamer that was waiting for a free recording slot starts recording (see [Priority](#priority))
+        - A second went live notification is also sent when a streamer that was waiting for a free recording slot starts recording (see [Recording Priority](#recording-priority))
         - The title is `<streamer> is live`, and the body is described below
     - Stalled - Sent once when a recording becomes `STALLED` (see [Recording file checks](#recording-file-checks)). Needs the **Notify** switch of the **Stalled** row on the site
         - It is not sent again while the recording stays `STALLED`, and hiding the chip with **Clear warnings** does not send anything
@@ -690,8 +690,8 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Reason - Shown only when the status is `Not recording`
         - `Reason: Disabled` is shown when **Record** is turned off for the streamer (see [Livestreams tab](#livestreams-tab))
         - `Reason: Intro Delay` is shown while the streamer's intro delay has not ended (see [Intro delay](#intro-delay))
-        - `Reason: Lower priority` is shown when the recording limit is reached and no streamer that is recording has a lower priority (see [Priority](#priority))
-    - Warning - A yellow dot and `Warning: evicted <streamer>`, with one line for each streamer that was stopped to make room for this one. Only shown when a streamer was stopped (see [Priority](#priority))
+        - `Reason: Lower priority` is shown when the recording limit is reached and no streamer that is recording has a lower priority (see [Recording Priority](#recording-priority))
+    - Warning - A yellow dot and `Warning: evicted <streamer>`, with one line for each streamer that was stopped to make room for this one. Only shown when a streamer was stopped (see [Recording Priority](#recording-priority))
     - Site - `Site:` and the name of the streamer's site
 - Wait for confirmed growth - Holds the went live notification until the recording file is seen growing (see [Recording file checks](#recording-file-checks))
     - Only applies to the went live notification, and only while the streamer is being recorded. A streamer with **Record** turned off, or one that is waiting out an intro delay, has nothing to confirm, so the notification is sent right away
@@ -822,7 +822,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - A lower quality, or the same quality, never restarts a recording
     - The recorder is stopped, in the same way as when a streamer is paused, and a new recorder starts right away, which picks the best quality yt-dlp offers (see [Stopping behaviour](#stopping-behaviour))
     - It does not count as a restart, and does not show `STALLED` (see [Restart warnings](#restart-warnings))
-    - A streamer that is about to be stopped for another reason, such as its priority, is not restarted (see [Priority](#priority))
+    - A streamer that is about to be stopped for another reason, such as its priority, is not restarted (see [Recording Priority](#recording-priority))
     - One message is written to the Log tab with the old and the new quality
 - Once per live stream - A recording is upgraded once for each live time, even when the new recording is not at the higher quality, so a recording is never restarted over and over (see [Live time](#live-time))
     - It is counted when the restart starts
@@ -861,7 +861,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Runs alongside the site's regular check and does not wait for it
     - A site runs one quick check at a time. When several streamers are due together, they wait in turn, and a streamer waits in the queue only once
         - The live check of a recording that stopped growing waits in the same queue, and is made while the streamer is recording (see [Recording file checks](#recording-file-checks))
-    - A streamer that is seen live is recorded as normal, so the intro delay and the priority still apply (see [Intro delay](#intro-delay) and [Priority](#priority))
+    - A streamer that is seen live is recorded as normal, so the intro delay and the priority still apply (see [Intro delay](#intro-delay) and [Recording Priority](#recording-priority))
     - A streamer that is not seen live, or a check that fails, changes nothing more. It is not tried again, and the site's regular checks carry on as normal
     - It does not change the check time or the problem warning shown in the site header (see [Livestreams tab](#livestreams-tab))
     - A check that started earlier never replaces the result of a check that started later, so a slow regular check that started before a quick check does not mark the streamer offline again
@@ -970,10 +970,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Nothing is written when the streamer was already in the state the schedule calls for
 - The schedule and the time it last switched the streamer on and off are saved, so they carry on after jj-dlp restarts (see [Settings](#settings))
 
-## Priority
+## Recording Priority
 
 - Priority - Decides which streamers are recorded first when a limit on how many are recorded at once is set, so the streamers you care most about are recorded
-    - Set on the **Priority** page of the Settings tab (see [Settings tab](#settings-tab))
+    - Set on the **Recording Priority** page of the Settings tab (see [Settings tab](#settings-tab))
     - One list for every streamer of every site
     - Used by the GUI and `--no-gui`. `--engine-only` has no settings layer, so it ignores the limit and the priority (see [Command-line modes](#command-line-modes))
 - Recording limit - The most streamers that are recorded at once
@@ -1091,7 +1091,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Save changes button - Saves your edits. Unavailable while there are no edits, or while the intro delay, split length or schedule is invalid
     - Revert button - Discards your edits. Unavailable while there are no edits
     - Defaults button - Fills the popup with the settings a streamer starts with, and does not change the display name. Nothing is saved until you press **Save changes**, and **Revert** brings back the saved values
-    - unsaved changes - A chip shown beside the buttons while the draft is different from what is saved. **Always record** is set on the Priority page and is not part of the draft, so turning it on or off does not show the chip (see [Priority](#priority))
+    - unsaved changes - A chip shown beside the buttons while the draft is different from what is saved. **Always record** is set on the Recording Priority page and is not part of the draft, so turning it on or off does not show the chip (see [Recording Priority](#recording-priority))
 																																								  
 - A subfolder change applies to the next recording. A recording that is already running keeps its folder
 - An intro delay change never stops a recording that is already running (see [Intro delay](#intro-delay))
@@ -1229,7 +1229,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Profile URL template - The profile address for the site, with `{username}` where the account's name goes. Required, and it has no hint text. Saving a changed template rewrites the saved URL of every account whose URL was built from the old template; an account added from a pasted URL that does not match the old template is left as it is. The field has a red border while it is blank, and Save changes and Add site are unavailable until it has a value
         - Download folder (blank = global/posts) - Where the site's posts are saved. **Browse** chooses a folder and **Open** opens it
         - Delete/dismiss files of unstarred posts after (days, blank = never) - Turns on [Auto-delete](#auto-delete). Shown to the right of **Site name**. Save changes is unavailable until it is blank or a whole number of at least 1
-        - Default Check Frequency - A dropdown with **Highest**, **High**, **Normal**, **Low** and **Lowest**, shown at the right of the first row, each with the interval typed for it in a few characters, for example `Normal (3m)`. It is the check frequency an account added to the site starts with, and changing it does not change accounts that are already added. **Lowest** by default, in every template
+        - Default Check Frequency - A dropdown with **Highest**, **High**, **Normal**, **Low** and **Lowest**, shown at the right of the first row, each with the interval typed for it, for example `Normal (every 3 minutes)`. It is the check frequency an account added to the site starts with, and changing it does not change accounts that are already added. **Lowest** by default, in every template
         - Post lister: - A dropdown with **yt-dlp**, **Basic HTML scraper (X only)** and **gallery-dl**. It chooses what finds the posts of the site's accounts, and the default is **yt-dlp**, which uses the checker command (see [Post lister](#post-lister))
         - Path to gallery-dl executable - The full path to gallery-dl. Shown to the right of **Path to yt-dlp executable**, and greyed out, blank and without hint text unless **gallery-dl** is chosen. Leave blank to use the fallback shown as hint text (see [gallery-dl path](#gallery-dl-path))
         - gallery-dl listing arguments - The gallery-dl arguments or options to pass when listing an account. Greyed out, blank and without hint text unless **gallery-dl** is chosen. Leave blank to use the fallback shown as hint text. `{url}` is replaced by the account's profile URL, without a trailing `/` and, for Instagram, without `/posts`. `{gallery_dl_dir}` is replaced by the folder of the gallery-dl executable bundled with the app, even when **Path to gallery-dl executable** points elsewhere (`bin/gallery-dl/windows`, `bin/gallery-dl/linux` or `bin/gallery-dl/macos`, found beside the app). Nothing is added to it, so write the tab in the arguments when one is needed, such as `{url}/tweets` for X. The field has a red border, and Save changes is unavailable, while it has text without `{url}`
@@ -1653,7 +1653,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 ## Settings tab
 
-- Page switch - **Livestreams**, **Posts**, **Check Frequency**, **Priority**, **Rates**, **Notifications**, **Web UI** and **General** buttons at the top of the tab, with the **Open settings folder** button at the far right of the same row, shown on every page (see [Settings](#settings)).
+- Page switch - **Livestreams**, **Posts**, **Check Frequency**, **Recording Priority**, **Rates**, **Notifications**, **Web UI** and **General** buttons at the top of the tab, with the **Open settings folder** button at the far right of the same row, shown on every page (see [Settings](#settings)).
 
 - Posts page - Holds the settings of the Posts sites (see [Posts site settings](#posts-site-settings))
 
@@ -1668,13 +1668,14 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - **Apply** button - Saves the port, the username and a new password, and restarts the server at once. It is only available while one of them differs from what is saved
 
 - Check Frequency page - Changes the check frequency of many streamers and accounts, without opening each one's settings
-    - One row for each streamer and each Posts account, with its name and a dropdown with **Highest**, **High**, **Normal**, **Low** and **Lowest**, each with the site's interval in a few characters, for example `Normal (3m)`. Picking one saves it at once. Rows are grouped by site, livestream sites first, and each group's header has the number of rows, as in `Twitch streamers (12)` or `TikTok posts (30)`. Switched-off sites and sites with nothing added are left out
-    - Columns - The rows fill the height of the window and then continue in further columns, so about 200 rows are visible at the default window size without scrolling. A group that continues in the next column has no header there. When there are more rows than fit, the page scrolls
+    - One row for each streamer and each Posts account, with its name and a dropdown with **Highest**, **High**, **Normal**, **Low** and **Lowest**, each with the site's interval in a few characters, for example `Normal (3m)`. Picking one saves it at once: the row moves to its new place in the sort order and its outline lights up, then fades over a second and a half (with animations off, the outline is steady for that long). Rows are grouped by site, livestream sites first, and each group's header has the number of rows, as in `Twitch (Livestreams) (12)` or `TikTok (Posts) (30)`. Switched-off sites and sites with nothing added are left out
+    - Last live - A streamer's name is followed by a dot and the time since they were last live, such as `3d ago`, `5h ago`, `12m ago` or `<1m ago`, or `live` while they are live. Nothing is shown for a streamer never seen live, or for Posts accounts
+    - Columns - The rows fill the height of the window and then continue in further columns, so about 170 rows are visible at the default window size without scrolling, and more in a wider or taller window. A group that continues in the next column has no header there. When there are more rows than fit, the page scrolls
     - Hovering over a header shows the site's interval for each frequency. Hovering over a name that was cut short shows the full name
-    - Sort - A dropdown at the top right with **Name**, **Check frequency** (Highest first, then by name) and **Added** (oldest first), applied within each group, with a button beside it that reverses the order. A row whose frequency you change stays in place until you change the sort or press one of the Settings sub-tab buttons. The sort is not remembered after jj-dlp is closed
+    - Order - Within each group, rows are sorted by check frequency, Highest first, then by name. The order cannot be changed
     - Only in the desktop app
-- Priority page - Holds the recording limit and the priority list (see [Priority](#priority))
-    - Recording limit card - The **Recording limit** box, with the **Revert** and **Save changes** buttons on the right. A blank box means no limit, and only digits can be typed. It stays in place while the priority list scrolls, and shows an unsaved changes message beside the buttons while there are edits (see [Priority](#priority))
+- Recording Priority page - Holds the recording limit and the priority list (see [Recording Priority](#recording-priority))
+    - Recording limit card - The **Recording limit** box, with the **Revert** and **Save changes** buttons on the right. A blank box means no limit, and only digits can be typed. It stays in place while the priority list scrolls, and shows an unsaved changes message beside the buttons while there are edits (see [Recording Priority](#recording-priority))
     - Priority card - The **PRIORITY** title with the **Move up** and **Move down** buttons, then one row for each streamer with its **Always record** switch. The title row stays in place, and only the rows scroll
     - Edits are held as a draft until you click **Save changes**. Nothing is applied while you edit
 
@@ -1802,7 +1803,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 																																							 
         - Name restarted recordings _partN - Names a recording that starts again during the same stream with the next `_partN` (see [Auto-suffix](#auto-suffix)). A streamer's own setting can override it. Shown beside **Consider a stream ended after (minutes)**
         - Path to yt-dlp executable - The full path to yt-dlp, just `yt-dlp` if it is on your `PATH`, or a relative path such as `bin\yt-dlp\windows\yt-dlp.exe` (see [yt-dlp path](#yt-dlp-path)). Leave blank to use the bundled yt-dlp for your platform. The hint shows the path that will be used
-        - Default Check Frequency - A dropdown with **Highest**, **High**, **Normal**, **Low** and **Lowest**, shown at the right of the first row, each with the interval typed for it in a few characters, for example `Normal (3m)`. It is the check frequency a streamer added to the site starts with, and changing it does not change streamers that are already added. **Normal** by default, in every template
+        - Default Check Frequency - A dropdown with **Highest**, **High**, **Normal**, **Low** and **Lowest**, shown at the right of the first row, each with the interval typed for it, for example `Normal (every 3 minutes)`. It is the check frequency a streamer added to the site starts with, and changing it does not change streamers that are already added. **Normal** by default, in every template
         - yt-dlp checker arguments ( {urls} = list of streamer's URL, {yt_dlp_dir} = yt-dlp folder ) - The yt-dlp arguments or options to pass when checking for livestreams. Shown to the left of **gallery-dl checker arguments**. Leave blank to use `--verbose --print-traffic --dump-json {urls}`
             - **Copy** button - Shown to the right of the box. Copies the hint while the box is blank, and otherwise the text that is in the box
             - The output format is detected from the arguments. `--dump-json` (or `-j`) reads one JSON line per live stream, and `--simulate` (or `-s`) reads the lines printed by `--print`. If both are present, `--dump-json` is used
@@ -2243,7 +2244,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Chips - `RECORDING`, `STALLED N×`, `LIVE`, `OFFLINE`, `PAUSED`, `SCHEDULED`, `RESTARTED N×`, `INTERRUPT N×`, `ERROR N×` and `LOGGING`, shown in the same cases as in the app. Clicking a chip does nothing on this page (see [Livestreams tab](#livestreams-tab))
         - Row border - Red while `STALLED N×` is shown, amber while `RESTARTED N×`, `INTERRUPT N×` or `ERROR N×` is shown
         - **Record** - Switches the streamer on or off, in the same way as the switch in the app
-        - Check interval button - Shows the interval of the streamer's check frequency, with an amber outline while the streamer's check group is waiting for its website's turn. Opens the **Check frequency** popup with the five frequencies and their intervals, which sets the frequency at once, and a **Pause checking** or **Resume checking** button (see [Priority](#priority))
+        - Check interval button - Shows the interval of the streamer's check frequency, with an amber outline while the streamer's check group is waiting for its website's turn. Opens the **Check frequency** popup with the five frequencies and their intervals, which sets the frequency at once, and a **Pause checking** or **Resume checking** button (see [Recording Priority](#recording-priority))
         - **Remove** - Asks **Remove <name>?** to confirm, then deletes the streamer from the list
         - A setup problem that blocks the streamer's recording is shown under the row
     - Every action made on the page is added to the log as `[WebUI <address of the browser>] <what was done>`
@@ -2398,7 +2399,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Files in the config folder
     - `settings.json` - Holds the global output folder, the recording limit, the global notification settings, the global video and image player commands, the **Start with logging enabled for newly added accounts** setting and the web UI settings (see [Web UI](#web-ui))
     - `sites.json` - Holds the sites, including each site's **Stream ended after (minutes)** setting, restart warning settings, command output setting, interrupt and error warning switches, flash switches, interrupt and error patterns, site color, recording subfolder layout, recording file check times, split settings, upgrade quality setting, restart stalled recordings setting, quick check settings, live check interval, video and image player commands and notification settings. A field left blank is saved blank, and its default is applied when it is needed. Each site also has a `site_key` (see [Settings resets](#settings-resets))
-    - `streamers.json` - Holds the streamers, including each streamer's log, subfolder, notification, split, auto-suffix, upgrade quality, quick check, check frequency, recorder arguments, intro delay, schedule and always record options, and the time each schedule last switched the streamer on and off. The order of the streamers in the file is the priority order (see [Priority](#priority))
+    - `streamers.json` - Holds the streamers, including each streamer's log, subfolder, notification, split, auto-suffix, upgrade quality, quick check, check frequency, recorder arguments, intro delay, schedule and always record options, and the time each schedule last switched the streamer on and off. The order of the streamers in the file is the priority order (see [Recording Priority](#recording-priority))
     - `state.json` - Holds the number used for the next site or streamer you add
     - `gui.json` - Holds the theme, the Compact view settings, the Full view column width, the UI scale settings, the **Live first** setting, the **Group by site** setting, the sort option and the sort direction, the remembered window size, the Log tab buffer length, the Log tab color word lists, the **Wrap** setting of the Processes tab output, the **Wrap** setting of the Output sub-tab of the Log tab, the Graphics card settings, the Files tab settings, the **Newest first** and card size settings of the Posts page, and the drives added to the Disk space card, their order and the Disk space display settings
     - `file_owners.json` - Holds the streamer and the site that each recorded file came from, used to group the files on the Files tab (see [Files tab](#files-tab))

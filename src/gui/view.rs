@@ -5,7 +5,7 @@ use super::logs::LogsMsg;
 use super::skin::{self, BtnKind, Skin, ThemeKind};
 use super::{
     App, DraftField, Msg, NEW_SITE_ID, OutputLog, PickerTarget, SITE_SWATCHES, ScheduleIssue, SettingsTab, SiteDraft, SiteOption, SiteSel, SiteSelOption, StreamerDraft,
-    LogTab, PriorityChoice, StreamerField, Tab, UpdateStage, interval_short, priority_choices, short_priority_choices, prefs,
+    LogTab, PriorityChoice, StreamerField, Tab, UpdateStage, interval_short, priority_choices, prefs,
 };
 use crate::api::*;
 use chrono::{Local, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
@@ -2215,7 +2215,7 @@ impl App {
             switch("Livestreams", SettingsTab::Sites),
             switch("Posts", SettingsTab::Posts),
             switch("Check Frequency", SettingsTab::Frequency),
-            switch("Priority", SettingsTab::Priority),
+            switch("Recording Priority", SettingsTab::Priority),
             switch("Rates", SettingsTab::Rates),
             switch("Notifications", SettingsTab::Notifications),
             switch("Web UI", SettingsTab::WebUi),
@@ -2685,7 +2685,7 @@ impl App {
         let valid = d.to_new_site(&self.settings.notifications.ntfy_topic, self.parsing_overridden()).is_some();
 
         // Labelled with the intervals as typed, so the dropdown follows the fields below it.
-        let new_choices = short_priority_choices(|p| d.check_every[p.rank()].trim().parse().unwrap_or(LIVE_INTERVAL_DEFAULTS[p.rank()]).max(MIN_LIVE_INTERVAL_SECS));
+        let new_choices = priority_choices(|p| d.check_every[p.rank()].trim().parse().unwrap_or(LIVE_INTERVAL_DEFAULTS[p.rank()]).max(MIN_LIVE_INTERVAL_SECS));
         let new_selected = new_choices.iter().find(|c| c.priority == d.new_priority).cloned();
 
         let identity = row![
@@ -2706,7 +2706,7 @@ impl App {
                         .width(Length::Fill)
                         .into(),
                 ),
-                Length::Fixed(200.0)
+                Length::Fixed(220.0)
             ),
         ]
         .spacing(8);

@@ -207,6 +207,14 @@ pub fn outlined(s: Skin, pulse: Option<f32>, base: impl Fn(&Theme) -> container:
     }
 }
 
+/// Container style with an accent outline at `strength` (1 full, 0 gone), and none while it is `None`.
+pub fn fading_outline(s: Skin, strength: Option<f32>) -> impl Fn(&Theme) -> container::Style {
+    move |_| match strength {
+        Some(a) => container::Style { border: Border { color: with_alpha(s.accent, a), width: 2.0, radius: Radius::from(s.radius * 0.6) }, ..Default::default() },
+        None => container::Style::default(),
+    }
+}
+
 /// Like `inset`, but a `tint` recolors the fill and border.
 pub fn inset_tinted(s: Skin, tint: Option<Color>) -> impl Fn(&Theme) -> container::Style {
     move |_| match tint {

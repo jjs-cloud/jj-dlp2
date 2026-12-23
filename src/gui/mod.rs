@@ -1403,6 +1403,12 @@ impl App {
             if crate::perf::enabled() { Subscription::run(perf_probe_stream) } else { Subscription::none() },
             iced::time::every(Duration::from_secs(1)).map(Msg::Tick),
             if self.animations_active() && self.animating() && !self.minimized { iced::time::every(Duration::from_millis(200)).map(Msg::Anim) } else { Subscription::none() },
+            // Redraws the fading outlines on the Check Frequency tab, only while one is showing.
+            if self.tab == Tab::Settings && matches!(self.settings_tab, SettingsTab::Frequency) && self.frequency.fading() && !self.minimized {
+                iced::time::every(Duration::from_millis(40)).map(|_| Msg::Frequency(frequency::FrequencyMsg::Fade))
+            } else {
+                Subscription::none()
+            },
             window::resize_events().map(on_resize),
             if self.tab == Tab::Files { iced::keyboard::listen().map(files::key_msg) } else { Subscription::none() },
         ])
@@ -1679,7 +1685,6 @@ impl App {
             Msg::Frequency(m) => return self.frequency_update(m),
             Msg::SetSettingsTab(w) => {
                 self.settings_tab = w;
-                self.frequency.resort();
                 if w == SettingsTab::WebUi {
                     self.web_ip = crate::web::local_ip();
                 }

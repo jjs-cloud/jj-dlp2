@@ -1,21 +1,22 @@
 //! The Check Frequency settings tab: every streamer and account in a compact grid, grouped by site.
 
 use super::drives::tip;
-use super::skin::{self, BtnKind, Skin};
-use super::view::{clip, muted, sort_dir_icon};
+use super::skin::{self, Skin};
+use super::view::{clip, fmt_ago, muted};
 use super::{App, Msg, PriorityChoice, interval_text, short_priority_choices};
 use crate::api::{CheckPriority, SiteId, StreamerId};
 use crate::policy::PolicyCommand;
 use crate::policy::posts::PostsCommand;
 use iced::widget::text::Wrapping;
-use iced::widget::{Column, Row, Space, button, container, pick_list, responsive, row, scrollable, tooltip};
+use iced::widget::{Column, Row, container, pick_list, responsive, row, scrollable, tooltip};
 use iced::{Alignment, Element, Length, Size, Task};
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 /// Height of one row of the grid.
 const ROW_H: f32 = 19.0;
 /// Narrowest a column may be before rows overflow into scrolling instead of another column.
-const MIN_COL_W: f32 = 170.0;
+const MIN_COL_W: f32 = 200.0;
 /// Widest a column grows when there are few rows.
 const MAX_COL_W: f32 = 290.0;
 /// Width of the frequency dropdown.
@@ -24,30 +25,12 @@ const COL_GAP: f32 = 18.0;
 const TEXT_SIZE: f32 = 11.0;
 /// Estimated width of one character of row text, used to cut long names.
 const CHAR_W: f32 = 6.4;
+/// Space inside each row's outline, on the left and on the right.
+const ROW_PAD: f32 = 3.0;
+/// How long a changed row's outline takes to fade out.
+const GLOW: Duration = Duration::from_millis(1500);
 /// Width kept free on the right for the scrollbar.
 const SCROLLBAR_W: f32 = 12.0;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum FrequencySort {
-    #[default]
-    Name,
-    Frequency,
-    Added,
-}
-
-impl FrequencySort {
-    const ALL: [FrequencySort; 3] = [FrequencySort::Name, FrequencySort::Frequency, FrequencySort::Added];
-}
-
-impl std::fmt::Display for FrequencySort {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            FrequencySort::Name => "Name",
-            FrequencySort::Frequency => "Check frequency",
-            FrequencySort::Added => "Added",
-        })
-    }
-}
 
 /// One row of the tab: a livestream streamer or a Posts account.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -58,24 +41,22 @@ pub enum FrequencyKey {
 
 #[derive(Debug, Clone)]
 pub enum FrequencyMsg {
-    Sort(FrequencySort),
-    ToggleSortDir,
     Set(FrequencyKey, CheckPriority),
+    /// Redraws the fading outlines.
+    Fade,
 }
 
-/// The tab's sort order; not saved to disk.
+/// The tab's own state; not saved to disk.
 #[derive(Default)]
 pub struct FrequencyState {
-    sort: FrequencySort,
-    reversed: bool,
-    /// The frequency each changed row had when the order was last chosen, so a row does not move as it is changed.
-    held: HashMap<FrequencyKey, CheckPriority>,
+    /// When each recently changed row was changed, for its fading outline.
+    changed: HashMap<FrequencyKey, Instant>,
 }
 
 impl FrequencyState {
-    /// Lets changed rows move to their new places.
-    pub(super) fn resort(&mut self) {
-        self.held.clear();
+    /// True while a changed row's outline still needs redrawing.
+    pub(super) fn fading(&self) -> bool {
+        !self.changed.is_empty()
     }
 }
 
@@ -83,8 +64,6 @@ struct Item {
     key: FrequencyKey,
     name: String,
     priority: CheckPriority,
-    /// Position in the order things were added, within its group.
-    added: u64,
 }
 
 struct Group {
@@ -143,23 +122,18 @@ impl App {
 
     pub(super) fn frequency_update(&mut self, m: FrequencyMsg) -> Task<Msg> {
         match m {
-            FrequencyMsg::Sort(sort) => {
-                self.frequency.sort = sort;
-                self.frequency.resort();
-            }
-            FrequencyMsg::ToggleSortDir => {
-                self.frequency.reversed = !self.frequency.reversed;
-                self.frequency.resort();
-            }
             FrequencyMsg::Set(key, p) => self.set_frequency(key, p),
+            FrequencyMsg::Fade => self.frequency.changed.retain(|_, at| at.elapsed() < GLOW),
         }
         Task::none()
     }
 
     /// Saves one row's new frequency at once, keeping an open settings draft in step.
     fn set_frequency(&mut self, key: FrequencyKey, priority: CheckPriority) {
-        let Some(saved) = self.saved_frequency(&key).filter(|saved| *saved != priority) else { return };
-        self.frequency.held.entry(key.clone()).or_insert(saved);
+        if self.saved_frequency(&key).is_none_or(|saved| saved == priority) {
+            return;
+        }
+        self.frequency.changed.insert(key.clone(), Instant::now());
         match key {
             FrequencyKey::Streamer(id) => self.set_streamer_priority(id, priority),
             FrequencyKey::Account(site_id, name) => {
@@ -172,7 +146,7 @@ impl App {
         }
     }
 
-    /// Livestream sites then Posts sites, each with its rows in the chosen order; sites with no rows are left out.
+    /// Livestream sites then Posts sites, each with its rows Highest first, then by name; sites with no rows are left out.
     fn frequency_groups(&self) -> Vec<Group> {
         let mut groups = Vec::new();
         for site in &self.settings.sites {
@@ -181,61 +155,30 @@ impl App {
                 .streamers
                 .iter()
                 .filter(|s| s.site_id == site.id)
-                .map(|s| Item { key: FrequencyKey::Streamer(s.id), name: s.name.clone(), priority: s.options.priority, added: s.id })
+                .map(|s| Item { key: FrequencyKey::Streamer(s.id), name: s.name.clone(), priority: s.options.priority })
                 .collect();
             if !items.is_empty() {
-                groups.push(Group { title: format!("{} streamers ({})", site.name, items.len()), intervals: interval_lines(|p| site.interval_for(p)), choices: short_priority_choices(|p| site.interval_for(p)), items });
+                groups.push(Group { title: format!("{} (Livestreams) ({})", site.name, items.len()), intervals: interval_lines(|p| site.interval_for(p)), choices: short_priority_choices(|p| site.interval_for(p)), items });
             }
         }
         for site in &self.posts.cfg.sites {
-            // Accounts are stored in the order they were added.
             let items: Vec<Item> = site
                 .accounts
                 .iter()
-                .enumerate()
-                .map(|(i, a)| Item { key: FrequencyKey::Account(site.id, a.name.clone()), name: a.name.clone(), priority: a.priority, added: i as u64 })
+                .map(|a| Item { key: FrequencyKey::Account(site.id, a.name.clone()), name: a.name.clone(), priority: a.priority })
                 .collect();
             if !items.is_empty() {
-                groups.push(Group { title: format!("{} posts ({})", site.name, items.len()), intervals: interval_lines(|p| site.interval_for(p)), choices: short_priority_choices(|p| site.interval_for(p)), items });
+                groups.push(Group { title: format!("{} (Posts) ({})", site.name, items.len()), intervals: interval_lines(|p| site.interval_for(p)), choices: short_priority_choices(|p| site.interval_for(p)), items });
             }
         }
-        let FrequencyState { sort, reversed, ref held } = self.frequency;
         for group in &mut groups {
-            group.items.sort_by(|a, b| {
-                let by_name = || a.name.to_lowercase().cmp(&b.name.to_lowercase());
-                let o = match sort {
-                    FrequencySort::Name => by_name(),
-                    FrequencySort::Frequency => {
-                        let rank = |i: &Item| held.get(&i.key).copied().unwrap_or(i.priority).rank();
-                        rank(a).cmp(&rank(b)).then_with(by_name)
-                    }
-                    FrequencySort::Added => a.added.cmp(&b.added),
-                };
-                if reversed { o.reverse() } else { o }
-            });
+            group.items.sort_by_cached_key(|i| (i.priority.rank(), i.name.to_lowercase()));
         }
         groups
     }
 
     pub(super) fn frequency_settings(&self, s: Skin) -> Element<'_, Msg> {
-        let st = &self.frequency;
-        let bar = Row::new()
-            .spacing(8)
-            .align_y(Alignment::Center)
-            .push(Space::new().width(Length::Fill))
-            .push(
-                pick_list(FrequencySort::ALL, Some(st.sort), |sort| send(FrequencyMsg::Sort(sort)))
-                    .padding([3.0, 8.0])
-                    .text_size(12),
-            )
-            .push(
-                button(sort_dir_icon(s, !st.reversed))
-                    .on_press(send(FrequencyMsg::ToggleSortDir))
-                    .padding([5.0, 8.0])
-                    .style(skin::btn(s, BtnKind::Ghost)),
-            );
-        let grid = responsive(move |size| self.frequency_grid(s, size));
-        Column::new().spacing(8).push(bar).push(grid).height(Length::Fill).into()
+        responsive(move |size| self.frequency_grid(s, size)).into()
     }
 
     /// The rows flowed into as many columns as fit, filling the height before adding a column.
@@ -257,7 +200,7 @@ impl App {
         }
         let count = cols.len() as f32;
         let col_w = ((width - COL_GAP * (count - 1.0)) / count).min(MAX_COL_W);
-        let name_chars = (((col_w - PICK_W - 6.0) / CHAR_W).floor() as usize).max(4);
+        let name_chars = (((col_w - PICK_W - 6.0 - ROW_PAD * 2.0) / CHAR_W).floor() as usize).max(4);
         let title_chars = ((col_w / CHAR_W).floor() as usize).max(8);
         let mut grid: Row<'a, Msg> = Row::new().spacing(COL_GAP);
         for cells in cols {
@@ -279,10 +222,34 @@ impl App {
         scrollable(grid).width(Length::Fill).height(Length::Fill).into()
     }
 
+    /// How long ago a streamer was last live, such as `3d ago`, or `live`; `None` for accounts and streamers never seen live.
+    fn frequency_last_live(&self, key: &FrequencyKey) -> Option<(String, bool)> {
+        let FrequencyKey::Streamer(id) = key else { return None };
+        if self.statuses.get(id).is_some_and(|x| x.live) {
+            return Some(("live".to_string(), true));
+        }
+        let ago = fmt_ago(self.now.saturating_sub(*self.last_live.get(id)?));
+        Some((ago, false))
+    }
+
+    /// Strength of a changed row's outline, from 1 down to 0; steady while animations are off.
+    fn frequency_glow(&self, key: &FrequencyKey) -> Option<f32> {
+        let elapsed = self.frequency.changed.get(key)?.elapsed();
+        (elapsed < GLOW).then(|| if self.animations_active() { 1.0 - elapsed.as_secs_f32() / GLOW.as_secs_f32() } else { 1.0 })
+    }
+
     fn frequency_row<'a>(&self, s: Skin, group: &Group, item: &Item, name_chars: usize) -> Element<'a, Msg> {
-        let clipped = item.name.chars().count() > name_chars;
-        let shown = clip(&item.name, if clipped { name_chars - 1 } else { name_chars });
-        let label = iced::widget::text(shown).font(s.font).size(TEXT_SIZE).color(s.text).wrapping(Wrapping::None);
+        let small = move |v: String, color: iced::Color| iced::widget::text(v).font(s.font).size(TEXT_SIZE).color(color).wrapping(Wrapping::None);
+        let last = self.frequency_last_live(&item.key);
+        // The name gives up room to the time after it, so the time is never cut off.
+        let suffix = last.map(|(ago, live)| (format!(" · {ago}"), if live { s.live } else { s.muted }));
+        let room = name_chars.saturating_sub(suffix.as_ref().map_or(0, |(t, _)| t.chars().count())).max(3);
+        let clipped = item.name.chars().count() > room;
+        let shown = clip(&item.name, if clipped { room - 1 } else { room });
+        let mut label: Row<'a, Msg> = Row::new().push(small(shown, s.text));
+        if let Some((time, color)) = suffix {
+            label = label.push(small(time, color));
+        }
         let mut name: Element<'a, Msg> = container(label).width(Length::Fill).clip(true).into();
         if clipped {
             name = tooltip(name, tip(s, item.name.clone()), tooltip::Position::Bottom).into();
@@ -290,9 +257,15 @@ impl App {
         let key = item.key.clone();
         let selected = group.choices.iter().find(|c| c.priority == item.priority).cloned();
         let picker = pick_list(group.choices.clone(), selected, move |c: PriorityChoice| send(FrequencyMsg::Set(key.clone(), c.priority)))
-            .padding([1.0, 6.0])
+            .padding([0.0, 6.0])
             .text_size(TEXT_SIZE)
             .width(PICK_W);
-        row![name, picker].spacing(6).height(ROW_H).align_y(Alignment::Center).into()
+        let glow = self.frequency_glow(&item.key);
+        container(row![name, picker].spacing(6).align_y(Alignment::Center))
+            .padding([0.0, ROW_PAD])
+            .height(ROW_H)
+            .align_y(Alignment::Center)
+            .style(skin::fading_outline(s, glow))
+            .into()
     }
 }
