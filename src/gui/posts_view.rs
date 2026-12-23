@@ -1,7 +1,7 @@
 //! Views of the Posts monitor and its settings.
 
 use super::drives::tip;
-use super::posts::{AccountDraft, AccountField, AccountKey, AddOption, AddTarget, PostsMsg, Section, SiteDraft, SiteField, NEW_SITE};
+use super::posts::{grid_scroll_id, AccountDraft, AccountField, AccountKey, AddOption, AddTarget, PostsMsg, Section, SiteDraft, SiteField, NEW_SITE};
 use super::prefs;
 use super::skin::{self, BtnKind, Skin};
 use super::view::{btn_label, chip, clip, fmt_ago, muted, t, warn_text};
@@ -410,7 +410,7 @@ impl App {
             }
             grid = grid.push(footer);
         }
-        col.push(scrollable(container(grid).padding(iced::Padding { right: 10.0, ..Default::default() })).height(Length::Fill))
+        col.push(scrollable(container(grid).padding(iced::Padding { right: 10.0, ..Default::default() })).id(grid_scroll_id()).height(Length::Fill))
             .push(self.posts_add_bar(s))
             .height(Length::Fill)
             .into()
@@ -537,7 +537,7 @@ impl App {
         let room = name_room(iw, has_hq);
         let shown = clip_wide(&post.account, (room / NAME_CHAR_W) as usize);
         let name_btn = button(iced::widget::text(shown.clone()).font(s.font).size(12).color(s.accent2).wrapping(Wrapping::None))
-            .on_press(send(PostsMsg::SetAccount(Some((post.site_id, post.account.clone())))))
+            .on_press(send(PostsMsg::FilterFromCard((post.site_id, post.account.clone()))))
             .padding(0)
             .style(skin::link_btn(s));
         let name_box: Element<'a, Msg> = container(name_btn).max_width(room).clip(true).into();

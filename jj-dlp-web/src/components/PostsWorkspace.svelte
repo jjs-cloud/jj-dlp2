@@ -72,10 +72,11 @@
     scrollToTop();
   }
 
-  // Keeps the section and search, and narrows the list to the post's account.
+  // Keeps the section and search, narrows the list to the post's account and goes to the top.
   function filterAccount(post: PostItem) {
     onSelectAccount({ siteId: post.site_id, name: post.account });
     limit = PAGE;
+    scrollToTop();
   }
 
   function restorePost(target: PostItem) {
@@ -209,7 +210,6 @@
     feedOpen = false;
     viewerPostId = null;
     filterAccount(post);
-    scrollToTop();
   }
 
   // Scrolls the grid to the post that was showing when the viewer closed.

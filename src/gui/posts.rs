@@ -5,6 +5,7 @@ use crate::api::{now_secs, CheckEvery, CheckPriority, SiteKey};
 use crate::policy::posts::{device_id_ok, new_device_id, parse_checks, Account, PhotoDownloader, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, VideoDownloader, MIN_INTERVAL_SECS};
 use crate::policy::posts::{DEFAULT_DOWNLOAD_JITTER_SECS, DEFAULT_DOWNLOAD_WAIT_SECS};
 use crate::policy::PolicyCommand;
+use iced::widget::scrollable::AbsoluteOffset;
 use iced::widget::text_editor::{Action, Content, Edit};
 use iced::Task;
 use std::collections::{HashMap, HashSet};
@@ -17,6 +18,11 @@ const STATUS_SECS: u64 = 5;
 const MAX_DOWNLOAD_WAIT_SECS: u64 = 86_400;
 /// Draft key for the unsaved blank site; real site ids start at 1.
 pub const NEW_SITE: SiteId = 0;
+
+/// Scrollable id of the post grid.
+pub fn grid_scroll_id() -> iced::widget::Id {
+    iced::widget::Id::new("posts-grid")
+}
 
 /// Identifies an account: its site and name.
 pub type AccountKey = (SiteId, String);
@@ -616,6 +622,8 @@ pub enum SiteField {
 pub enum PostsMsg {
     SetSection(Section),
     SetAccount(Option<AccountKey>),
+    /// Filters to the account named on a post card and goes to the top of the list.
+    FilterFromCard(AccountKey),
     Search(String),
     ShowMore,
     CheckNow,
@@ -704,6 +712,11 @@ impl App {
             PostsMsg::SetAccount(a) => {
                 self.posts.account = a;
                 self.posts.reset_view();
+            }
+            PostsMsg::FilterFromCard(key) => {
+                self.posts.account = Some(key);
+                self.posts.reset_view();
+                return iced::widget::operation::scroll_to(grid_scroll_id(), AbsoluteOffset { x: 0.0, y: 0.0 });
             }
             PostsMsg::Search(q) => {
                 self.posts.search = q;
