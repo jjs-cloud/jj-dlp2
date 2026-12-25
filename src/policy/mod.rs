@@ -24,6 +24,7 @@ mod on_engine;
 mod on_notify;
 mod on_parts;
 mod on_recording;
+mod parts_state;
 mod priority;
 mod probe;
 mod quality;
@@ -41,6 +42,7 @@ pub use web_host::{EventObserver, WebFactory, WebHost};
 use decision::Decision;
 use files::{FileTracker, Thresholds};
 pub use files::RecordingFile;
+use parts_state::PartsState;
 use live::{LiveTracker, PartRecord};
 use notify::{Gate, Kind, LiveStatus, Message, Targets};
 use quality::QualityTracker;
@@ -286,23 +288,14 @@ struct Policy {
     statuses: HashMap<StreamerId, StreamerStatus>,
     /// Live streamers whose recording is held back by an intro delay.
     waiting: HashSet<StreamerId>,
-    /// Streamers whose current part was prepared but whose recorder has not started yet.
-    part_pending: HashSet<StreamerId>,
     /// Set once the engine has been told to shut down, so no new recordings are prepared.
     shutting_down: bool,
-    /// Follows each streamer's recorders and the split in flight.
-    splitter: Splitter,
-    /// Recorders stopped on purpose by a split, so their exit is not a restart.
-    retiring: HashSet<RecorderId>,
-    /// Part-1 files to rename once the recorder writing them has exited.
-    rename_on_exit: HashMap<RecorderId, (StreamerId, PathBuf)>,
-    /// The part number in the recorder arguments last sent to the engine for each streamer.
-    override_part: HashMap<StreamerId, u32>,
     /// Streamers already told to stop for a higher-priority one, so the stop is logged once.
     evicting: HashSet<StreamerId>,
     /// Names of the streamers evicted for a held live notification, by the streamer it is for.
     evicted_notes: HashMap<StreamerId, Vec<String>>,
     /// Arms against each recording's probed quality and finds higher qualities worth restarting for.
+    parts: PartsState,
     quality: QualityTracker,
     /// Arms and schedules the quick re-check after a confirmed recording ends.
     quick: QuickChecks,
@@ -375,12 +368,8 @@ impl Policy {
             recorder_hits: HashMap::new(),
             statuses: HashMap::new(),
             waiting: HashSet::new(),
-            part_pending: HashSet::new(),
+            parts: PartsState::default(),
             shutting_down: false,
-            splitter: Splitter::default(),
-            retiring: HashSet::new(),
-            rename_on_exit: HashMap::new(),
-            override_part: HashMap::new(),
             evicting: HashSet::new(),
             evicted_notes: HashMap::new(),
             quality: QualityTracker::default(),

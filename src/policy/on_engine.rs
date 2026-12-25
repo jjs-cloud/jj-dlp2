@@ -38,7 +38,7 @@ impl Policy {
                     self.resume_skipped(*id);
                 }
                 if status.recording || !status.live {
-                    self.part_pending.remove(id);
+                    self.parts.pending.remove(id);
                 }
                 if !status.recording {
                     self.evicting.remove(id);
@@ -58,11 +58,11 @@ impl Policy {
                 self.recorder_pids.remove(id);
                 self.recorder_started.remove(id);
                 self.log_hit_summary(*id);
-                let was_retiring = self.retiring.remove(id);
-                if let Some((streamer_id, path)) = self.rename_on_exit.remove(id) {
+                let was_retiring = self.parts.retiring.remove(id);
+                if let Some((streamer_id, path)) = self.parts.rename_on_exit.remove(id) {
                     self.rename_part_one(streamer_id, &path);
                 }
-                if let Some(step) = self.splitter.on_gone(*id, Instant::now()) {
+                if let Some(step) = self.parts.splitter.on_gone(*id, Instant::now()) {
                     self.run_step(step);
                 }
                 if let Some(streamer_id) = self.files.remove(*id) {
@@ -171,11 +171,11 @@ impl Policy {
     pub(super) fn on_process_update(&mut self, p: &ProcessInfo) {
         let now = Instant::now();
         self.recorder_started.entry(p.id).or_insert_with(|| now.checked_sub(Duration::from_secs(p.uptime_secs)).unwrap_or(now));
-        if p.state == RecorderState::Stopping && !self.retiring.contains(&p.id) {
+        if p.state == RecorderState::Stopping && !self.parts.retiring.contains(&p.id) {
             self.restarts.stopping(p.streamer_id);
         }
         if matches!(p.state, RecorderState::Starting | RecorderState::Running) {
-            self.splitter.on_running(p.streamer_id, p.id, Instant::now());
+            self.parts.splitter.on_running(p.streamer_id, p.id, Instant::now());
         }
         match (&p.state, &p.root) {
             (RecorderState::Exited(_), _) | (_, None) => {
@@ -207,7 +207,7 @@ impl Policy {
             self.quick.arm(streamer_id);
             self.on_growth_confirmed(streamer_id);
             self.commit_part_one(streamer_id, id);
-            if let Some(step) = self.splitter.on_confirmed(streamer_id, id) {
+            if let Some(step) = self.parts.splitter.on_confirmed(streamer_id, id) {
                 self.run_step(step);
             }
         }
@@ -250,7 +250,7 @@ impl Policy {
 
     /// Stops a streamer's recorders once the live check found the stream over; they are not restarted.
     pub(super) fn on_stream_ended(&mut self, id: StreamerId) {
-        self.splitter.cancel(id);
+        self.parts.splitter.cancel(id);
         self.engine.send(Command::StopRecording { id });
     }
 
@@ -271,7 +271,7 @@ impl Policy {
             Restart::Go(n) => {
                 self.log(format!("{}: restarting stalled recording ({n}/{}): {reason}", streamer.name, stalls::MAX_RESTARTS_PER_SPAN));
                 self.restarts.stopping(id);
-                self.splitter.cancel(id);
+                self.parts.splitter.cancel(id);
                 self.engine.send(Command::StopRecording { id });
             }
             Restart::Capped { first } => {

@@ -69,7 +69,7 @@ impl Policy {
         self.live.mark_upgraded(id);
         self.log(format!("{}: upgrading quality {} -> {}; restarting the recording", streamer.name, up.from, up.to));
         self.restarts.stopping(id);
-        self.splitter.cancel(id);
+        self.parts.splitter.cancel(id);
         self.engine.send(Command::StopRecording { id });
         self.flush_live();
     }
@@ -187,7 +187,7 @@ impl Policy {
                     self.log(format!("Priority: stopped {} (lower priority)", streamer.name));
                 }
                 self.restarts.stopping(id);
-                self.splitter.cancel(id);
+                self.parts.splitter.cancel(id);
                 self.engine.send(Command::StopRecording { id });
             }
             _ => {}

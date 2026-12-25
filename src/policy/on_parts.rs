@@ -13,7 +13,7 @@ impl Policy {
     /// Gives the engine each active streamer's part 1 recorder arguments, skipping disabled sites.
     pub(super) fn sync_overrides(&mut self) {
         outpath::ensure_sidecar_dir();
-        self.override_part.clear();
+        self.parts.override_part.clear();
         for streamer in &self.settings.streamers {
             let Some(site) = self.settings.sites.iter().find(|s| s.id == streamer.site_id) else { continue };
             if site.is_disabled() {
@@ -26,7 +26,7 @@ impl Policy {
 
     /// Sends the streamer's recorder arguments for `part` unless the engine already has them.
     pub(super) fn send_part_override(&mut self, id: StreamerId, part: u32) {
-        if self.override_part.get(&id).copied().unwrap_or(1) == part {
+        if self.parts.override_part.get(&id).copied().unwrap_or(1) == part {
             return;
         }
         let Some(streamer) = self.settings.streamers.iter().find(|s| s.id == id) else { return };
@@ -36,7 +36,7 @@ impl Policy {
         }
         let args = self.override_args(streamer, site, part);
         self.engine.send(Command::SetRecorderOverride { streamer_id: id, args });
-        self.override_part.insert(id, part);
+        self.parts.override_part.insert(id, part);
     }
 
     /// Before a recorder starts: moves a restarted recording on to its next part and queues part 1's rename.
@@ -44,7 +44,7 @@ impl Policy {
         let Some(streamer) = self.settings.streamers.iter().find(|s| s.id == id) else { return };
         let Some(site) = self.settings.sites.iter().find(|s| s.id == streamer.site_id) else { return };
         let Some(span) = self.live.span_start(id) else { return };
-        if !self.part_pending.insert(id) {
+        if !self.parts.pending.insert(id) {
             if let Some(rec) = self.live.part(id).map(|r| r.part) {
                 self.send_part_override(id, rec);
             }
@@ -76,7 +76,7 @@ impl Policy {
 
     /// Renames the queued part 1 file to `_part1` once the streamer's new part is confirmed growing.
     pub(super) fn commit_part_one(&mut self, streamer_id: StreamerId, recorder: RecorderId) {
-        if self.splitter.current(streamer_id) != Some(recorder) {
+        if self.parts.splitter.current(streamer_id) != Some(recorder) {
             return;
         }
         let Some(rec) = self.live.part(streamer_id).cloned() else { return };
@@ -108,7 +108,7 @@ impl Policy {
     /// Stores the verified path of a streamer's part 1 file so it can be renamed when a second part appears.
     pub(super) fn note_part_one_file(&mut self, recorder: RecorderId) {
         let Some(streamer_id) = self.recorder_pids.get(&recorder).map(|(sid, _)| *sid) else { return };
-        if self.splitter.current(streamer_id) != Some(recorder) {
+        if self.parts.splitter.current(streamer_id) != Some(recorder) {
             return;
         }
         let Some(path) = self.files.trusted_path(recorder).map(|p| p.to_string_lossy().into_owned()) else { return };
@@ -164,7 +164,7 @@ impl Policy {
             let timeout = segments::verify_timeout(Thresholds::from_site(site).interval);
             plans.insert(st.id, Plan { span, minutes, next_part: rec.part + 1, timeout });
         }
-        for step in self.splitter.due(Instant::now(), &plans) {
+        for step in self.parts.splitter.due(Instant::now(), &plans) {
             self.run_step(step);
         }
     }
@@ -184,10 +184,10 @@ impl Policy {
                 self.flush_live();
                 self.log(format!("{}: recording part {part}", self.streamer_name(streamer)));
                 if self.recorder_pids.contains_key(&old) {
-                    self.retiring.insert(old);
+                    self.parts.retiring.insert(old);
                     self.engine.send(Command::StopSegment { id: old });
                     if let Some(file) = first {
-                        self.rename_on_exit.insert(old, (streamer, PathBuf::from(file)));
+                        self.parts.rename_on_exit.insert(old, (streamer, PathBuf::from(file)));
                     }
                 } else if let Some(file) = first {
                     self.rename_part_one(streamer, Path::new(&file));
@@ -195,7 +195,7 @@ impl Policy {
             }
             Step::Abort { streamer, part, stop } => {
                 if let Some(id) = stop {
-                    self.retiring.insert(id);
+                    self.parts.retiring.insert(id);
                     self.engine.send(Command::StopSegment { id });
                 }
                 self.log(format!(
