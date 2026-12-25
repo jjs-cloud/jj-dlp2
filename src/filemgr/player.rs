@@ -84,7 +84,7 @@ fn run(command: &str, target: &str) {
     let _ = std::thread::Builder::new().name("player".into()).spawn(move || {
         let resolved = exepath::resolve(&program);
         if let Some(note) = &resolved.note {
-            crate::policy::uilog::append(note);
+            crate::uilog::append(note);
         }
         let mut cmd = Command::new(&resolved.exe);
         cmd.args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -97,7 +97,7 @@ fn run(command: &str, target: &str) {
             Ok(mut child) => {
                 let _ = child.wait();
             }
-            Err(e) => crate::policy::uilog::append(&format!("Could not start the player '{}': {e}", resolved.exe)),
+            Err(e) => crate::uilog::append(&format!("Could not start the player '{}': {e}", resolved.exe)),
         }
     });
 }

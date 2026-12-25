@@ -2,7 +2,7 @@
 
 use crate::api::{CheckPriority, Event, Quality, Settings, SiteId, StreamerId, StreamerOptions, StreamerStatus};
 use crate::filemgr::scan::Root;
-use crate::policy::posts::{Post, PostsConfig, PostsEvent, SiteId as PostSiteId};
+use crate::posts::{Post, PostsConfig, PostsEvent, SiteId as PostSiteId};
 use crate::policy::{PolicyEvent, Warnings};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Mutex, MutexGuard};

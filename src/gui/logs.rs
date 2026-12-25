@@ -4,7 +4,7 @@ use super::{App, Msg, prefs};
 use crate::api::{SiteId, StreamerId};
 use crate::engine::logfile;
 use crate::filemgr::ops;
-use crate::policy::posts::{LogTarget, PostsCommand};
+use crate::posts::{LogTarget, PostsCommand};
 use crate::policy::{PolicyCommand, logtail};
 use iced::Task;
 use iced::widget::scrollable::AbsoluteOffset;
@@ -299,7 +299,7 @@ impl App {
                     self.note(format!("could not open {}: {e}", dir.display()));
                 }
             }
-            LogsMsg::OpenUiLog => ops::open_detached(crate::policy::uilog::path()),
+            LogsMsg::OpenUiLog => ops::open_detached(crate::uilog::path()),
             LogsMsg::ListScrolled(y) => self.logs.note_list_scroll(y),
             LogsMsg::SetLogNew(on) => self.client.send(PolicyCommand::SetLogNew(on)),
             LogsMsg::ToggleStreamer(id, kind, on) => self.toggle_streamer_log(id, kind, on),

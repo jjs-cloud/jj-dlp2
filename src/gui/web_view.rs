@@ -3,7 +3,7 @@
 use super::skin::{self, BtnKind, Skin};
 use super::view::{btn_label, card_box, muted, t};
 use super::{App, Msg};
-use crate::web::WebStatus;
+use crate::api::WebStatus;
 use iced::widget::{Column, Space, button, column, container, row, scrollable, text_input, toggler};
 use iced::{Alignment, Element, Length, Padding};
 

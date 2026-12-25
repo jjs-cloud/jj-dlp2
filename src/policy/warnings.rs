@@ -286,7 +286,7 @@ impl WarnTracker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::policy::{new_site, Preset};
+    use crate::sites::{new_site, Preset};
 
     fn twitch() -> Site {
         new_site(Preset::Twitch).into_site(1)

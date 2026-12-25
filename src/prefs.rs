@@ -1,8 +1,7 @@
-//! GUI-only preferences stored in gui.json.
+//! Front-end preferences stored in gui.json.
 
-use super::logcolor::{DEFAULT_ERROR, DEFAULT_ERROR_NOT, DEFAULT_GOOD, DEFAULT_GOOD_NOT, DEFAULT_WARN, DEFAULT_WARN_NOT};
-use super::skin::ThemeKind;
-use crate::resets::{reset_field, GuiField, Key, Reset};
+pub use crate::logwords::LogWords;
+use crate::reset_rules::{reset_field, GuiField, Key, Reset};
 use serde::{Deserialize, Serialize};
 
 pub const ROW_MIN_LIMIT: f32 = 15.0;
@@ -139,32 +138,7 @@ struct Prefs {
     posts: PostsPrefs,
     extra_drives: Vec<String>,
     drive_order: Vec<String>,
-    disk_limits: crate::policy::disks::Limits,
-}
-
-/// Keyword and not-word lists (separated by `|`) that colour Engine log messages.
-#[derive(Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct LogWords {
-    pub error: String,
-    pub warn: String,
-    pub good: String,
-    pub error_not: String,
-    pub warn_not: String,
-    pub good_not: String,
-}
-
-impl Default for LogWords {
-    fn default() -> Self {
-        LogWords {
-            error: DEFAULT_ERROR.to_string(),
-            warn: DEFAULT_WARN.to_string(),
-            good: DEFAULT_GOOD.to_string(),
-            error_not: DEFAULT_ERROR_NOT.to_string(),
-            warn_not: DEFAULT_WARN_NOT.to_string(),
-            good_not: DEFAULT_GOOD_NOT.to_string(),
-        }
-    }
+    disk_limits: crate::disks::Limits,
 }
 
 /// Preferences of the Files tab.
@@ -295,15 +269,15 @@ pub fn apply_resets(resets: &[&Reset]) -> std::io::Result<Vec<String>> {
     Ok(lines)
 }
 
-/// Reads the saved theme.
-pub fn load_theme() -> ThemeKind {
-    ThemeKind::from_name(&read().theme)
+/// Reads the saved theme name.
+pub fn load_theme_name() -> String {
+    read().theme
 }
 
-/// Saves the theme.
-pub fn save_theme(kind: ThemeKind) {
+/// Saves the theme name.
+pub fn save_theme_name(name: &str) {
     let mut prefs = read();
-    prefs.theme = kind.name().to_string();
+    prefs.theme = name.to_string();
     write(&prefs);
 }
 
@@ -357,12 +331,12 @@ pub fn save_drive_order(order: &[String]) {
 }
 
 /// Reads the saved disk-space display settings.
-pub fn load_disk_limits() -> crate::policy::disks::Limits {
+pub fn load_disk_limits() -> crate::disks::Limits {
     read().disk_limits
 }
 
 /// Saves the disk-space display settings.
-pub fn save_disk_limits(limits: crate::policy::disks::Limits) {
+pub fn save_disk_limits(limits: crate::disks::Limits) {
     let mut prefs = read();
     prefs.disk_limits = limits;
     write(&prefs);
@@ -634,7 +608,7 @@ pub fn fit_to_monitor(w: f32, h: f32, monitor_w: f32, monitor_h: f32) -> (f32, f
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::resets::Val;
+    use crate::reset_rules::Val;
 
     #[test]
     fn window_shrinks_to_fit_a_small_monitor() {

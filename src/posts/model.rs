@@ -2,7 +2,8 @@
 
 use crate::api::{CheckEvery, CheckPriority, SiteKey, DEFAULT_EXE};
 use crate::engine::template::tokenize;
-use crate::policy::{notify, retarget_url};
+use crate::notify;
+use crate::sites::retarget_url;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;

@@ -2,7 +2,7 @@
 
 use super::App;
 use crate::api::StreamChecker;
-use crate::policy::posts::PostLister;
+use crate::posts::PostLister;
 use crate::rates::{store, Area, Check, Key, Tool};
 
 /// One row of the Rates table.

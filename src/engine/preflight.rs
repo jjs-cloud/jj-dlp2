@@ -2,8 +2,7 @@
 
 use super::plugins::{self, Plugin};
 use super::{exepath, hide_window, template};
-use crate::api::{Notice, Site, StreamChecker, DEFAULT_EXE, DEFAULT_GALLERY_DL_EXE};
-use crate::policy::posts::{PostLister, PostSite, VideoDownloader};
+use crate::api::{Notice, Site, StreamChecker, ToolNeeds, DEFAULT_EXE, DEFAULT_GALLERY_DL_EXE};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -18,12 +17,12 @@ pub struct Report {
 }
 
 /// Checks the environment against the configured sites and returns what the user must fix.
-pub async fn run(sites: Vec<Site>, posts: Vec<PostSite>) -> Report {
+pub async fn run(sites: Vec<Site>, others: Vec<ToolNeeds>) -> Report {
     let mut notices = Vec::new();
     if !ffmpeg_available(&sites).await {
         notices.push(ffmpeg_notice());
     }
-    for (tool, path) in required_tools(&sites, &posts) {
+    for (tool, path) in required_tools(&sites, &others) {
         if !tool_found(&path) {
             notices.push(tool_notice(tool, &path));
         }
@@ -31,23 +30,21 @@ pub async fn run(sites: Vec<Site>, posts: Vec<PostSite>) -> Report {
     if uses_firefox_cookies(&sites) && !has_firefox_profile(&firefox_roots()) {
         notices.push(firefox_notice());
     }
-    let (missing, found) = plugin_checks(&expected_plugins(&sites, &posts));
+    let (missing, found) = plugin_checks(&expected_plugins(&sites, &others));
     notices.extend(missing);
     Report { notices, plugins: found }
 }
 
-/// The bundled plugins the configured sites rely on.
-fn expected_plugins(sites: &[Site], posts: &[PostSite]) -> Vec<Plugin> {
-    let posts: Vec<&PostSite> = posts.iter().filter(|p| !p.is_disabled()).collect();
-    let uses = |p: &PostSite, needle: &str| [&p.gallery_dl_args, &p.gallery_dl_fast_args, &p.gallery_dl_download_args].iter().any(|a| a.contains(needle));
+/// The bundled plugins the configured sites and the other workloads rely on.
+fn expected_plugins(sites: &[Site], others: &[ToolNeeds]) -> Vec<Plugin> {
     let mut out = Vec::new();
     if sites.iter().any(|s| !s.is_disabled() && plugins::live_expected(s)) {
         out.push(Plugin::TiktokLive);
     }
-    if posts.iter().any(|p| p.checker_args.contains("jjtiktokfeed:")) {
+    if others.iter().any(|n| n.tiktok_feed_plugin) {
         out.push(Plugin::TiktokFeed);
     }
-    if posts.iter().any(|p| uses(p, "gallery-dl-custom")) {
+    if others.iter().any(|n| n.snapchat_rsc_plugin) {
         out.push(Plugin::SnapchatRsc);
     }
     out
@@ -87,7 +84,7 @@ impl Tool {
 
 /// The blank or bare tool paths the enabled sites run; a blank one stands for the default.
 /// A path the user typed with folders in it is left to the run-time errors.
-fn required_tools(sites: &[Site], posts: &[PostSite]) -> Vec<(Tool, String)> {
+fn required_tools(sites: &[Site], others: &[ToolNeeds]) -> Vec<(Tool, String)> {
     let mut out: Vec<(Tool, String)> = Vec::new();
     let mut add = |tool: Tool, typed: &str, default: &str| {
         let typed = typed.trim();
@@ -105,13 +102,12 @@ fn required_tools(sites: &[Site], posts: &[PostSite]) -> Vec<(Tool, String)> {
             add(Tool::GalleryDl, &s.gallery_dl_exe, DEFAULT_GALLERY_DL_EXE);
         }
     }
-    for p in posts.iter().filter(|p| !p.is_disabled()) {
-        let gallery = p.post_lister == PostLister::GalleryDl;
-        if !gallery || p.video_downloader == VideoDownloader::YtDlp {
-            add(Tool::YtDlp, &p.exe_path, DEFAULT_EXE);
+    for n in others {
+        if let Some(path) = &n.yt_dlp {
+            add(Tool::YtDlp, path, DEFAULT_EXE);
         }
-        if gallery {
-            add(Tool::GalleryDl, &p.gallery_dl_path, DEFAULT_GALLERY_DL_EXE);
+        if let Some(path) = &n.gallery_dl {
+            add(Tool::GalleryDl, path, DEFAULT_GALLERY_DL_EXE);
         }
     }
     out
@@ -325,11 +321,13 @@ mod tests {
     }
 
     #[test]
-    fn plugins_are_expected_only_where_sites_use_them() {
+    fn plugins_are_expected_only_where_something_uses_them() {
         assert!(expected_plugins(&[], &[]).is_empty());
-        let tiktok = PostSite::from_preset(crate::policy::posts::Preset::Tiktok);
-        let wanted = expected_plugins(&[], &[tiktok]);
-        assert!(wanted.contains(&Plugin::TiktokFeed));
+        assert!(expected_plugins(&[], &[ToolNeeds::default()]).is_empty());
+        let feed = ToolNeeds { tiktok_feed_plugin: true, ..Default::default() };
+        assert_eq!(expected_plugins(&[], &[feed]), vec![Plugin::TiktokFeed]);
+        let rsc = ToolNeeds { snapchat_rsc_plugin: true, ..Default::default() };
+        assert_eq!(expected_plugins(&[], &[rsc]), vec![Plugin::SnapchatRsc]);
     }
 
     #[test]
@@ -346,16 +344,14 @@ mod tests {
     }
 
     #[test]
-    fn requires_only_the_blank_or_bare_tools_sites_use() {
+    fn requires_only_the_blank_or_bare_tools_in_use() {
         assert!(required_tools(&[], &[]).is_empty());
-        let mut x = PostSite::from_preset(crate::policy::posts::Preset::TwitterX);
-        x.gallery_dl_path = "my-gallery-dl".into();
-        x.video_downloader = VideoDownloader::Direct;
-        assert_eq!(required_tools(&[], &[x.clone()]), vec![(Tool::GalleryDl, "my-gallery-dl".to_string())]);
-        x.gallery_dl_path = "/opt/gallery-dl".into();
-        assert!(required_tools(&[], &[x]).is_empty());
-        let tiktok = PostSite::from_preset(crate::policy::posts::Preset::Tiktok);
-        assert_eq!(required_tools(&[], &[tiktok]), vec![(Tool::YtDlp, DEFAULT_EXE.to_string())]);
+        let bare = ToolNeeds { gallery_dl: Some("my-gallery-dl".into()), ..Default::default() };
+        assert_eq!(required_tools(&[], &[bare]), vec![(Tool::GalleryDl, "my-gallery-dl".to_string())]);
+        let typed_path = ToolNeeds { gallery_dl: Some("/opt/gallery-dl".into()), ..Default::default() };
+        assert!(required_tools(&[], &[typed_path]).is_empty());
+        let blank = ToolNeeds { yt_dlp: Some(String::new()), ..Default::default() };
+        assert_eq!(required_tools(&[], &[blank]), vec![(Tool::YtDlp, DEFAULT_EXE.to_string())]);
     }
 
     #[test]

@@ -45,7 +45,7 @@ pub fn is_child() -> bool {
 /// Adds a line to the in-app log when the watcher relaunched this process after a crash.
 pub fn announce_restart() {
     if let Ok(reason) = std::env::var(RESTART_ENV) {
-        crate::policy::uilog::append(&format!("Restarted automatically by the watcher after jj-dlp exited unexpectedly ({reason})."));
+        crate::uilog::append(&format!("Restarted automatically by the watcher after jj-dlp exited unexpectedly ({reason})."));
     }
 }
 

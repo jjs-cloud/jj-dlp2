@@ -13,7 +13,6 @@ mod sampler;
 pub(crate) mod template;
 
 use crate::api::*;
-use crate::policy::posts::PostSite;
 use crate::settings;
 use checker::{CheckReport, LiveEntry, SiteSnapshot, SiteWorker, Slot};
 use diagnose::Problem;
@@ -77,7 +76,7 @@ pub struct EngineParts {
 }
 
 /// Starts the engine on its own thread and runtime.
-pub fn start(control: Control) -> EngineParts {
+pub fn start(control: Control, tool_needs: ToolNeedsSource) -> EngineParts {
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let (ev_tx, ev_rx) = mpsc::unbounded_channel();
     let thread = std::thread::Builder::new()
@@ -88,7 +87,7 @@ pub fn start(control: Control) -> EngineParts {
                 .enable_all()
                 .build()
                 .expect("tokio runtime");
-            rt.block_on(Engine::new(ev_tx, control).run(cmd_rx));
+            rt.block_on(Engine::new(ev_tx, control, tool_needs).run(cmd_rx));
         })
         .expect("spawn engine thread");
     EngineParts { client: EngineClient::new(cmd_tx), events: ev_rx, thread }
@@ -134,6 +133,8 @@ struct Health {
 
 struct Engine {
     control: Control,
+    /// Where the setup checks learn what the workloads outside the engine need.
+    tool_needs: ToolNeedsSource,
     settings: Settings,
     events: UnboundedSender<Event>,
     internal_tx: UnboundedSender<Internal>,
@@ -172,10 +173,11 @@ struct Engine {
 }
 
 impl Engine {
-    fn new(events: UnboundedSender<Event>, control: Control) -> Self {
+    fn new(events: UnboundedSender<Event>, control: Control, tool_needs: ToolNeedsSource) -> Self {
         let (internal_tx, internal_rx) = mpsc::unbounded_channel();
         Self {
             control,
+            tool_needs,
             settings: {
                 let mut s = settings::load();
                 s.strip_disabled();
@@ -270,7 +272,7 @@ impl Engine {
     fn handle_command(&mut self, cmd: Command) {
         match cmd {
             Command::Reload => self.reload(),
-            Command::PostsChanged(posts) => self.start_preflight(false, Some(posts)),
+            Command::ToolNeedsChanged(needs) => self.start_preflight(false, Some(needs)),
             Command::StartRecording { id } => self.start_recording(id, false),
             Command::StartSegment { id } => self.start_recording(id, true),
             Command::StopSegment { id } => self.stop_recorder(id),
@@ -877,16 +879,17 @@ impl Engine {
         }
     }
 
-    /// Runs the setup checks; `posts` is read from posts.json when not given.
-    fn start_preflight(&self, manual: bool, posts: Option<Vec<PostSite>>) {
+    /// Runs the setup checks; `needs` is read from its saved source when not given.
+    fn start_preflight(&self, manual: bool, needs: Option<Vec<ToolNeeds>>) {
         let sites = self.settings.sites.clone();
+        let source = self.tool_needs;
         let tx = self.internal_tx.clone();
         tokio::spawn(async move {
-            let posts = match posts {
-                Some(p) => p,
-                None => tokio::task::spawn_blocking(|| crate::policy::posts::read_config_quiet().map(|c| c.sites).unwrap_or_default()).await.unwrap_or_default(),
+            let needs = match needs {
+                Some(n) => n,
+                None => tokio::task::spawn_blocking(source).await.unwrap_or_default(),
             };
-            let report = preflight::run(sites, posts).await;
+            let report = preflight::run(sites, needs).await;
             let _ = tx.send(Internal::Preflight { report, manual });
         });
     }
@@ -1170,7 +1173,7 @@ mod e2e {
 
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let mut p = start(Control::Autonomous);
+            let mut p = start(Control::Autonomous, Vec::new);
             let mut seen_pids: Vec<u32> = Vec::new();
             let full = |info: &ProcessInfo| info.has_bootloader && info.ytdlp.is_some() && !info.ffmpeg.is_empty();
             let ev = wait_for(&mut p, 60, |e| matches!(e, Event::ProcessUpdate(i) if full(i))).await;
@@ -1226,7 +1229,7 @@ mod e2e {
 
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let mut p = start(Control::Managed);
+            let mut p = start(Control::Managed, Vec::new);
             let ev = wait_for(&mut p, 40, |e| matches!(e, Event::StreamerStatus { status, .. } if status.live)).await;
             let Event::StreamerStatus { id, status } = ev else { unreachable!() };
             assert!(!status.recording);
@@ -1253,7 +1256,7 @@ mod e2e {
 
     #[test]
     fn only_site_or_priority_changes_wake_a_worker() {
-        use crate::policy::{new_site, Preset};
+        use crate::sites::{new_site, Preset};
         let site = new_site(Preset::Tiktok).into_site(1);
         let snap = |urls: &[&str]| SiteSnapshot { site: site.clone(), urls: urls.iter().map(|u| u.to_string()).collect(), priority: CheckPriority::Normal, live: false };
         assert!(!needs_wake(&snap(&["a", "b"]), &snap(&["a", "b", "c"])));
@@ -1269,7 +1272,7 @@ mod e2e {
 
     #[test]
     fn live_snapshot_uses_the_live_interval_only_when_the_site_has_one() {
-        use crate::policy::{new_site, Preset};
+        use crate::sites::{new_site, Preset};
         let mut site = new_site(Preset::TwitterX).into_site(1);
         let mut snap = SiteSnapshot { site: site.clone(), urls: Vec::new(), priority: CheckPriority::High, live: true };
         assert_eq!((snap.interval_secs(), snap.slot()), (900, Slot::Live));
@@ -1389,7 +1392,7 @@ mod e2e {
 
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let mut p = start(Control::Autonomous);
+            let mut p = start(Control::Autonomous, Vec::new);
             let ev = wait_for(&mut p, 30, |e| matches!(e, Event::SiteChecked { ok: false, .. })).await;
             let Event::SiteChecked { problem, .. } = ev else { unreachable!() };
             assert!(problem.unwrap().contains("Something unexpected"));

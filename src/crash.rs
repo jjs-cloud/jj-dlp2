@@ -93,7 +93,7 @@ pub fn start_session() {
             prev.pid, prev.version, prev.started, prev.last_alive
         );
         append(&format!("{}  {msg}\n\n", stamp()));
-        crate::policy::uilog::append(&msg);
+        crate::uilog::append(&msg);
     }
     let now = stamp();
     let session = Session { pid: std::process::id(), version: env!("CARGO_PKG_VERSION").to_string(), started: now.clone(), last_alive: now };

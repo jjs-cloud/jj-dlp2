@@ -33,11 +33,9 @@ pub fn posts_default(key: SiteKey) -> bool {
 impl DisabledSites {
     /// Every built-in site listed, with its default.
     fn defaults() -> Self {
-        let live = crate::policy::Preset::NAMED.iter().filter_map(|p| p.site_key());
-        let posts = crate::policy::posts::Preset::NAMED.iter().filter_map(|p| p.site_key());
         Self {
-            livestreams: live.map(|k| (k.slug().to_string(), live_default(k))).collect(),
-            posts: posts.map(|k| (k.slug().to_string(), posts_default(k))).collect(),
+            livestreams: SiteKey::LIVE.iter().map(|&k| (k.slug().to_string(), live_default(k))).collect(),
+            posts: SiteKey::POSTS.iter().map(|&k| (k.slug().to_string(), posts_default(k))).collect(),
         }
     }
 
@@ -157,8 +155,11 @@ mod tests {
     #[test]
     fn defaults_list_every_site_with_only_instagram_off() {
         let d = DisabledSites::defaults();
-        assert_eq!(d.livestreams.len(), crate::policy::Preset::NAMED.len());
-        assert_eq!(d.posts.len(), crate::policy::posts::Preset::NAMED.len());
+        // The key lists must stay in step with the presets that create the built-in sites.
+        let live: Vec<SiteKey> = crate::sites::Preset::NAMED.iter().filter_map(|p| p.site_key()).collect();
+        let posts: Vec<SiteKey> = crate::posts::Preset::NAMED.iter().filter_map(|p| p.site_key()).collect();
+        assert!(live.len() == SiteKey::LIVE.len() && live.iter().all(|k| SiteKey::LIVE.contains(k)));
+        assert!(posts.len() == SiteKey::POSTS.len() && posts.iter().all(|k| SiteKey::POSTS.contains(k)));
         assert!(!d.live(SiteKey::Chaturbate));
         assert!(d.livestreams.values().all(|off| !off));
         assert!(d.posts(SiteKey::Instagram));

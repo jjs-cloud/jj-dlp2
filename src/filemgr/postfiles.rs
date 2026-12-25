@@ -1,6 +1,5 @@
 //! Tells which files belong to posts, so file lists can hide them.
 
-use crate::policy::posts::{Post, PostState};
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -17,11 +16,9 @@ pub fn path_key(p: &Path) -> String {
 }
 
 impl PostFiles {
-    pub fn new(posts: &[Post]) -> Self {
-        PostFiles {
-            done: posts.iter().filter_map(|p| p.file.as_deref()).map(|f| path_key(Path::new(f))).collect(),
-            downloading: posts.iter().filter(|p| p.state == PostState::Downloading && !p.id.is_empty()).map(|p| p.id.clone()).collect(),
-        }
+    /// `done` are finished post files; `downloading` are the ids of the posts still downloading.
+    pub fn new<'a>(done: impl IntoIterator<Item = &'a str>, downloading: Vec<String>) -> Self {
+        PostFiles { done: done.into_iter().map(|f| path_key(Path::new(f))).collect(), downloading }
     }
 
     /// True for a finished post file, or a file of a post that is still downloading.

@@ -4,21 +4,35 @@ mod api;
 mod changelog;
 mod checkqueue;
 mod crash;
+#[cfg(test)]
+mod architecture_tests;
 mod delay;
 mod disabled;
+mod disks;
 mod engine;
 mod experimental;
 mod filemgr;
 mod gui;
 mod instance;
+mod layout;
+mod logwords;
+mod netinfo;
+mod notify;
+mod outpath;
+mod password;
 mod persist;
 mod perf;
 mod policy;
+mod posts;
+mod prefs;
 mod rates;
+mod reset_rules;
 mod resets;
 mod settings;
+mod sites;
 #[cfg(all(test, unix))]
 mod testutil;
+mod uilog;
 mod watcher;
 mod web;
 
@@ -150,7 +164,7 @@ fn main() {
         if reaped > 0 {
             let msg = format!("Stopped {reaped} recorder process(es) left running by the previous session.");
             crash::note(&msg);
-            policy::uilog::append(&msg);
+            uilog::append(&msg);
         }
     }
     let tracked = !matches!(mode, Mode::Update(_));
@@ -178,7 +192,7 @@ fn main() {
 
 /// Runs the GUI; returns false if it ended with an error.
 fn run_gui() -> bool {
-    let policy = policy::start();
+    let policy = policy::start(web::host, resets::take_log());
     gui::install_event_stream(policy.events);
     let mut ok = true;
     if let Err(e) = gui::run(policy.client.clone()) {
@@ -194,7 +208,7 @@ fn run_gui() -> bool {
 
 fn run_no_gui() {
     attach_console();
-    let policy = policy::start();
+    let policy = policy::start(web::host, resets::take_log());
     let client = policy.client.clone();
     drive(
         policy.events,
@@ -221,7 +235,7 @@ fn run_engine_only() {
     for line in resets::take_log() {
         println!("{line}");
     }
-    let engine = engine::start(api::Control::Autonomous);
+    let engine = engine::start(api::Control::Autonomous, posts::tool_needs_from_disk);
     let client = engine.client.clone();
     drive(
         engine.events,

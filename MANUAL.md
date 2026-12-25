@@ -2583,3 +2583,11 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - Available while no file is open
     - The open file stays selected when you switch to another tab
 - Settings - The **Wrap** switch is saved in `gui.json`. The **Start with logging enabled for newly added accounts** switch is saved in `settings.json` (see [Settings](#settings))
+
+## Source layout
+
+For people working on the code; nothing here changes how the app behaves.
+
+- `CLAUDE.md` is the starting point for a development session.
+- `docs/ARCHITECTURE.md` lists the layers, what each module owns and which modules may depend on which. `cargo test` checks those rules.
+- `docs/DATA_MODEL.md`, `docs/WORKFLOWS.md` and `docs/DECISIONS/` describe the stored files, the main flows and the reasons behind the design.

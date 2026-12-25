@@ -1,7 +1,7 @@
 //! Walks the output folders and tracks per-file size changes.
 
 use crate::api::Settings;
-use crate::policy::layout;
+use crate::layout;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};

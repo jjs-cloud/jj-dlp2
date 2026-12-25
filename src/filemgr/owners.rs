@@ -112,7 +112,7 @@ fn match_known(path: &Path, root: &Path, known: &[(String, String)]) -> Who {
         if lower.is_empty() {
             continue;
         }
-        let folder = crate::policy::layout::folder_name(name).to_lowercase();
+        let folder = crate::layout::folder_name(name).to_lowercase();
         let score = if folders.iter().any(|f| *f == lower || *f == folder) {
             2
         } else if has_word(&stem, &lower) {

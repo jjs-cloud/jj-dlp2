@@ -11,7 +11,7 @@ use crate::api::now_secs;
 use crate::engine::exepath;
 use crate::engine::logfile::{self, CmdLog};
 use crate::engine::plugins::{self, Plugin, Seen};
-use crate::policy::notify;
+use crate::notify;
 use std::path::{Path, PathBuf};
 use std::collections::{HashMap, HashSet};
 use std::process::Stdio;

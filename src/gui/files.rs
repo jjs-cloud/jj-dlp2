@@ -6,7 +6,7 @@ use crate::filemgr::jobs::{self, FixupSpec, MoveSpec, Outcome, Token, TrimSpec};
 use crate::filemgr::ops::{self, DeleteMode};
 use crate::filemgr::owners::{self, Who};
 use crate::filemgr::player::{self, Kind};
-use crate::filemgr::postfiles::{path_key, PostFiles};
+use crate::filemgr::postfiles::path_key;
 use crate::filemgr::rows::{self, GroupBy, Row, Sel, Sort, SortKey};
 use crate::filemgr::scan::{self, FileRec, Root, ScanResult};
 use crate::filemgr::file_name;
@@ -519,7 +519,7 @@ impl App {
                 let now = Instant::now();
                 let mut files = std::mem::take(&mut res.files);
                 if self.files.hide_posts {
-                    let hidden = PostFiles::new(&self.posts.posts);
+                    let hidden = crate::posts::post_files(&self.posts.posts);
                     files.retain(|s| !hidden.hides(&s.path));
                 }
                 let f = &mut self.files;
@@ -575,7 +575,7 @@ impl App {
                 self.files.last_scan = None;
             }
             FilesMsg::SyncPosts => {
-                self.client.send(crate::policy::PolicyCommand::Posts(crate::policy::posts::PostsCommand::SyncFiles));
+                self.client.send(crate::policy::PolicyCommand::Posts(crate::posts::PostsCommand::SyncFiles));
             }
             FilesMsg::ExpandAll => {
                 self.files.collapsed.clear();

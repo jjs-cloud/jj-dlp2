@@ -3,8 +3,8 @@
 use super::skin::{self, BtnKind, Skin};
 use super::view::{btn_label, card_box, chip, muted, t};
 use super::{prefs, App, Msg};
-use crate::policy::disks::{self, DiskInfo, Snapshot};
-use crate::policy::layout;
+use crate::disks::{self, DiskInfo, Snapshot};
+use crate::layout;
 use iced::widget::{button, column, container, pick_list, row, text_input, toggler, tooltip, Row};
 use iced::{Alignment, Element, Length, Task};
 use std::path::{Path, PathBuf};

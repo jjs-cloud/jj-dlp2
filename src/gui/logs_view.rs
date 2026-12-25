@@ -6,7 +6,7 @@ use super::view::{btn_label, clip, muted, t};
 use super::{App, Msg};
 use crate::api::Site;
 use crate::policy::logtail;
-use crate::policy::posts::PostSite;
+use crate::posts::PostSite;
 use iced::widget::text::Wrapping;
 use iced::alignment::Horizontal;
 use iced::widget::{Column, Space, button, column, container, row, scrollable, text_editor, toggler};

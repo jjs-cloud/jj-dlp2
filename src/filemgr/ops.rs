@@ -14,7 +14,7 @@ pub enum DeleteMode {
 pub fn open_detached(target: impl AsRef<std::ffi::OsStr> + Send + 'static) {
     let _ = std::thread::Builder::new().name("open".into()).spawn(move || {
         if let Err(e) = open::that_detached(target.as_ref()) {
-            crate::policy::uilog::append(&format!("Could not open {}: {e}", target.as_ref().to_string_lossy()));
+            crate::uilog::append(&format!("Could not open {}: {e}", target.as_ref().to_string_lossy()));
         }
     });
 }

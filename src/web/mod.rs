@@ -7,24 +7,9 @@ mod live;
 mod server;
 mod state;
 
-pub use auth::hash_password;
-
-use crate::api::{Settings, WebConfig};
-use crate::policy::PolicyClient;
-use std::net::UdpSocket;
+use crate::api::{Settings, WebConfig, WebStatus};
+use crate::policy::{EventObserver, PolicyClient, WebHost};
 use std::sync::Arc;
-
-/// What the web server is doing, shown in the Web UI settings.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WebStatus {
-    /// Switched off.
-    Off,
-    /// Switched on but no username or password is set yet.
-    NoLogin,
-    Running { port: u16 },
-    /// The server could not start; holds the reason.
-    Failed(String),
-}
 
 /// The login and port a running server was started with.
 #[derive(Clone, PartialEq, Eq)]
@@ -41,26 +26,37 @@ pub struct Web {
     listener: Option<(server::Listener, Key)>,
     /// The login last applied, so a changed login ends the old sessions.
     login: Option<(String, String)>,
+    /// Lets the server send commands back to the policy layer.
+    client: PolicyClient,
+}
+
+/// The web front end as the policy layer sees it.
+pub fn host(client: PolicyClient) -> Box<dyn WebHost> {
+    Box::new(Web::new(client))
 }
 
 impl Web {
-    pub fn new() -> Self {
+    fn new(client: PolicyClient) -> Self {
         let dir = crate::settings::config_dir();
         Self {
             shared: Arc::new(state::Shared::default()),
             sessions: Arc::new(auth::Sessions::load(dir.join("web_next_sessions.json"))),
             listener: None,
             login: None,
+            client,
         }
     }
 
-    /// Cheap clone of the shared snapshot so background forwarders can observe policy events.
-    pub fn shared(&self) -> Arc<state::Shared> {
-        self.shared.clone()
+    fn stop_listener(&mut self) {
+        if let Some((listener, _)) = self.listener.take() {
+            listener.stop();
+        }
     }
+}
 
+impl WebHost for Web {
     /// Makes the listener match `cfg`, restarting it when the port or login changed.
-    pub fn apply(&mut self, cfg: &WebConfig, settings: &Settings, client: &PolicyClient) -> WebStatus {
+    fn apply(&mut self, cfg: &WebConfig, settings: &Settings) -> WebStatus {
         self.shared.set_settings(settings);
         let login = (cfg.user.clone(), cfg.pass_hash.clone());
         if self.login.as_ref().is_some_and(|prev| *prev != login) {
@@ -85,7 +81,7 @@ impl Web {
             sessions: self.sessions.clone(),
             user: cfg.user.clone(),
             pass_hash: cfg.pass_hash.clone(),
-            client: client.clone(),
+            client: self.client.clone(),
         };
         match server::spawn(cfg.port, ctx) {
             Ok(listener) => {
@@ -96,14 +92,12 @@ impl Web {
         }
     }
 
-    fn stop_listener(&mut self) {
-        if let Some((listener, _)) = self.listener.take() {
-            listener.stop();
-        }
+    fn observer(&self) -> EventObserver {
+        let shared = self.shared.clone();
+        Box::new(move |ev| shared.observe(ev))
     }
 
-    /// Closes the listener, if running.
-    pub fn stop(&mut self) {
+    fn stop(&mut self) {
         self.stop_listener();
         hls::stop_all();
     }
@@ -143,12 +137,4 @@ pub fn web_dir() -> Option<std::path::PathBuf> {
 /// True when a Svelte static export (`index.html`) is available on disk for the web server.
 pub fn static_ready() -> bool {
     web_dir().is_some()
-}
-
-/// This machine's address on the local network, found by asking the OS which interface reaches the internet.
-pub fn local_ip() -> Option<String> {
-    let socket = UdpSocket::bind("0.0.0.0:0").ok()?;
-    socket.connect("8.8.8.8:80").ok()?;
-    let ip = socket.local_addr().ok()?.ip();
-    (!ip.is_loopback() && !ip.is_unspecified()).then(|| ip.to_string())
 }

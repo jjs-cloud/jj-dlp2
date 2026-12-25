@@ -1,6 +1,5 @@
 //! Engine API: commands in, events out.
 
-use crate::policy::posts::PostSite;
 use chrono::{NaiveDateTime, NaiveTime};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
@@ -32,6 +31,20 @@ impl SiteKey {
         SiteKey::Chaturbate,
         SiteKey::Kick,
         SiteKey::Youtube,
+        SiteKey::YoutubeShorts,
+        SiteKey::YoutubeVideos,
+        SiteKey::TwitchVods,
+        SiteKey::TwitterX,
+        SiteKey::Instagram,
+        SiteKey::Snapchat,
+    ];
+
+    /// The built-in Livestreams sites.
+    pub const LIVE: [SiteKey; 6] = [SiteKey::Twitch, SiteKey::Tiktok, SiteKey::Chaturbate, SiteKey::Kick, SiteKey::Youtube, SiteKey::TwitterX];
+
+    /// The built-in Posts sites.
+    pub const POSTS: [SiteKey; 7] = [
+        SiteKey::Tiktok,
         SiteKey::YoutubeShorts,
         SiteKey::YoutubeVideos,
         SiteKey::TwitchVods,
@@ -770,6 +783,34 @@ impl Settings {
     }
 }
 
+/// The external tools and bundled plugins one workload outside the engine needs, for the setup checks.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ToolNeeds {
+    /// The yt-dlp path as typed (blank is the default one); `None` when yt-dlp is not run.
+    pub yt_dlp: Option<String>,
+    /// The gallery-dl path as typed (blank is the default one); `None` when gallery-dl is not run.
+    pub gallery_dl: Option<String>,
+    /// Uses the `jjtiktokfeed:` yt-dlp plugin.
+    pub tiktok_feed_plugin: bool,
+    /// Uses the bundled gallery-dl plugin.
+    pub snapchat_rsc_plugin: bool,
+}
+
+/// Reads the saved tool needs of the workloads outside the engine; called off the engine's loop.
+pub type ToolNeedsSource = fn() -> Vec<ToolNeeds>;
+
+/// What the web server is doing, shown in the Web UI settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WebStatus {
+    /// Switched off.
+    Off,
+    /// Switched on but no username or password is set yet.
+    NoLogin,
+    Running { port: u16 },
+    /// The server could not start; holds the reason.
+    Failed(String),
+}
+
 /// Who decides when the engine starts recording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
@@ -783,8 +824,8 @@ pub enum Control {
 pub enum Command {
     /// Re-reads the config files and applies them; keeps the current settings if the file is invalid.
     Reload,
-    /// The Posts sites changed; runs the setup checks against these.
-    PostsChanged(Vec<PostSite>),
+    /// The tools needed outside the engine changed; runs the setup checks against these.
+    ToolNeedsChanged(Vec<ToolNeeds>),
     /// Starts recording a live streamer that has no recorder running.
     StartRecording { id: StreamerId },
     /// Starts an extra recorder for a streamer that is already recording, for a split.

@@ -5,7 +5,6 @@ use super::state::Shared;
 use crate::filemgr::jobs::{self, FixupSpec, Outcome, Token};
 use crate::filemgr::ops::{self, DeleteMode};
 use crate::filemgr::player::Kind;
-use crate::filemgr::postfiles::PostFiles;
 use crate::filemgr::{file_name, owners, scan};
 use crate::policy::PolicyCommand;
 use serde_json::{json, Value};
@@ -65,7 +64,7 @@ fn make_id(root: usize, rel: &Path) -> String {
 pub fn list_json(shared: &Shared) -> Value {
     let (roots, known, hidden) = {
         let snap = shared.lock();
-        (snap.files_roots.clone(), snap.files_known.clone(), PostFiles::new(&snap.posts))
+        (snap.files_roots.clone(), snap.files_known.clone(), crate::posts::post_files(&snap.posts))
     };
     let stored = owners::snapshot();
     let (running, job_rows) = {

@@ -640,7 +640,7 @@ mod tests {
 
     #[test]
     fn live_plugin_is_judged_from_its_marker() {
-        use crate::policy::{new_site, Preset};
+        use crate::sites::{new_site, Preset};
         let tiktok = new_site(Preset::Tiktok).into_site(1);
         let marker = vec![r#"[jj-tiktoklive] {"plugin":1}"#.to_string()];
         let clean = report_of(Vec::new(), &[], true, Some(0), None);

@@ -3,11 +3,11 @@
 use super::gallerydl;
 use super::runner::{self, CycleReport, DownloadOutcome, PhotoFile};
 use super::store;
-use super::{key_for_name, photo_id, photo_title, AccountError, LogTarget, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostsMsg, PostsStatus, Preset, SiteId};
+use super::{key_for_name, photo_id, photo_title, AccountError, LogTarget, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostsMsg, PostsOutput, PostsSink, PostsStatus, Preset, SiteId};
 use crate::api::{now_secs, CheckGroup, CheckPriority, GlobalNotify, Players, DEFAULT_NOTIFY_TIMEOUT_SECS};
 use crate::filemgr::ops::{self, DeleteMode};
 use crate::filemgr::player;
-use crate::policy::{notify, uilog, PolicyEvent};
+use crate::{notify, uilog};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -29,7 +29,7 @@ type AccountKey = (SiteId, String);
 pub struct PostsMonitor {
     cfg: PostsConfig,
     posts: Vec<Post>,
-    events: UnboundedSender<PolicyEvent>,
+    out: PostsSink,
     tx: UnboundedSender<PostsMsg>,
     global_dir: String,
     global_notify: GlobalNotify,
@@ -69,7 +69,7 @@ pub struct PostsMonitor {
 
 impl PostsMonitor {
     /// Loads the saved config and library; `global_dir` is the global output folder.
-    pub(crate) fn new(events: UnboundedSender<PolicyEvent>, tx: UnboundedSender<PostsMsg>, global_dir: String) -> Self {
+    pub(crate) fn new(out: PostsSink, tx: UnboundedSender<PostsMsg>, global_dir: String) -> Self {
         let cfg = store::load_config();
         let soon = Instant::now() + FIRST_CHECK_DELAY;
         PostsMonitor {
@@ -83,7 +83,7 @@ impl PostsMonitor {
             manual: HashSet::new(),
             cfg,
             posts: store::load_library(),
-            events,
+            out,
             tx,
             global_dir,
             global_notify: GlobalNotify::default(),
@@ -150,12 +150,12 @@ impl PostsMonitor {
     }
 
     fn emit(&self, ev: PostsEvent) {
-        let _ = self.events.send(PolicyEvent::Posts(ev));
+        (self.out)(PostsOutput::Event(ev));
     }
 
     fn log(&self, msg: String) {
         uilog::append(&msg);
-        let _ = self.events.send(PolicyEvent::Log(msg));
+        (self.out)(PostsOutput::Log(msg));
     }
 
     fn notice(&self, msg: impl Into<String>) {
@@ -1320,16 +1320,19 @@ mod tests {
     use crate::testutil::Sandbox;
     use tokio::sync::mpsc::{self, UnboundedReceiver};
 
-    fn monitor() -> (PostsMonitor, UnboundedReceiver<PolicyEvent>) {
-        let (ev_tx, ev_rx) = mpsc::unbounded_channel();
+    fn monitor() -> (PostsMonitor, UnboundedReceiver<PostsOutput>) {
+        let (out_tx, out_rx) = mpsc::unbounded_channel();
         let (tx, _rx) = mpsc::unbounded_channel();
-        (PostsMonitor::new(ev_tx, tx, "out".into()), ev_rx)
+        let sink: PostsSink = Box::new(move |o| {
+            let _ = out_tx.send(o);
+        });
+        (PostsMonitor::new(sink, tx, "out".into()), out_rx)
     }
 
-    fn drain(rx: &mut UnboundedReceiver<PolicyEvent>) -> Vec<PostsEvent> {
+    fn drain(rx: &mut UnboundedReceiver<PostsOutput>) -> Vec<PostsEvent> {
         let mut out = Vec::new();
         while let Ok(ev) = rx.try_recv() {
-            if let PolicyEvent::Posts(e) = ev {
+            if let PostsOutput::Event(e) = ev {
                 out.push(e);
             }
         }
@@ -1805,7 +1808,7 @@ mod tests {
         assert_eq!((accounts[1].log_stdout, accounts[1].log_stderr), (true, true));
     }
 
-    fn monitor_with_account() -> (PostsMonitor, UnboundedReceiver<PolicyEvent>, SiteId) {
+    fn monitor_with_account() -> (PostsMonitor, UnboundedReceiver<PostsOutput>, SiteId) {
         let (mut m, rx) = monitor();
         m.handle(PostsCommand::AddSite(PostSite { new_priority: CheckPriority::Normal, ..paused_site("Test") }));
         let site_id = m.cfg.sites[0].id;
@@ -1893,7 +1896,7 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let _guard = rt.enter();
         let (mut m, mut rx, site_id) = monitor_with_account();
-        let last_status = |rx: &mut UnboundedReceiver<PolicyEvent>| {
+        let last_status = |rx: &mut UnboundedReceiver<PostsOutput>| {
             drain(rx).into_iter().rev().find_map(|e| if let PostsEvent::Status(st) = e { Some(st) } else { None })
         };
         let _ = drain(&mut rx);
@@ -1909,7 +1912,7 @@ mod tests {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let _guard = rt.enter();
         let (mut m, mut rx, site_id) = monitor_with_account();
-        let last_status = |rx: &mut UnboundedReceiver<PolicyEvent>| {
+        let last_status = |rx: &mut UnboundedReceiver<PostsOutput>| {
             drain(rx).into_iter().rev().find_map(|e| if let PostsEvent::Status(st) = e { Some(st) } else { None })
         };
         let key = (site_id, "alice".to_string());

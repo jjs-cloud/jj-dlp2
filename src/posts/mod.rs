@@ -1,5 +1,6 @@
 //! Posts monitor: checks accounts for new posts, downloads them and keeps the post library.
 
+mod files;
 mod gallerydl;
 mod model;
 mod monitor;
@@ -7,12 +8,15 @@ mod runner;
 mod store;
 mod tiktokphoto;
 mod tikwm;
+mod tools;
 mod xprofile;
 
+pub use files::post_files;
 pub use model::*;
 pub use monitor::PostsMonitor;
 pub use store::{load_problem, read_config_quiet, write_config_now};
 pub use tikwm::parse_checks;
+pub use tools::{tool_needs, tool_needs_from_disk};
 
 use crate::api::CheckPriority;
 use runner::{CycleReport, DownloadOutcome};
@@ -118,6 +122,18 @@ pub enum PostsEvent {
     /// A site was added.
     SiteAdded { id: SiteId, name: String },
 }
+
+/// What the Posts monitor hands to whoever runs it.
+#[derive(Debug, Clone)]
+pub enum PostsOutput {
+    /// A change front ends should show.
+    Event(PostsEvent),
+    /// A line for the application log; it is already saved to the UI log.
+    Log(String),
+}
+
+/// Where the Posts monitor sends its output.
+pub type PostsSink = Box<dyn Fn(PostsOutput) + Send>;
 
 /// Results of background work, fed back into the policy loop.
 pub(crate) enum PostsMsg {

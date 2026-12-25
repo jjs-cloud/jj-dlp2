@@ -2,8 +2,8 @@
 
 use super::{prefs, App, Msg};
 use crate::api::{now_secs, CheckEvery, CheckPriority, SiteKey};
-use crate::policy::posts::{device_id_ok, new_device_id, parse_checks, Account, PhotoDownloader, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, VideoDownloader, MIN_INTERVAL_SECS};
-use crate::policy::posts::{DEFAULT_DOWNLOAD_JITTER_SECS, DEFAULT_DOWNLOAD_WAIT_SECS};
+use crate::posts::{device_id_ok, new_device_id, parse_checks, Account, PhotoDownloader, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, VideoDownloader, MIN_INTERVAL_SECS};
+use crate::posts::{DEFAULT_DOWNLOAD_JITTER_SECS, DEFAULT_DOWNLOAD_WAIT_SECS};
 use crate::policy::PolicyCommand;
 use iced::widget::scrollable::AbsoluteOffset;
 use iced::widget::text_editor::{Action, Content, Edit};
@@ -318,7 +318,7 @@ impl SiteDraft {
 
     /// False while notifications and ntfy are on without a usable topic, own or `global`.
     pub fn ntfy_ok(&self, global: &str) -> bool {
-        !(self.notify && self.notify_ntfy) || crate::policy::notify::topic_ok(&self.ntfy_topic, global)
+        !(self.notify && self.notify_ntfy) || crate::notify::topic_ok(&self.ntfy_topic, global)
     }
 
     /// True when the edits are valid, or the site is unsaved.

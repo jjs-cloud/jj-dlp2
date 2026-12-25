@@ -3,9 +3,9 @@
 use super::auth::{self, Sessions, SESSION_TTL};
 use super::state::Shared;
 use crate::api::{now_secs, CheckPriority, SiteKey};
-use crate::gui::logcolor::{split_stamp, Matcher};
-use crate::gui::prefs;
-use crate::policy::posts::{Post, PostState, PostsCommand, Preset};
+use crate::logwords::{split_stamp, Matcher};
+use crate::prefs;
+use crate::posts::{Post, PostState, PostsCommand, Preset};
 use crate::policy::{PolicyClient, PolicyCommand};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -787,7 +787,7 @@ fn posts_status_json(shared: &Shared) -> Value {
     }
 
     let posts: Vec<Value> = snap.posts.iter().filter(|p| p.state != PostState::Removed).map(|p| post_json(&snap, p)).collect();
-    let mut counts: std::collections::BTreeMap<(crate::policy::posts::SiteId, &str), usize> = std::collections::BTreeMap::new();
+    let mut counts: std::collections::BTreeMap<(crate::posts::SiteId, &str), usize> = std::collections::BTreeMap::new();
     for p in snap.posts.iter().filter(|p| p.state == PostState::Removed) {
         *counts.entry((p.site_id, p.account.as_str())).or_default() += 1;
     }
@@ -975,7 +975,7 @@ pub(super) fn streamer_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<St
                 if site.url_template.trim().is_empty() {
                     return Err(bad(400, format!("set a URL template for {} in the app first", site.name)));
                 }
-                let url = crate::policy::build_url(&site.url_template, &username.to_lowercase());
+                let url = crate::sites::build_url(&site.url_template, &username.to_lowercase());
                 if let Some(existing) = snap.streamers.iter().find(|s| s.site_id == site_id && s.url == url) {
                     let hint = if existing.enabled { "" } else { " (disabled; use Enable)" };
                     return Err(bad(409, format!("{} is already in the list{hint}", existing.name)));

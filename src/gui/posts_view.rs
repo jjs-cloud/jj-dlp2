@@ -7,7 +7,7 @@ use super::skin::{self, BtnKind, Skin};
 use super::view::{btn_label, chip, clip, fmt_ago, muted, t, warn_text};
 use super::{priority_choices, App, Msg, PriorityChoice};
 use crate::api::CheckPriority;
-use crate::policy::posts::{self, PhotoDownloader, Post, PostLister, PostSite, PostState, Preset, VideoDownloader};
+use crate::posts::{self, PhotoDownloader, Post, PostLister, PostSite, PostState, Preset, VideoDownloader};
 use iced::widget::text::Wrapping;
 use iced::widget::text_editor::{self, Action};
 use iced::widget::{Column, Row, Space, button, column, container, pick_list, row, scrollable, slider, stack, text_editor as editor, text_input, toggler, tooltip};
@@ -361,7 +361,7 @@ impl App {
             col = col.push(warn_text(&s, format!("⚠ {name}: {}", clip(e, 200))));
         }
         if p.section == Section::Dismissed {
-            col = col.push(muted(&s, format!("Removed {} days after dismissal, once no longer listed.", crate::policy::posts::DISMISSED_KEEP_DAYS)));
+            col = col.push(muted(&s, format!("Removed {} days after dismissal, once no longer listed.", crate::posts::DISMISSED_KEEP_DAYS)));
         }
         let acct = p.account.as_ref().map(|(sid, n)| (*sid, n.as_str()));
         let dismissed_link = (!matches!(p.section, Section::Unviewed | Section::Dismissed) && p.count(Section::Dismissed, acct) > 0).then(|| {

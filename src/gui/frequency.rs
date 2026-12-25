@@ -6,7 +6,7 @@ use super::view::{clip, fmt_ago, muted};
 use super::{App, Msg, PriorityChoice, interval_text, short_priority_choices};
 use crate::api::{CheckPriority, SiteId, StreamerId};
 use crate::policy::PolicyCommand;
-use crate::policy::posts::PostsCommand;
+use crate::posts::PostsCommand;
 use iced::widget::text::Wrapping;
 use iced::widget::{Column, Row, container, pick_list, responsive, row, scrollable, tooltip};
 use iced::{Alignment, Element, Length, Size, Task};
