@@ -7,7 +7,7 @@ impl Policy {
     pub(super) fn on_engine_event(&mut self, ev: Event) {
         if let Event::Output { id, recorder, line } = &ev {
             self.on_output(*id, *recorder, line);
-            self.pending_output.entry(*recorder).or_default().push(clip_line(line));
+            self.recorders.pending_output.entry(*recorder).or_default().push(clip_line(line));
             return;
         }
         if matches!(ev, Event::ProcessRemoved(_)) {
@@ -55,8 +55,8 @@ impl Policy {
             Event::ProcessUpdate(p) => self.on_process_update(p),
             Event::LiveProbe { id, live } => self.on_live_probe(*id, live.clone()),
             Event::ProcessRemoved(id) => {
-                self.recorder_pids.remove(id);
-                self.recorder_started.remove(id);
+                self.recorders.pids.remove(id);
+                self.recorders.started.remove(id);
                 self.log_hit_summary(*id);
                 let was_retiring = self.parts.retiring.remove(id);
                 if let Some((streamer_id, path)) = self.parts.rename_on_exit.remove(id) {
@@ -66,7 +66,7 @@ impl Policy {
                     self.run_step(step);
                 }
                 if let Some(streamer_id) = self.files.remove(*id) {
-                    if !self.recorder_pids.values().any(|(sid, _)| *sid == streamer_id) {
+                    if !self.recorders.pids.values().any(|(sid, _)| *sid == streamer_id) {
                         if !was_retiring {
                             self.note_part_unused(streamer_id);
                         }
@@ -130,9 +130,9 @@ impl Policy {
             return;
         }
         let name = self.settings.streamers.iter().find(|s| s.id == id).map(|s| s.name.clone()).unwrap_or_default();
-        let elapsed = self.recorder_started.entry(recorder).or_insert_with(Instant::now).elapsed().as_secs();
+        let elapsed = self.recorders.started.entry(recorder).or_insert_with(Instant::now).elapsed().as_secs();
         let at = crate::filemgr::jobs::fmt_hms(u32::try_from(elapsed).unwrap_or(u32::MAX));
-        let times = self.recorder_hits.entry(recorder).or_insert_with(|| warnings::HitTimes { streamer: id, ..Default::default() });
+        let times = self.recorders.hits.entry(recorder).or_insert_with(|| warnings::HitTimes { streamer: id, ..Default::default() });
         for hit in &hits {
             times.record(hit.kind, elapsed);
         }
@@ -150,7 +150,7 @@ impl Policy {
 
     /// Logs one message per kind listing when output patterns matched during a recorder that has ended.
     pub(super) fn log_hit_summary(&mut self, recorder: RecorderId) {
-        let Some(hits) = self.recorder_hits.remove(&recorder) else { return };
+        let Some(hits) = self.recorders.hits.remove(&recorder) else { return };
         let name = self.streamer_name(hits.streamer);
         let file = self.files.trusted_path(recorder).and_then(|p| p.file_name()).map(|n| format!("{} ", n.to_string_lossy())).unwrap_or_default();
         for (kind, times) in [("interrupts", &hits.interrupts), ("errors", &hits.errors)] {
@@ -162,15 +162,15 @@ impl Policy {
 
     /// Sends the batched output lines to front ends.
     pub(super) fn flush_output(&mut self) {
-        if !self.pending_output.is_empty() {
-            let output = std::mem::take(&mut self.pending_output);
+        if !self.recorders.pending_output.is_empty() {
+            let output = std::mem::take(&mut self.recorders.pending_output);
             self.emit(PolicyEvent::Output(output));
         }
     }
 
     pub(super) fn on_process_update(&mut self, p: &ProcessInfo) {
         let now = Instant::now();
-        self.recorder_started.entry(p.id).or_insert_with(|| now.checked_sub(Duration::from_secs(p.uptime_secs)).unwrap_or(now));
+        self.recorders.started.entry(p.id).or_insert_with(|| now.checked_sub(Duration::from_secs(p.uptime_secs)).unwrap_or(now));
         if p.state == RecorderState::Stopping && !self.parts.retiring.contains(&p.id) {
             self.restarts.stopping(p.streamer_id);
         }
@@ -179,10 +179,10 @@ impl Policy {
         }
         match (&p.state, &p.root) {
             (RecorderState::Exited(_), _) | (_, None) => {
-                self.recorder_pids.remove(&p.id);
+                self.recorders.pids.remove(&p.id);
             }
             (_, Some(root)) => {
-                self.recorder_pids.insert(p.id, (p.streamer_id, root.pid));
+                self.recorders.pids.insert(p.id, (p.streamer_id, root.pid));
             }
         }
         let Some(th) = self.thresholds_for(p.streamer_id) else { return };

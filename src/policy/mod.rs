@@ -29,6 +29,7 @@ mod priority;
 mod probe;
 mod quality;
 mod quick;
+mod recorder_state;
 mod restarts;
 mod schedule;
 mod segments;
@@ -47,6 +48,7 @@ use live::{LiveTracker, PartRecord};
 use notify::{Gate, Kind, LiveStatus, Message, Targets};
 use quality::QualityTracker;
 use quick::{Fire, QuickChecks};
+use recorder_state::RecorderTracking;
 use restarts::{Change, RestartTracker};
 use segments::{Plan, Splitter, Step};
 use stalls::{Restart, StallChips, StallRestarts};
@@ -272,18 +274,10 @@ struct Policy {
     warnings: WarnTracker,
     stall_chips: StallChips,
     stall_restarts: StallRestarts,
-    /// Output lines waiting to be sent to front ends, per recording.
-    pending_output: HashMap<RecorderId, Vec<String>>,
-    last_files: HashMap<RecorderId, RecordingFile>,
+    recorders: RecorderTracking,
     gate: Gate,
     file_tx: UnboundedSender<FileJob>,
     gql_tx: UnboundedSender<GqlJob>,
-    /// Running recorders as (streamer id, root pid), used for log toggle markers.
-    recorder_pids: HashMap<RecorderId, (StreamerId, u32)>,
-    /// When each running recorder started, for the elapsed time in output log messages.
-    recorder_started: HashMap<RecorderId, Instant>,
-    /// Seconds into each recorder's run at which output patterns matched, for the exit summary.
-    recorder_hits: HashMap<RecorderId, warnings::HitTimes>,
     /// Latest status the engine reported for each streamer.
     statuses: HashMap<StreamerId, StreamerStatus>,
     /// Live streamers whose recording is held back by an intro delay.
@@ -358,14 +352,10 @@ impl Policy {
             warnings: WarnTracker::default(),
             stall_chips: StallChips::default(),
             stall_restarts: StallRestarts::default(),
-            pending_output: HashMap::new(),
-            last_files: HashMap::new(),
+            recorders: RecorderTracking::default(),
             gate: Gate::default(),
             file_tx,
             gql_tx,
-            recorder_pids: HashMap::new(),
-            recorder_started: HashMap::new(),
-            recorder_hits: HashMap::new(),
             statuses: HashMap::new(),
             waiting: HashSet::new(),
             parts: PartsState::default(),

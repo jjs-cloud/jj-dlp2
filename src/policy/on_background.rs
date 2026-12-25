@@ -6,8 +6,8 @@ impl Policy {
     pub(super) fn emit_files(&mut self) {
         self.stall_chips.sync(&self.files.stalled_streamers(), Instant::now());
         let snap = self.files.snapshot();
-        if snap != self.last_files {
-            self.last_files = snap.clone();
+        if snap != self.recorders.last_files {
+            self.recorders.last_files = snap.clone();
             self.emit(PolicyEvent::RecordingFiles(snap));
         }
     }

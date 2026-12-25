@@ -52,7 +52,7 @@ impl Policy {
     pub(super) fn mark_log_toggles(&self, id: StreamerId, old: &StreamerOptions, new: &StreamerOptions) {
         let Some(streamer) = self.settings.streamers.iter().find(|s| s.id == id) else { return };
         let Some(site) = self.settings.sites.iter().find(|s| s.id == streamer.site_id) else { return };
-        let pids: Vec<u32> = self.recorder_pids.values().filter(|(sid, _)| *sid == id).map(|(_, pid)| *pid).collect();
+        let pids: Vec<u32> = self.recorders.pids.values().filter(|(sid, _)| *sid == id).map(|(_, pid)| *pid).collect();
         let streams = [("stdout", old.log_stdout, new.log_stdout), ("stderr", old.log_stderr, new.log_stderr)];
         for (kind, _, now) in streams.into_iter().filter(|(_, was, now)| was != now) {
             let path = logfile::stream_path(&site.name, &streamer.name, kind);
