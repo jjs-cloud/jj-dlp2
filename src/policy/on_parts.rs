@@ -1,5 +1,6 @@
 //! Numbered parts of a recording: splits, restarts and renaming the first part.
 
+use super::parts_state::OldPart;
 use super::*;
 
 impl Policy {
@@ -183,14 +184,11 @@ impl Policy {
                 self.live.set_part(streamer, PartRecord { span, part, file: None, unused: false, pending_one: None });
                 self.flush_live();
                 self.log(format!("{}: recording part {part}", self.streamer_name(streamer)));
-                if self.recorders.pids.contains_key(&old) {
-                    self.parts.retiring.insert(old);
-                    self.engine.send(Command::StopSegment { id: old });
-                    if let Some(file) = first {
-                        self.parts.rename_on_exit.insert(old, (streamer, PathBuf::from(file)));
-                    }
-                } else if let Some(file) = first {
-                    self.rename_part_one(streamer, Path::new(&file));
+                let running = self.recorders.pids.contains_key(&old);
+                match self.parts.end_old_part(streamer, old, running, first.map(PathBuf::from)) {
+                    OldPart::Stop => self.engine.send(Command::StopSegment { id: old }),
+                    OldPart::Rename(file) => self.rename_part_one(streamer, &file),
+                    OldPart::Gone => {}
                 }
             }
             Step::Abort { streamer, part, stop } => {

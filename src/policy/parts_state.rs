@@ -26,10 +26,34 @@ pub(super) struct PartExit {
     pub(super) step: Option<Step>,
 }
 
+/// What to do about the recorder of the part that has just been replaced.
+#[derive(Debug, PartialEq)]
+pub(super) enum OldPart {
+    /// It is still running: stop it.
+    Stop,
+    /// It has already exited: rename its file now.
+    Rename(PathBuf),
+    /// It has already exited and there is nothing to rename.
+    Gone,
+}
+
 impl PartsState {
     /// Whether the engine has to be sent new recorder arguments to record `part`.
     pub(super) fn needs_override(&self, id: StreamerId, part: u32) -> bool {
         self.override_part.get(&id).copied().unwrap_or(1) != part
+    }
+
+    /// Once the new part is confirmed: notes what has to happen to the recorder of the old one.
+    /// `first` is the old file if it was part 1 and so still needs its part name.
+    pub(super) fn end_old_part(&mut self, streamer: StreamerId, old: RecorderId, running: bool, first: Option<PathBuf>) -> OldPart {
+        if !running {
+            return first.map_or(OldPart::Gone, OldPart::Rename);
+        }
+        self.retiring.insert(old);
+        if let Some(file) = first {
+            self.rename_on_exit.insert(old, (streamer, file));
+        }
+        OldPart::Stop
     }
 
     pub(super) fn recorder_exited(&mut self, id: RecorderId, now: Instant) -> PartExit {
@@ -38,5 +62,36 @@ impl PartsState {
             rename: self.rename_on_exit.remove(&id),
             step: self.splitter.on_gone(id, now),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn override_is_needed_only_when_the_part_changes() {
+        let mut parts = PartsState::default();
+        assert!(!parts.needs_override(1, 1));
+        assert!(parts.needs_override(1, 2));
+        parts.override_part.insert(1, 2);
+        assert!(!parts.needs_override(1, 2));
+    }
+
+    #[test]
+    fn running_part_one_is_stopped_then_renamed_on_exit() {
+        let mut parts = PartsState::default();
+        assert_eq!(parts.end_old_part(1, 7, true, Some(PathBuf::from("a.mp4"))), OldPart::Stop);
+        let exit = parts.recorder_exited(7, Instant::now());
+        assert!(exit.was_retiring);
+        assert_eq!(exit.rename, Some((1, PathBuf::from("a.mp4"))));
+    }
+
+    #[test]
+    fn exited_part_one_is_renamed_at_once() {
+        let mut parts = PartsState::default();
+        let file = PathBuf::from("a.mp4");
+        assert_eq!(parts.end_old_part(1, 7, false, Some(file.clone())), OldPart::Rename(file));
+        assert!(!parts.recorder_exited(7, Instant::now()).was_retiring);
     }
 }
