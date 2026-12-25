@@ -26,7 +26,7 @@ impl Policy {
 
     /// Sends the streamer's recorder arguments for `part` unless the engine already has them.
     pub(super) fn send_part_override(&mut self, id: StreamerId, part: u32) {
-        if self.parts.override_part.get(&id).copied().unwrap_or(1) == part {
+        if !self.parts.needs_override(id, part) {
             return;
         }
         let Some(streamer) = self.settings.streamers.iter().find(|s| s.id == id) else { return };

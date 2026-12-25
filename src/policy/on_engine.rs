@@ -58,11 +58,12 @@ impl Policy {
                 self.recorders.pids.remove(id);
                 self.recorders.started.remove(id);
                 self.log_hit_summary(*id);
-                let was_retiring = self.parts.retiring.remove(id);
-                if let Some((streamer_id, path)) = self.parts.rename_on_exit.remove(id) {
+                let exit = self.parts.recorder_exited(*id, Instant::now());
+                let was_retiring = exit.was_retiring;
+                if let Some((streamer_id, path)) = exit.rename {
                     self.rename_part_one(streamer_id, &path);
                 }
-                if let Some(step) = self.parts.splitter.on_gone(*id, Instant::now()) {
+                if let Some(step) = exit.step {
                     self.run_step(step);
                 }
                 if let Some(streamer_id) = self.files.remove(*id) {
