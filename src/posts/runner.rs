@@ -1068,9 +1068,12 @@ mod tests {
     }
 
     #[test]
-    fn x_videos_use_ytdlp_unless_the_card_is_a_photo() {
-        let site = PostSite::from_preset(Preset::TwitterX);
+    fn x_videos_use_ytdlp_when_chosen_unless_the_card_is_a_photo() {
+        let mut site = PostSite::from_preset(Preset::TwitterX);
         let video = Post { url: "https://x.com/a/status/1".into(), ..Default::default() };
+        // The preset downloads directly, so a card that came without a link goes to gallery-dl.
+        assert!(gallery_route(&site, &video));
+        site.video_downloader = VideoDownloader::YtDlp;
         assert!(!gallery_route(&site, &video));
         assert!(gallery_route(&site, &Post { photo: true, ..video }));
     }

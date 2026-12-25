@@ -921,6 +921,7 @@ mod tests {
     fn rev_16_turns_instagram_fast_check_off_sets_its_check_intervals_and_renames_it() {
         let tpl = PostSite::from_preset(PostsPreset::Instagram);
         let mut ig = post_site("Instagram Posts");
+        ig.name = "Instagram".into();
         ig.gallery_dl_fast = true;
         let mut tiktok = post_site("TikTok");
         tiktok.gallery_dl_fast = true;

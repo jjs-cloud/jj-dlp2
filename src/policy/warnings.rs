@@ -306,6 +306,11 @@ mod tests {
         v.into_iter().collect()
     }
 
+    /// How many times a summary lists, leaving out the note after them (which has commas of its own).
+    fn listed(summary: &str) -> usize {
+        summary.split(" (").next().map_or(0, |times| times.split(", ").count())
+    }
+
     #[test]
     fn summary_lists_up_to_twenty_times_in_full() {
         assert_eq!(summarize(&times([872, 70])), "00:01:10, 00:14:32");
@@ -320,14 +325,14 @@ mod tests {
         assert_eq!(by_minute, "00:01:00, 00:06:00, 00:11:00, 00:16:00, 00:21:00 (25 total, 1 per 5 min)");
         let by_five = summarize(&times((0..100).map(|i| i * 300)));
         assert!(by_five.ends_with("(100 total, 1 per 30 min)"));
-        assert_eq!(by_five.split(", ").count(), 17);
+        assert_eq!(listed(&by_five), 17);
     }
 
     #[test]
     fn summary_caps_at_twenty_when_still_too_many() {
         let capped = summarize(&times((0..30).map(|i| i * 1800)));
         assert!(capped.ends_with("(30 total, 1 per 30 min, first 20 shown)"));
-        assert_eq!(capped.split(", ").count(), 20);
+        assert_eq!(listed(&capped), 20);
         assert!(capped.starts_with("00:00:00, 00:30:00"));
     }
 
