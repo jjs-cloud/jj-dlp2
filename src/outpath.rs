@@ -1,9 +1,8 @@
 //! Recording output paths: the sidecar override sent to the engine, ffmpeg's output argument, and path comparison.
 
-use super::{layout, segments};
 use crate::api::StreamerId;
 use crate::engine::template::tokenize;
-use crate::settings;
+use crate::{layout, partname, settings};
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 
@@ -86,7 +85,7 @@ fn output_args(args: &[String], dirs: &[String], part: u32) -> Vec<String> {
     }
     let mut template = output_template(args).unwrap_or_else(|| DEFAULT_TEMPLATE.to_string());
     if suffixed {
-        template = segments::suffix_name(&template, part);
+        template = partname::suffix_name(&template, part);
     }
     if !dirs.is_empty() && !layout::is_absolute_template(&template) {
         let prefix: String = dirs.iter().map(|d| format!("{}/", d.replace('%', "%%"))).collect();

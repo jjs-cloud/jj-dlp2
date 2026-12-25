@@ -1476,7 +1476,7 @@ mod tests {
         let mut site = PostSite::from_preset(Preset::Snapchat);
         let bundled = format!("{}/gallery-dl-custom", crate::engine::exepath::bundled_dir("gallery-dl"));
         assert!(gallery_cmd(&site, "https://www.snapchat.com/@charli").contains(&bundled));
-        site.gallery_dl_exe = "/opt/gdl/gallery-dl".into();
+        site.gallery_dl_path = "/opt/gdl/gallery-dl".into();
         assert!(gallery_cmd(&site, "https://www.snapchat.com/@charli").contains(&bundled));
         let mut tiktok = PostSite::from_preset(Preset::Tiktok);
         let acct = tiktok.account_from_input("emiru").unwrap();

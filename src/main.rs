@@ -19,6 +19,7 @@ mod logwords;
 mod netinfo;
 mod notify;
 mod outpath;
+mod partname;
 mod password;
 mod persist;
 mod perf;

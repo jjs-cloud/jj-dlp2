@@ -1,8 +1,8 @@
 //! Policy layer: owns the config files, applies edits, tells the engine to reload and decides when it records.
 
 use crate::api::{
-    now_secs, CheckEvery, CheckPriority, Command, Control, EngineClient, Event, FolderLayout, GlobalNotify, Players, ProcessInfo, Quality, RecorderId, RecorderState,
-    Settings, Site, SiteId, SiteKey, StartupDelay, StreamChecker, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, WebStatus, LOG_HISTORY_MAX,
+    now_secs, Command, Control, EngineClient, Event, GlobalNotify, Players, ProcessInfo, Quality, RecorderId, RecorderState,
+    Settings, Site, SiteId, SiteKey, StartupDelay, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, WebStatus, LOG_HISTORY_MAX,
 };
 use crate::engine::{logfile, EngineParts};
 use crate::filemgr::player;
@@ -35,7 +35,7 @@ mod stalls;
 pub mod update;
 mod warnings;
 mod web_host;
-use crate::{layout, netinfo, notify, outpath, password, posts, uilog};
+use crate::{layout, netinfo, notify, outpath, partname, password, posts, uilog};
 use crate::sites::{build_url, key_for_name, new_site, retarget_streamers, NewSite, Preset};
 pub use web_host::{EventObserver, WebFactory, WebHost};
 use decision::Decision;
@@ -572,6 +572,7 @@ fn derive_name(url: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::{CheckEvery, FolderLayout, StreamChecker};
 
     #[test]
     fn clip_line_cuts_on_a_char_boundary() {
@@ -676,6 +677,7 @@ mod tests {
 #[cfg(all(test, unix))]
 mod e2e {
     use super::*;
+    use crate::api::{CheckEvery, FolderLayout, StreamChecker};
     use crate::testutil::Sandbox;
     use std::time::Duration;
 

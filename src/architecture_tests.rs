@@ -14,7 +14,7 @@ const DOMAINS: &[&str] = &["posts", "filemgr"];
 /// Building blocks every layer may use; they know nothing about features.
 const FOUNDATION: &[&str] = &[
     "api", "checkqueue", "crash", "delay", "disabled", "disks", "experimental", "instance", "layout", "logwords", "netinfo", "notify", "outpath",
-    "password", "perf", "persist", "prefs", "reset_rules", "settings", "sites", "uilog",
+    "partname", "password", "perf", "persist", "prefs", "reset_rules", "settings", "sites", "uilog",
 ];
 
 /// The top-level modules that the module `owner` must not name.

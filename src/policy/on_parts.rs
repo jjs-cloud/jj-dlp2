@@ -121,7 +121,7 @@ impl Policy {
 
     /// Renames a streamer's finished part 1 file to `_part1`.
     pub(super) fn rename_part_one(&self, streamer_id: StreamerId, path: &Path) {
-        let Some(target) = segments::suffix_path(path, 1) else { return };
+        let Some(target) = partname::suffix_path(path, 1) else { return };
         let name = self.streamer_name(streamer_id);
         let (path, events) = (path.to_path_buf(), self.events.clone());
         let work = move || {
