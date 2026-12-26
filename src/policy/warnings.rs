@@ -110,22 +110,22 @@ impl Compiled {
     fn of(site: &Site) -> Self {
         let patterns = |on: bool, text: &str| if on { parse_patterns(text) } else { Vec::new() };
         Self {
-            interrupt_raw: site.interrupt_patterns.clone(),
-            error_raw: site.error_patterns.clone(),
-            warn_interrupts: site.warn_interrupts,
-            warn_errors: site.warn_errors,
+            interrupt_raw: site.warnings.interrupt_patterns.clone(),
+            error_raw: site.warnings.error_patterns.clone(),
+            warn_interrupts: site.warnings.warn_interrupts,
+            warn_errors: site.warnings.warn_errors,
             notify_interrupts: site.alerts.notify_interrupts,
             notify_errors: site.alerts.notify_errors,
-            interrupt: patterns(site.warn_interrupts || site.alerts.notify_interrupts, &site.interrupt_patterns),
-            error: patterns(site.warn_errors || site.alerts.notify_errors, &site.error_patterns),
+            interrupt: patterns(site.warnings.warn_interrupts || site.alerts.notify_interrupts, &site.warnings.interrupt_patterns),
+            error: patterns(site.warnings.warn_errors || site.alerts.notify_errors, &site.warnings.error_patterns),
         }
     }
 
     fn is_current(&self, site: &Site) -> bool {
-        self.interrupt_raw == site.interrupt_patterns
-            && self.error_raw == site.error_patterns
-            && self.warn_interrupts == site.warn_interrupts
-            && self.warn_errors == site.warn_errors
+        self.interrupt_raw == site.warnings.interrupt_patterns
+            && self.error_raw == site.warnings.error_patterns
+            && self.warn_interrupts == site.warnings.warn_interrupts
+            && self.warn_errors == site.warnings.warn_errors
             && self.notify_interrupts == site.alerts.notify_interrupts
             && self.notify_errors == site.alerts.notify_errors
     }
@@ -428,10 +428,10 @@ mod tests {
     #[test]
     fn blank_patterns_turn_a_kind_off() {
         let (mut t, mut site) = (WarnTracker::default(), twitch());
-        site.interrupt_patterns.clear();
+        site.warnings.interrupt_patterns.clear();
         t.on_line(1, None, &site, AD_TAG);
         assert!(t.counts().is_empty());
-        site.error_patterns.clear();
+        site.warnings.error_patterns.clear();
         t.on_line(1, None, &site, PACKET);
         assert!(t.counts().is_empty() && !t.take_dirty());
     }
@@ -439,10 +439,10 @@ mod tests {
     #[test]
     fn warn_toggles_turn_a_kind_off() {
         let (mut t, mut site) = (WarnTracker::default(), twitch());
-        site.warn_interrupts = false;
+        site.warnings.warn_interrupts = false;
         t.on_line(1, None, &site, AD_TAG);
         assert!(t.counts().is_empty());
-        site.warn_errors = false;
+        site.warnings.warn_errors = false;
         t.on_line(1, None, &site, PACKET);
         assert!(t.counts().is_empty() && !t.take_dirty());
     }
@@ -450,7 +450,7 @@ mod tests {
     #[test]
     fn notify_alone_matches_without_counting() {
         let (mut t, mut site) = (WarnTracker::default(), twitch());
-        site.warn_errors = false;
+        site.warnings.warn_errors = false;
         site.alerts.notify_errors = true;
         let hits = t.on_line(1, None, &site, PACKET);
         assert_eq!(hits.len(), 1);
@@ -463,7 +463,7 @@ mod tests {
         let (mut t, mut site) = (WarnTracker::default(), twitch());
         t.on_line(1, None, &site, "custom marker");
         assert!(t.counts().is_empty());
-        site.error_patterns = "Custom Marker".into();
+        site.warnings.error_patterns = "Custom Marker".into();
         t.on_line(1, None, &site, "custom marker");
         assert_eq!(t.counts().get(&1), Some(&Warnings { interrupts: 0, errors: 1 }));
     }

@@ -92,11 +92,11 @@ impl Snapshot {
                 intervals: CheckPriority::ALL.map(|p| x.interval_for(p)),
                 restart_threshold: x.restart_threshold_or_default(),
                 end_after_minutes: x.end_after_or_default(),
-                warnings_enabled: x.warnings_enabled,
-                warn_stalled: x.warn_stalled,
-                warn_restarts: x.warn_restarts,
-                warn_interrupts: x.warn_interrupts,
-                warn_errors: x.warn_errors,
+                warnings_enabled: x.warnings.warnings_enabled,
+                warn_stalled: x.warnings.warn_stalled,
+                warn_restarts: x.warnings.warn_restarts,
+                warn_interrupts: x.warnings.warn_interrupts,
+                warn_errors: x.warnings.warn_errors,
             })
             .collect();
         self.streamers = s

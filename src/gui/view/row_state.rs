@@ -5,7 +5,7 @@ use super::*;
 impl App {
     /// True when warnings picked by `on` show for the streamer's site; false while all warnings are disabled.
     pub(super) fn warn_shown(&self, streamer_id: StreamerId, on: impl Fn(&Site) -> bool) -> bool {
-        let on = |x: &Site| x.warnings_enabled && on(x);
+        let on = |x: &Site| x.warnings.warnings_enabled && on(x);
         if self.settings.notifications.disable_warnings {
             return false;
         }
@@ -21,7 +21,7 @@ impl App {
 
     /// The streamer's stall count for its STALLED chip, or 0 when no chip shows.
     pub(super) fn stall_count(&self, id: StreamerId) -> u32 {
-        if !self.warn_shown(id, |x| x.warn_stalled) {
+        if !self.warn_shown(id, |x| x.warnings.warn_stalled) {
             return 0;
         }
         self.stalls.get(&id).copied().unwrap_or(0)
@@ -33,7 +33,7 @@ impl App {
 
     /// The streamer's restart count, or 0 while it is below the site's threshold.
     pub(super) fn shown_restarts(&self, st: &Streamer) -> u32 {
-        if !self.warn_shown(st.id, |x| x.warn_restarts) {
+        if !self.warn_shown(st.id, |x| x.warnings.warn_restarts) {
             return 0;
         }
         let count = self.restarts.get(&st.id).copied().unwrap_or(0);
@@ -45,8 +45,8 @@ impl App {
     pub(super) fn warns(&self, id: StreamerId) -> Warnings {
         let w = self.warnings.get(&id).copied().unwrap_or_default();
         Warnings {
-            interrupts: if self.warn_shown(id, |x| x.warn_interrupts) { w.interrupts } else { 0 },
-            errors: if self.warn_shown(id, |x| x.warn_errors) { w.errors } else { 0 },
+            interrupts: if self.warn_shown(id, |x| x.warnings.warn_interrupts) { w.interrupts } else { 0 },
+            errors: if self.warn_shown(id, |x| x.warnings.warn_errors) { w.errors } else { 0 },
         }
     }
 
@@ -92,10 +92,10 @@ impl App {
     /// True when a warning chip of the streamer is showing and its kind has Flash on.
     pub(super) fn flash_chip_shows(&self, st: &Streamer) -> bool {
         let w = self.warns(st.id);
-        (self.stall_count(st.id) > 0 && self.flash_on(st.id, |x| x.flash_stalled))
-            || (self.shown_restarts(st) > 0 && self.flash_on(st.id, |x| x.flash_restarts))
-            || (w.interrupts > 0 && self.flash_on(st.id, |x| x.flash_interrupts))
-            || (w.errors > 0 && self.flash_on(st.id, |x| x.flash_errors))
+        (self.stall_count(st.id) > 0 && self.flash_on(st.id, |x| x.warnings.flash_stalled))
+            || (self.shown_restarts(st) > 0 && self.flash_on(st.id, |x| x.warnings.flash_restarts))
+            || (w.interrupts > 0 && self.flash_on(st.id, |x| x.warnings.flash_interrupts))
+            || (w.errors > 0 && self.flash_on(st.id, |x| x.warnings.flash_errors))
     }
 
     /// True when at least one STALLED, RESTARTED, INTERRUPT or ERROR chip is showing.
@@ -115,7 +115,7 @@ impl App {
 
     /// Row tint: red while a recording is stalled, else yellow while a warning chip shows; each needs its kind's Flash on.
     pub(super) fn row_tint(&self, s: Skin, st: &Streamer) -> Option<Color> {
-        if self.streamer_stalled(st.id) && self.flash_on(st.id, |x| x.flash_stalled) {
+        if self.streamer_stalled(st.id) && self.flash_on(st.id, |x| x.warnings.flash_stalled) {
             Some(s.danger)
         } else if self.flash_chip_shows(st) {
             Some(s.warn)

@@ -364,6 +364,42 @@ pub struct SiteAlerts {
     pub notify_errors: bool,
 }
 
+/// What a site warns about, and which warnings flash.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SiteWarnings {
+    /// Minutes after a warning's latest trigger at which it clears itself; 0 keeps warnings until cleared by hand.
+    pub warning_clear_minutes: Option<u64>,
+    /// `|`-separated phrases that mark an ad interruption in recorder output; blank turns the INTERRUPT chip off.
+    pub interrupt_patterns: String,
+    /// `|`-separated phrases that mark an ffmpeg error in recorder output; blank turns the ERROR chip off.
+    pub error_patterns: String,
+    /// Count and flag interrupt matches; off ignores the interrupt patterns.
+    pub warn_interrupts: bool,
+    /// Count and flag error matches; off ignores the error patterns.
+    pub warn_errors: bool,
+    /// Master switch for showing this site's warning chips.
+    #[serde(default = "default_true")]
+    pub warnings_enabled: bool,
+    /// Tint the Livestreams tab and the streamer's row while the STALLED chip shows.
+    #[serde(default = "default_true")]
+    pub flash_stalled: bool,
+    /// Tint the Livestreams tab and the streamer's row while the RESTARTED chip shows.
+    #[serde(default = "default_true")]
+    pub flash_restarts: bool,
+    /// Tint the Livestreams tab and the streamer's row while the INTERRUPT chip shows.
+    #[serde(default = "default_true")]
+    pub flash_interrupts: bool,
+    /// Tint the Livestreams tab and the streamer's row while the ERROR chip shows.
+    #[serde(default = "default_true")]
+    pub flash_errors: bool,
+    /// Show the STALLED chip for this site's recordings.
+    #[serde(default)]
+    pub warn_stalled: bool,
+    /// Show the RESTARTED chip for this site's streamers.
+    #[serde(default)]
+    pub warn_restarts: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Site {
     pub id: SiteId,
@@ -406,46 +442,18 @@ pub struct Site {
     pub stall_window_secs: Option<u64>,
     /// Seconds between checks of the recording file.
     pub file_check_interval_secs: Option<u64>,
-    /// Minutes after a warning's latest trigger at which it clears itself; 0 keeps warnings until cleared by hand.
-    pub warning_clear_minutes: Option<u64>,
+    /// Stored as keys of the site itself, not as a nested object.
+    #[serde(flatten)]
+    pub warnings: SiteWarnings,
     /// Restarts needed before the RESTARTED chip shows.
     pub restart_threshold: Option<u32>,
     /// Forward recorder output to the policy layer; off saves the resources that forwarding uses.
     pub forward_output: bool,
-    /// `|`-separated phrases that mark an ad interruption in recorder output; blank turns the INTERRUPT chip off.
-    pub interrupt_patterns: String,
-    /// `|`-separated phrases that mark an ffmpeg error in recorder output; blank turns the ERROR chip off.
-    pub error_patterns: String,
-    /// Count and flag interrupt matches; off ignores the interrupt patterns.
-    pub warn_interrupts: bool,
-    /// Count and flag error matches; off ignores the error patterns.
-    pub warn_errors: bool,
     /// Site colour as `#RRGGBB`; `None` uses the theme's secondary accent.
     pub color: Option<String>,
     /// Stored as keys of the site itself, not as a nested object.
     #[serde(flatten)]
     pub alerts: SiteAlerts,
-    /// Master switch for showing this site's warning chips.
-    #[serde(default = "default_true")]
-    pub warnings_enabled: bool,
-    /// Tint the Livestreams tab and the streamer's row while the STALLED chip shows.
-    #[serde(default = "default_true")]
-    pub flash_stalled: bool,
-    /// Tint the Livestreams tab and the streamer's row while the RESTARTED chip shows.
-    #[serde(default = "default_true")]
-    pub flash_restarts: bool,
-    /// Tint the Livestreams tab and the streamer's row while the INTERRUPT chip shows.
-    #[serde(default = "default_true")]
-    pub flash_interrupts: bool,
-    /// Tint the Livestreams tab and the streamer's row while the ERROR chip shows.
-    #[serde(default = "default_true")]
-    pub flash_errors: bool,
-    /// Show the STALLED chip for this site's recordings.
-    #[serde(default)]
-    pub warn_stalled: bool,
-    /// Show the RESTARTED chip for this site's streamers.
-    #[serde(default)]
-    pub warn_restarts: bool,
     /// Split each recording into parts of `split_minutes`.
     pub split_enabled: bool,
     /// Minutes per part while splitting is on; blank until set.
@@ -565,7 +573,7 @@ impl Site {
     }
 
     pub fn warning_clear_or_default(&self) -> u64 {
-        self.warning_clear_minutes.unwrap_or(DEFAULT_WARNING_CLEAR_MINUTES)
+        self.warnings.warning_clear_minutes.unwrap_or(DEFAULT_WARNING_CLEAR_MINUTES)
     }
 
     pub fn restart_threshold_or_default(&self) -> u32 {
@@ -1075,13 +1083,22 @@ mod tests {
             growth_grace_secs: None,
             stall_window_secs: None,
             file_check_interval_secs: None,
-            warning_clear_minutes: None,
+            warnings: crate::api::SiteWarnings {
+                warning_clear_minutes: None,
+                interrupt_patterns: String::new(),
+                error_patterns: String::new(),
+                warn_interrupts: true,
+                warn_errors: true,
+                warnings_enabled: true,
+                flash_stalled: true,
+                flash_restarts: true,
+                flash_interrupts: true,
+                flash_errors: true,
+                warn_stalled: true,
+                warn_restarts: true,
+            },
             restart_threshold: None,
             forward_output: false,
-            interrupt_patterns: String::new(),
-            error_patterns: String::new(),
-            warn_interrupts: true,
-            warn_errors: true,
             color: None,
             alerts: crate::api::SiteAlerts {
                 notify: false,
@@ -1098,13 +1115,6 @@ mod tests {
                 notify_interrupts: false,
                 notify_errors: false,
             },
-            warnings_enabled: true,
-            flash_stalled: true,
-            flash_restarts: true,
-            flash_interrupts: true,
-            flash_errors: true,
-            warn_stalled: true,
-            warn_restarts: true,
             split_enabled,
             split_minutes,
             auto_suffix: true,
@@ -1179,7 +1189,7 @@ mod tests {
             map.remove(key);
         }
         let site: Site = serde_json::from_value(value).unwrap();
-        assert!(!site.alerts.notify_interrupts && !site.alerts.notify_errors && !site.warn_stalled && !site.warn_restarts && !site.upgrade_quality);
+        assert!(!site.alerts.notify_interrupts && !site.alerts.notify_errors && !site.warnings.warn_stalled && !site.warnings.warn_restarts && !site.upgrade_quality);
     }
 
     #[test]
@@ -1225,8 +1235,8 @@ mod tests {
             value.as_object_mut().unwrap().remove(key);
         }
         let site: Site = serde_json::from_value(value).unwrap();
-        assert!(site.alerts.notify_live && site.warnings_enabled);
-        assert!(site.flash_stalled && site.flash_restarts && site.flash_interrupts && site.flash_errors);
+        assert!(site.alerts.notify_live && site.warnings.warnings_enabled);
+        assert!(site.warnings.flash_stalled && site.warnings.flash_restarts && site.warnings.flash_interrupts && site.warnings.flash_errors);
     }
 
     #[test]

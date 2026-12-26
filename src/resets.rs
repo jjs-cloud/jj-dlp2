@@ -207,9 +207,9 @@ fn reset_site(site: &mut Site, field: LiveField, when: &When) -> Option<String> 
         LiveField::QuickCheck => describe("quick_check", reset_field(&mut site.quick_check, true, when)),
         LiveField::UrlTemplate => reset_preset(&mut site.url_template, p.map(|p| p.url_template), "url_template", when),
         LiveField::Color => reset_preset(&mut site.color, p.map(|p| p.color), "color", when),
-        LiveField::FlashErrors => reset_preset(&mut site.flash_errors, p.map(|p| p.flash_errors), "flash_errors", when),
-        LiveField::WarnStalled => reset_preset(&mut site.warn_stalled, p.map(|p| p.warn_stalled), "warn_stalled", when),
-        LiveField::FlashStalled => reset_preset(&mut site.flash_stalled, p.map(|p| p.flash_stalled), "flash_stalled", when),
+        LiveField::FlashErrors => reset_preset(&mut site.warnings.flash_errors, p.map(|p| p.flash_errors), "flash_errors", when),
+        LiveField::WarnStalled => reset_preset(&mut site.warnings.warn_stalled, p.map(|p| p.warn_stalled), "warn_stalled", when),
+        LiveField::FlashStalled => reset_preset(&mut site.warnings.flash_stalled, p.map(|p| p.flash_stalled), "flash_stalled", when),
         LiveField::OutputDir => describe("output_dir", reset_field(&mut site.output_dir, String::new(), when)),
         LiveField::FolderLayout => {
             describe("folder_layout", reset_field(&mut site.folder_layout, FolderLayout::default(), when))
@@ -226,7 +226,7 @@ fn reset_site(site: &mut Site, field: LiveField, when: &When) -> Option<String> 
             describe("file_check_interval_secs", reset_field(&mut site.file_check_interval_secs, None, when))
         }
         LiveField::WarningClearMinutes => {
-            describe("warning_clear_minutes", reset_field(&mut site.warning_clear_minutes, None, when))
+            describe("warning_clear_minutes", reset_field(&mut site.warnings.warning_clear_minutes, None, when))
         }
         LiveField::RestartThreshold => describe("restart_threshold", reset_field(&mut site.restart_threshold, None, when)),
     }
