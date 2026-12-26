@@ -153,7 +153,7 @@ fn waiting_notice(internal: &UnboundedSender<Internal>, snap: &SiteSnapshot) -> 
 }
 
 async fn run_check(snap: &SiteSnapshot, slot: Slot, internal: &UnboundedSender<Internal>) -> Result<CheckReport, String> {
-    if snap.site.stream_checker == StreamChecker::GalleryDl {
+    if snap.site.tools.stream_checker == StreamChecker::GalleryDl {
         return run_gallery_check(snap, slot, internal).await;
     }
     let Some(kind) = CheckOutput::detect(snap.site.checker_or_default()) else {

@@ -19,7 +19,7 @@ impl App {
             if !self.settings.streamers.iter().any(|s| s.site_id == site.id && s.enabled && !s.options.pause_checking) {
                 continue;
             }
-            let tools: &[Tool] = if site.stream_checker == StreamChecker::GalleryDl { &[Tool::GalleryDl, Tool::YtDlp] } else { &[Tool::YtDlp] };
+            let tools: &[Tool] = if site.tools.stream_checker == StreamChecker::GalleryDl { &[Tool::GalleryDl, Tool::YtDlp] } else { &[Tool::YtDlp] };
             for check in [Check::Normal, Check::Quick] {
                 for &tool in tools {
                     let key = Key { area: Area::Live, site_id: site.id, check, tool };

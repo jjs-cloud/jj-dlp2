@@ -195,14 +195,14 @@ fn preset_for(site: &Site) -> Option<crate::sites::NewSite> {
 fn reset_site(site: &mut Site, field: LiveField, when: &When) -> Option<String> {
     let p = preset_for(site);
     match field {
-        LiveField::ExePath => describe("exe_path", reset_field(&mut site.exe_path, String::new(), when)),
-        LiveField::CheckerArgs => reset_preset(&mut site.checker_args, p.map(|p| p.checker_args), "checker_args", when),
+        LiveField::ExePath => describe("exe_path", reset_field(&mut site.tools.exe_path, String::new(), when)),
+        LiveField::CheckerArgs => reset_preset(&mut site.tools.checker_args, p.map(|p| p.checker_args), "checker_args", when),
         LiveField::RecorderArgs => {
-            reset_preset(&mut site.recorder_args, p.map(|p| p.recorder_args), "recorder_args", when)
+            reset_preset(&mut site.tools.recorder_args, p.map(|p| p.recorder_args), "recorder_args", when)
         }
         LiveField::GalleryDlArgs => reset_preset(&mut site.gallery_dl_args, p.map(|p| p.gallery_dl_args), "gallery_dl_args", when),
         LiveField::CheckEveryLive => {
-            reset_preset(&mut site.check_every_live, p.map(|p| p.check_every_live), "check_every_live", when)
+            reset_preset(&mut site.tools.check_every_live, p.map(|p| p.check_every_live), "check_every_live", when)
         }
         LiveField::QuickCheck => describe("quick_check", reset_field(&mut site.quick_check, true, when)),
         LiveField::UrlTemplate => reset_preset(&mut site.url_template, p.map(|p| p.url_template), "url_template", when),
@@ -622,45 +622,45 @@ mod tests {
     #[test]
     fn preset_reset_reapplies_preset_and_skips_custom_sites() {
         let mut twitch = site("Twitch");
-        twitch.checker_args = "custom".into();
+        twitch.tools.checker_args = "custom".into();
         let mut mine = site("Mine");
-        mine.checker_args = "custom".into();
+        mine.tools.checker_args = "custom".into();
         let mut s = settings_with(vec![twitch, mine]);
         let r = Reset::always(2, Key::Live(LiveField::CheckerArgs));
         let log = reset_settings(&mut s, &[&r]);
-        assert_eq!(s.sites[0].checker_args, new_site(Preset::Twitch).checker_args);
-        assert_eq!(s.sites[1].checker_args, "custom");
+        assert_eq!(s.sites[0].tools.checker_args, new_site(Preset::Twitch).checker_args);
+        assert_eq!(s.sites[1].tools.checker_args, "custom");
         assert_eq!(log.len(), 1);
     }
 
     #[test]
     fn site_fields_reset_to_fallback_for_every_site() {
         let mut a = site("A");
-        a.exe_path = "a-exe".into();
+        a.tools.exe_path = "a-exe".into();
         let mut b = site("B");
-        b.exe_path = "b-exe".into();
+        b.tools.exe_path = "b-exe".into();
         let mut s = settings_with(vec![a, b]);
         let r = Reset::if_equals(2, Key::Live(LiveField::ExePath), Val::Text("a-exe"));
         reset_settings(&mut s, &[&r]);
-        assert_eq!(s.sites[0].exe_path, "");
-        assert_eq!(s.sites[1].exe_path, "b-exe");
+        assert_eq!(s.sites[0].tools.exe_path, "");
+        assert_eq!(s.sites[1].tools.exe_path, "b-exe");
     }
 
     #[test]
     fn live_site_filter_only_touches_the_keyed_site_even_when_renamed() {
         let mut twitch = site("Twitch");
-        twitch.exe_path = "x".into();
+        twitch.tools.exe_path = "x".into();
         let mut renamed = site("My Twitch");
         renamed.site_key = SiteKey::Twitch.slug().into();
-        renamed.exe_path = "x".into();
+        renamed.tools.exe_path = "x".into();
         let mut kick = site("Kick");
-        kick.exe_path = "x".into();
+        kick.tools.exe_path = "x".into();
         let mut custom = site("Twitch clone");
-        custom.exe_path = "x".into();
+        custom.tools.exe_path = "x".into();
         let mut s = settings_with(vec![twitch, renamed, kick, custom]);
         let r = Reset::always(2, Key::Live(LiveField::ExePath)).site(SiteKey::Twitch);
         let log = reset_settings(&mut s, &[&r]);
-        let paths: Vec<_> = s.sites.iter().map(|x| x.exe_path.as_str()).collect();
+        let paths: Vec<_> = s.sites.iter().map(|x| x.tools.exe_path.as_str()).collect();
         assert_eq!(paths, vec!["", "", "x", "x"]);
         assert_eq!(log.len(), 2);
     }
@@ -720,32 +720,32 @@ mod tests {
     fn rev_21_sets_the_youtube_live_interval_only() {
         let mut yt = site("My YT");
         yt.site_key = SiteKey::Youtube.slug().into();
-        yt.check_every_live = Some(60);
+        yt.tools.check_every_live = Some(60);
         let mut mine = site("Mine");
-        mine.check_every_live = Some(60);
+        mine.tools.check_every_live = Some(60);
         let mut s = settings_with(vec![yt, mine]);
         let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 21).collect();
         assert_eq!(rs.len(), 1);
         reset_settings(&mut s, &rs);
-        assert_eq!((s.sites[0].check_every_live, s.sites[1].check_every_live), (Some(900), Some(60)));
+        assert_eq!((s.sites[0].tools.check_every_live, s.sites[1].tools.check_every_live), (Some(900), Some(60)));
     }
 
     #[test]
     fn rev_22_sets_the_tiktok_live_arguments_only() {
         let mut tt = site("My TikTok");
         tt.site_key = SiteKey::Tiktok.slug().into();
-        tt.checker_args = "--old {urls}".into();
-        tt.recorder_args = "--old {url}".into();
+        tt.tools.checker_args = "--old {urls}".into();
+        tt.tools.recorder_args = "--old {url}".into();
         let mut mine = site("Mine");
-        mine.checker_args = "--mine {urls}".into();
+        mine.tools.checker_args = "--mine {urls}".into();
         let mut s = settings_with(vec![tt, mine]);
         let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 22).collect();
         assert_eq!(rs.len(), 2);
         reset_settings(&mut s, &rs);
         let want = new_site(Preset::Tiktok);
-        assert_eq!((s.sites[0].checker_args.as_str(), s.sites[0].recorder_args.as_str()), (want.checker_args.as_str(), want.recorder_args.as_str()));
+        assert_eq!((s.sites[0].tools.checker_args.as_str(), s.sites[0].tools.recorder_args.as_str()), (want.checker_args.as_str(), want.recorder_args.as_str()));
         assert!(want.checker_args.contains("{yt_dlp_dir}/yt-dlp-custom") && want.recorder_args.contains("{yt_dlp_dir}/yt-dlp-custom"));
-        assert_eq!(s.sites[1].checker_args, "--mine {urls}");
+        assert_eq!(s.sites[1].tools.checker_args, "--mine {urls}");
     }
 
     #[test]
@@ -990,7 +990,7 @@ mod tests {
         let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 18).collect();
         let log = reset_settings(&mut s, &rs);
         assert!(s.sites.iter().all(|x| x.quick_check));
-        assert_eq!((s.sites[0].check_every_live, s.sites[1].check_every_live), (Some(900), None));
+        assert_eq!((s.sites[0].tools.check_every_live, s.sites[1].tools.check_every_live), (Some(900), None));
         assert_eq!((s.sites[0].quick_check_secs, s.sites[1].quick_check_secs), (None, Some(10)));
         assert_eq!(log.len(), 3);
     }

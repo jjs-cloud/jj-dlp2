@@ -97,8 +97,8 @@ fn required_tools(sites: &[Site], others: &[ToolNeeds]) -> Vec<(Tool, String)> {
         }
     };
     for s in sites.iter().filter(|s| !s.is_disabled()) {
-        add(Tool::YtDlp, &s.exe_path, DEFAULT_EXE);
-        if s.stream_checker == StreamChecker::GalleryDl {
+        add(Tool::YtDlp, &s.tools.exe_path, DEFAULT_EXE);
+        if s.tools.stream_checker == StreamChecker::GalleryDl {
             add(Tool::GalleryDl, &s.gallery_dl_exe, DEFAULT_GALLERY_DL_EXE);
         }
     }
@@ -200,7 +200,7 @@ fn linux_install_command(os_release: &str, tool: Tool) -> Option<String> {
 }
 
 async fn ffmpeg_available(sites: &[Site]) -> bool {
-    let sets_location = |s: &Site| s.checker_args.contains("--ffmpeg-location") || s.recorder_args.contains("--ffmpeg-location");
+    let sets_location = |s: &Site| s.tools.checker_args.contains("--ffmpeg-location") || s.tools.recorder_args.contains("--ffmpeg-location");
     if sites.iter().any(sets_location) {
         return true;
     }
@@ -256,7 +256,7 @@ fn cookies_browser(tokens: &[String]) -> Option<String> {
 
 fn uses_firefox_cookies(sites: &[Site]) -> bool {
     sites.iter().any(|s| {
-        [s.checker_args.as_str(), s.recorder_args.as_str()]
+        [s.tools.checker_args.as_str(), s.tools.recorder_args.as_str()]
             .into_iter()
             .any(|args| cookies_browser(&template::tokenize(args)).as_deref() == Some("firefox"))
     })

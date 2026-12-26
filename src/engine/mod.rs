@@ -595,7 +595,7 @@ impl Engine {
         };
         let mut site = site.clone();
         if let Some(args) = self.checker_overrides.get(&site.id) {
-            site.checker_args = args.clone();
+            site.tools.checker_args = args.clone();
         }
         SiteSnapshot { site, urls, priority, live }
     }
@@ -1082,11 +1082,14 @@ mod e2e {
                 id: 1,
                 name: "Fake".into(),
                 site_key: String::new(),
-                exe_path: script.to_string_lossy().into(),
-                check_every: crate::api::CheckEvery { normal: Some(5), ..Default::default() },
-                check_every_live: None,
-                checker_args: "--dump-json {urls}".into(),
-                recorder_args: "RECORD {url}".into(),
+                tools: crate::api::SiteTools {
+                    exe_path: script.to_string_lossy().into(),
+                    check_every: crate::api::CheckEvery { normal: Some(5), ..Default::default() },
+                    check_every_live: None,
+                    checker_args: "--dump-json {urls}".into(),
+                    recorder_args: "RECORD {url}".into(),
+                    stream_checker: Default::default(),
+                },
                 url_template: String::new(),
                 output_dir: String::new(),
                 folder_layout: FolderLayout::default(),
@@ -1142,7 +1145,6 @@ mod e2e {
                 quick_check: false,
                 quick_check_secs: None,
                 new_priority: crate::api::CheckPriority::Normal,
-                stream_checker: Default::default(),
                 gallery_dl_exe: String::new(),
                 gallery_dl_args: String::new(),
                 players: Default::default(),
@@ -1285,7 +1287,7 @@ mod e2e {
         assert_eq!((snap.interval_secs(), snap.slot()), (900, Slot::Live));
         snap.live = false;
         assert_eq!((snap.interval_secs(), snap.slot()), (site.interval_for(CheckPriority::High), Slot::Group(CheckPriority::High)));
-        site.check_every_live = None;
+        site.tools.check_every_live = None;
         snap.site = site.clone();
         snap.live = true;
         assert_eq!(snap.interval_secs(), site.interval_for(CheckPriority::High));
@@ -1335,11 +1337,14 @@ mod e2e {
                 id: 1,
                 name: "Fake".into(),
                 site_key: String::new(),
-                exe_path: sb.script.to_string_lossy().into(),
-                check_every: crate::api::CheckEvery { normal: Some(5), ..Default::default() },
-                check_every_live: None,
-                checker_args: "--dump-json {urls}".into(),
-                recorder_args: "RECORD {url}".into(),
+                tools: crate::api::SiteTools {
+                    exe_path: sb.script.to_string_lossy().into(),
+                    check_every: crate::api::CheckEvery { normal: Some(5), ..Default::default() },
+                    check_every_live: None,
+                    checker_args: "--dump-json {urls}".into(),
+                    recorder_args: "RECORD {url}".into(),
+                    stream_checker: Default::default(),
+                },
                 url_template: String::new(),
                 output_dir: String::new(),
                 folder_layout: FolderLayout::default(),
@@ -1395,7 +1400,6 @@ mod e2e {
                 quick_check: false,
                 quick_check_secs: None,
                 new_priority: crate::api::CheckPriority::Normal,
-                stream_checker: Default::default(),
                 gallery_dl_exe: String::new(),
                 gallery_dl_args: String::new(),
                 players: Default::default(),

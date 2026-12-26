@@ -88,7 +88,7 @@ impl Plugin {
 
 /// True when a TikTok Livestreams site loads the bundled `yt-dlp-custom` plugins.
 pub fn live_expected(site: &Site) -> bool {
-    site.key() == Some(SiteKey::Tiktok) && [&site.checker_args, &site.recorder_args].iter().any(|a| a.contains("yt-dlp-custom"))
+    site.key() == Some(SiteKey::Tiktok) && [&site.tools.checker_args, &site.tools.recorder_args].iter().any(|a| a.contains("yt-dlp-custom"))
 }
 
 /// The version a plugin reports in its marker line; `None` when no line has the marker.

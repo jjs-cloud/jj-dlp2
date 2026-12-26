@@ -429,13 +429,9 @@ pub struct SiteSplit {
     pub auto_suffix: bool,
 }
 
+/// How a site is checked and recorded.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Site {
-    pub id: SiteId,
-    pub name: String,
-    /// Slug of the built-in site this is (see `SiteKey`); empty for custom sites.
-    #[serde(default)]
-    pub site_key: String,
+pub struct SiteTools {
     /// Blank uses `DEFAULT_EXE`.
     pub exe_path: String,
     /// Seconds between checks for each priority; blank uses the defaults.
@@ -448,6 +444,21 @@ pub struct Site {
     pub checker_args: String,
     /// Blank uses `DEFAULT_RECORDER_ARGS`.
     pub recorder_args: String,
+    /// What finds live broadcasts: yt-dlp alone, or gallery-dl listing the profile's posts first.
+    #[serde(default)]
+    pub stream_checker: StreamChecker,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Site {
+    pub id: SiteId,
+    pub name: String,
+    /// Slug of the built-in site this is (see `SiteKey`); empty for custom sites.
+    #[serde(default)]
+    pub site_key: String,
+    /// Stored as keys of the site itself, not as a nested object.
+    #[serde(flatten)]
+    pub tools: SiteTools,
     /// Stream URL pattern; `{username}` is replaced with the name typed when adding a streamer.
     pub url_template: String,
     /// The check priority a streamer added to this site starts with.
@@ -490,9 +501,6 @@ pub struct Site {
     /// Seconds to wait after a recording ends before the quick check; blank uses the default.
     #[serde(default)]
     pub quick_check_secs: Option<u64>,
-    /// What finds live broadcasts: yt-dlp alone, or gallery-dl listing the profile's posts first.
-    #[serde(default)]
-    pub stream_checker: StreamChecker,
     /// Blank uses `DEFAULT_GALLERY_DL_EXE`; only used with the gallery-dl stream checker.
     #[serde(default)]
     pub gallery_dl_exe: String,
@@ -534,15 +542,15 @@ impl Site {
     }
 
     pub fn exe_or_default(&self) -> &str {
-        or_default(&self.exe_path, DEFAULT_EXE)
+        or_default(&self.tools.exe_path, DEFAULT_EXE)
     }
 
     pub fn checker_or_default(&self) -> &str {
-        or_default(&self.checker_args, DEFAULT_CHECKER_ARGS)
+        or_default(&self.tools.checker_args, DEFAULT_CHECKER_ARGS)
     }
 
     pub fn recorder_or_default(&self) -> &str {
-        or_default(&self.recorder_args, DEFAULT_RECORDER_ARGS)
+        or_default(&self.tools.recorder_args, DEFAULT_RECORDER_ARGS)
     }
 
     pub fn gallery_dl_exe_or_default(&self) -> &str {
@@ -551,12 +559,12 @@ impl Site {
 
     /// Seconds between checks at priority `p`.
     pub fn interval_for(&self, p: CheckPriority) -> u64 {
-        self.check_every.secs(p, &LIVE_INTERVAL_DEFAULTS).max(MIN_LIVE_INTERVAL_SECS)
+        self.tools.check_every.secs(p, &LIVE_INTERVAL_DEFAULTS).max(MIN_LIVE_INTERVAL_SECS)
     }
 
     /// Seconds between checks of live streamers, or `None` when they are checked with the rest.
     pub fn live_interval(&self) -> Option<u64> {
-        self.check_every_live.map(|s| s.max(MIN_LIVE_INTERVAL_SECS))
+        self.tools.check_every_live.map(|s| s.max(MIN_LIVE_INTERVAL_SECS))
     }
 
     /// The key shared by every site (live or posts) on the same website, so only one check runs at a time.
@@ -1056,7 +1064,7 @@ mod tests {
             v.as_object_mut().unwrap().remove(k);
         }
         let site: Site = serde_json::from_value(v).unwrap();
-        assert_eq!(site.stream_checker, StreamChecker::YtDlp);
+        assert_eq!(site.tools.stream_checker, StreamChecker::YtDlp);
         assert!(site.gallery_dl_exe.is_empty() && site.gallery_dl_args.is_empty());
         assert_eq!(site.gallery_dl_exe_or_default(), DEFAULT_GALLERY_DL_EXE);
     }
@@ -1084,11 +1092,14 @@ mod tests {
             id: 1,
             name: "s".into(),
             site_key: String::new(),
-            exe_path: String::new(),
-            check_every: CheckEvery::default(),
-            check_every_live: None,
-            checker_args: String::new(),
-            recorder_args: String::new(),
+            tools: crate::api::SiteTools {
+                exe_path: String::new(),
+                check_every: CheckEvery::default(),
+                check_every_live: None,
+                checker_args: String::new(),
+                recorder_args: String::new(),
+                stream_checker: StreamChecker::default(),
+            },
             url_template: String::new(),
             output_dir: String::new(),
             folder_layout: FolderLayout::default(),
@@ -1144,7 +1155,6 @@ mod tests {
             quick_check: false,
             quick_check_secs: None,
             new_priority: CheckPriority::Normal,
-            stream_checker: StreamChecker::default(),
             gallery_dl_exe: String::new(),
             gallery_dl_args: String::new(),
             players: Default::default(),
@@ -1320,9 +1330,9 @@ mod tests {
     fn live_interval_is_blank_by_default_and_clamped_to_the_minimum() {
         let mut site = site_with(false, None);
         assert_eq!(site.live_interval(), None);
-        site.check_every_live = Some(900);
+        site.tools.check_every_live = Some(900);
         assert_eq!(site.live_interval(), Some(900));
-        site.check_every_live = Some(1);
+        site.tools.check_every_live = Some(1);
         assert_eq!(site.live_interval(), Some(MIN_LIVE_INTERVAL_SECS));
     }
 
@@ -1331,7 +1341,7 @@ mod tests {
         let mut v = serde_json::to_value(site_with(false, None)).unwrap();
         v.as_object_mut().unwrap().remove("check_every_live");
         let site: Site = serde_json::from_value(v).unwrap();
-        assert_eq!(site.check_every_live, None);
+        assert_eq!(site.tools.check_every_live, None);
     }
 
     #[test]
