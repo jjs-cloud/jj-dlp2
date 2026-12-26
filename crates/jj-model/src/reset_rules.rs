@@ -1,6 +1,6 @@
 //! The vocabulary of one-time setting resets. The table and the runner are in `crate::resets`.
 
-use crate::api::{CheckEvery, FolderLayout, SiteKey};
+use crate::{CheckEvery, FolderLayout, SiteKey};
 use std::fmt::Debug;
 
 /// A previously stored value to match; `Unset` matches a blank (`None`) field.

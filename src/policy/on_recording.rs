@@ -68,7 +68,7 @@ impl Policy {
         let Some(up) = self.quality.upgrade(id) else { return };
         self.live.mark_upgraded(id);
         self.log(format!("{}: upgrading quality {} -> {}; restarting the recording", streamer.name, up.from, up.to));
-        self.restarts.stopping(id);
+        self.chips.restarts.stopping(id);
         self.parts.splitter.cancel(id);
         self.engine.send(Command::StopRecording { id });
         self.flush_live();
@@ -175,8 +175,8 @@ impl Policy {
         };
         match decision {
             Decision::Record if status.live && !status.recording => {
-                if was_waiting && self.gate.take_deferred(id) {
-                    self.gate.clear_sent(id, Kind::Live);
+                if was_waiting && self.notifier.gate.take_deferred(id) {
+                    self.notifier.gate.clear_sent(id, Kind::Live);
                     self.notify_event(id, Kind::Live, 0);
                 }
                 self.prepare_part(id);
@@ -186,7 +186,7 @@ impl Policy {
                 if reason == notify::NotRecordingReason::LowerPriority && self.evictions.first_stop(id) {
                     self.log(format!("Priority: stopped {} (lower priority)", streamer.name));
                 }
-                self.restarts.stopping(id);
+                self.chips.restarts.stopping(id);
                 self.parts.splitter.cancel(id);
                 self.engine.send(Command::StopRecording { id });
             }
@@ -272,7 +272,7 @@ impl Policy {
             .collect();
         for id in due {
             self.live.end_span(id);
-            self.warnings.end_span(id);
+            self.chips.warnings.end_span(id);
             self.quality.end_span(id);
             self.resume_skipped(id);
             self.reconcile(id);

@@ -10,14 +10,7 @@ impl Policy {
         }
         let st = self.settings.streamers.iter().find(|s| s.id == id)?;
         let site = self.site_of(id)?;
-        let kind_on = match kind {
-            Kind::Live => site.alerts.notify_live,
-            Kind::Stalled => site.alerts.notify_stalled,
-            Kind::Restarted => site.alerts.notify_restarted,
-            Kind::Interrupt => site.alerts.notify_interrupts,
-            Kind::Error => site.alerts.notify_errors,
-        };
-        (st.options.notify.unwrap_or(site.alerts.notify) && kind_on).then(|| (st.clone(), site.clone()))
+        notifier::wanted(st, site, kind).then(|| (st.clone(), site.clone()))
     }
 
     /// Notifies about a streamer unless it is off or cooling down; a live notification says why it isn't recording, or waits for confirmed growth.
@@ -25,7 +18,7 @@ impl Policy {
         let Some((st, site)) = self.notify_target(id, kind) else { return };
         let now = Instant::now();
         let cooldown = Duration::from_secs(site.notify_cooldown_or_default().saturating_mul(60));
-        if !self.gate.ready(id, kind, cooldown, now) {
+        if !self.notifier.gate.ready(id, kind, cooldown, now) {
             return;
         }
         let mut live = LiveStatus::Unconfirmed;
@@ -34,13 +27,13 @@ impl Policy {
             if let Decision::NotRecording(reason) = self.decision_for(&st) {
                 live = LiveStatus::NotRecording(reason);
                 if reason.defers_notice() {
-                    self.gate.defer(id);
+                    self.notifier.gate.defer(id);
                 }
             } else {
                 evicted = self.evicted_by(id);
                 if site.alerts.notify_confirmed {
                     self.evictions.hold_note(id, evicted);
-                    self.gate.hold(id);
+                    self.notifier.gate.hold(id);
                     return;
                 }
             }
@@ -50,41 +43,12 @@ impl Policy {
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn send_notification(&mut self, st: &Streamer, site: &Site, kind: Kind, restarts: u32, live: LiveStatus, evicted: &[String], now: Instant) {
-        let targets = Targets {
-            desktop_timeout_secs: site.alerts.notify_desktop.then(|| site.notify_timeout_or_default()),
-            ntfy_topic: if site.alerts.notify_ntfy { notify::effective_topic(&site.alerts.ntfy_topic, &self.settings.notifications.ntfy_topic) } else { None },
-        };
+        let targets = notifier::targets(site, &self.settings.notifications.ntfy_topic);
         if targets.is_empty() {
             return;
         }
-        self.gate.mark_sent(st.id, kind, now);
-        let msg = match kind {
-            Kind::Live => Message {
-                title: format!("{} is live", st.name),
-                body: notify::live_body(live, &site.name, evicted),
-                click: Some(st.url.clone()),
-            },
-            Kind::Stalled => Message {
-                title: format!("{}: recording stalled", st.name),
-                body: format!("{}: the recording file is missing or has stopped growing", site.name),
-                click: Some(st.url.clone()),
-            },
-            Kind::Restarted => Message {
-                title: format!("{}: recording restarted", st.name),
-                body: format!("{}: restarted {restarts} time(s)", site.name),
-                click: Some(st.url.clone()),
-            },
-            Kind::Interrupt => Message {
-                title: format!("{}: recording interrupted", st.name),
-                body: format!("{}: the recorder output matched an interrupt pattern", site.name),
-                click: Some(st.url.clone()),
-            },
-            Kind::Error => Message {
-                title: format!("{}: recording error", st.name),
-                body: format!("{}: the recorder output matched an error pattern", site.name),
-                click: Some(st.url.clone()),
-            },
-        };
+        self.notifier.gate.mark_sent(st.id, kind, now);
+        let msg = notifier::message(kind, st, site, restarts, live, evicted);
         let folder = self.recording_dir(st.id);
         self.dispatch_notification(msg, targets, false, Some(folder));
     }
@@ -109,43 +73,39 @@ impl Policy {
 
     /// Hides restart, interrupt, error and stall chips older than each site's auto-clear time.
     pub(super) fn expire_warnings(&mut self) {
-        let now = Instant::now();
         let settings = &self.settings;
-        self.restarts.expire(now, |id| warning_clear_minutes(settings, id));
-        self.warnings.expire(now, |id| warning_clear_minutes(settings, id));
-        self.stall.chips.expire(now, |id| warning_clear_minutes(settings, id));
-        self.flush_restarts();
-        self.flush_warnings();
-        self.flush_stalls();
+        self.chips.expire(Instant::now(), |id| warning_clear_minutes(settings, id));
+        self.flush_chips();
+    }
+
+    /// Sends whichever chip counts changed.
+    pub(super) fn flush_chips(&mut self) {
+        for event in self.chips.changes() {
+            self.emit(event);
+        }
     }
 
     pub(super) fn flush_stalls(&mut self) {
-        if self.stall.chips.take_dirty() {
-            self.emit_stalls();
+        if let Some(event) = self.chips.stalls_change() {
+            self.emit(event);
         }
-    }
-
-    pub(super) fn emit_stalls(&self) {
-        self.emit(PolicyEvent::Stalls(self.stall.chips.counts()));
     }
 
     pub(super) fn flush_restarts(&mut self) {
-        if self.restarts.take_dirty() {
-            self.emit_restarts();
+        if let Some(event) = self.chips.restarts_change() {
+            self.emit(event);
         }
-    }
-
-    pub(super) fn emit_restarts(&self) {
-        self.emit(PolicyEvent::Restarts(self.restarts.counts()));
     }
 
     pub(super) fn flush_warnings(&mut self) {
-        if self.warnings.take_dirty() {
-            self.emit_warnings();
+        if let Some(event) = self.chips.warnings_change() {
+            self.emit(event);
         }
     }
 
-    pub(super) fn emit_warnings(&self) {
-        self.emit(PolicyEvent::Warnings(self.warnings.chip_counts()));
+    pub(super) fn emit_chips(&self) {
+        for event in self.chips.events() {
+            self.emit(event);
+        }
     }
 }

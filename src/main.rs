@@ -1,6 +1,5 @@
 #![cfg_attr(all(not(debug_assertions), windows), windows_subsystem = "windows")]
 
-mod api;
 mod changelog;
 mod crash;
 #[cfg(test)]
@@ -9,6 +8,8 @@ mod disabled;
 mod engine;
 // Kept under the same names so that `crate::delay` and the others still resolve.
 use jj_core::{checkqueue, delay, disks, experimental, logwords, netinfo, partname, password};
+use jj_model as api;
+use jj_model::reset_rules;
 mod filemgr;
 mod gui;
 mod instance;
@@ -20,7 +21,6 @@ mod perf;
 mod policy;
 mod posts;
 mod prefs;
-mod reset_rules;
 mod resets;
 mod settings;
 mod sites;

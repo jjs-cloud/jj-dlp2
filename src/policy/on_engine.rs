@@ -24,11 +24,11 @@ impl Policy {
                 }
                 self.live.streamer_checked(*id, !status.check_failed);
                 if let (Some(at), Some((_, secs))) = (status.last_checked, live::lookup(&self.settings, *id)) {
-                    let first = self.gate.first_check(*id);
+                    let first = self.notifier.gate.first_check(*id);
                     let on_launch = self.site_of(*id).is_some_and(|s| s.alerts.notify_on_launch);
                     let started = self.live.status(*id, at, status.live, secs);
                     if started {
-                        self.gate.take_deferred(*id);
+                        self.notifier.gate.take_deferred(*id);
                     }
                     if started && (!first || on_launch) {
                         self.notify_event(*id, Kind::Live, 0);
@@ -44,8 +44,8 @@ impl Policy {
                     self.evictions.recording_ended(*id);
                 }
                 if !status.live && !status.recording {
-                    self.gate.take_held(*id);
-                    self.warnings.end_span(*id);
+                    self.notifier.gate.take_held(*id);
+                    self.chips.warnings.end_span(*id);
                     self.quality.end_span(*id);
                 }
                 self.on_restart_status(*id, status.recording);
@@ -85,9 +85,9 @@ impl Policy {
     pub(super) fn on_restart_status(&mut self, id: StreamerId, recording: bool) {
         let Some((_, end_after_secs)) = live::lookup(&self.settings, id) else { return };
         let enabled = self.settings.streamers.iter().any(|s| s.id == id && s.enabled);
-        let before = self.restarts.count(id);
+        let before = self.chips.restarts.count(id);
         let span = self.live.span_start(id);
-        let change = self.restarts.on_status(id, recording, enabled, Duration::from_secs(end_after_secs), Instant::now(), span);
+        let change = self.chips.restarts.on_status(id, recording, enabled, Duration::from_secs(end_after_secs), Instant::now(), span);
         if matches!(change, Change::Ended { .. }) && self.quick.is_armed(id) {
             self.live.stamp_live(id, now_secs());
             self.flush_live();
@@ -98,7 +98,7 @@ impl Policy {
             Change::Ended { unexpected: false } => self.quick.cancel(id),
             Change::None => {}
         }
-        let after = self.restarts.count(id);
+        let after = self.chips.restarts.count(id);
         let threshold = self.site_of(id).map_or(1, |s| s.restart_threshold_or_default());
         if before < threshold && after >= threshold {
             self.notify_event(id, Kind::Restarted, after);
@@ -109,13 +109,13 @@ impl Policy {
     /// Sends the live notification that was waiting for the file to be confirmed growing.
     pub(super) fn on_growth_confirmed(&mut self, id: StreamerId) {
         let evicted = self.evictions.take_note(id);
-        if !self.gate.take_held(id) {
+        if !self.notifier.gate.take_held(id) {
             return;
         }
         let Some((st, site)) = self.notify_target(id, Kind::Live) else { return };
         let now = Instant::now();
         let cooldown = Duration::from_secs(site.notify_cooldown_or_default().saturating_mul(60));
-        if self.gate.ready(id, Kind::Live, cooldown, now) {
+        if self.notifier.gate.ready(id, Kind::Live, cooldown, now) {
             self.send_notification(&st, &site, Kind::Live, 0, LiveStatus::Confirmed, &evicted, now);
         }
     }
@@ -125,7 +125,7 @@ impl Policy {
         let settings = &self.settings;
         let site = settings.streamers.iter().find(|s| s.id == id).and_then(|st| settings.sites.iter().find(|x| x.id == st.site_id));
         let Some(site) = site else { return };
-        let hits = self.warnings.on_line(id, self.live.span_start(id), site, line);
+        let hits = self.chips.warnings.on_line(id, self.live.span_start(id), site, line);
         if hits.is_empty() {
             return;
         }
@@ -172,7 +172,7 @@ impl Policy {
         let now = Instant::now();
         self.recorders.started.entry(p.id).or_insert_with(|| now.checked_sub(Duration::from_secs(p.uptime_secs)).unwrap_or(now));
         if p.state == RecorderState::Stopping && !self.parts.retiring.contains(&p.id) {
-            self.restarts.stopping(p.streamer_id);
+            self.chips.restarts.stopping(p.streamer_id);
         }
         if matches!(p.state, RecorderState::Starting | RecorderState::Running) {
             self.parts.splitter.on_running(p.streamer_id, p.id, Instant::now());
@@ -257,7 +257,7 @@ impl Policy {
     /// Counts a stall on the streamer's chip and, when its site allows, restarts the stalled recording up to the per-span limit.
     pub(super) fn on_stall(&mut self, id: StreamerId, reason: &str) {
         let span = self.live.span_start(id);
-        self.stall.chips.on_stall(id, span);
+        self.chips.stall.chips.on_stall(id, span);
         self.flush_stalls();
         if !self.site_of(id).is_some_and(|site| site.health.restart_stalled) {
             return;
@@ -267,10 +267,10 @@ impl Policy {
         if !recording || self.decision_for(&streamer) != Decision::Record {
             return;
         }
-        match self.stall.restarts.fire(id, span) {
+        match self.chips.stall.restarts.fire(id, span) {
             Restart::Go(n) => {
                 self.log(format!("{}: restarting stalled recording ({n}/{}): {reason}", streamer.name, stalls::MAX_RESTARTS_PER_SPAN));
-                self.restarts.stopping(id);
+                self.chips.restarts.stopping(id);
                 self.parts.splitter.cancel(id);
                 self.engine.send(Command::StopRecording { id });
             }

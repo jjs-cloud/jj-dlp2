@@ -2,6 +2,7 @@
 
 use super::*;
 use iced::widget::column;
+use crate::gui::SiteMsg;
 
 impl App {
     pub(super) fn site_editor<'a>(&'a self, s: Skin, id: SiteId, saved: Option<&Site>, d: &'a SiteDraft) -> Element<'a, Msg> {
@@ -13,7 +14,7 @@ impl App {
                      f: fn(String) -> DraftField|
          -> Element<'a, Msg> {
             text_input(placeholder, value)
-                .on_input(move |v| Msg::Draft(id, f(v)))
+                .on_input(move |v| Msg::Site(SiteMsg::Draft(id, f(v))))
                 .padding(5)
                 .size(13)
                 .style(skin::input(s))
@@ -37,7 +38,7 @@ impl App {
         };
         let required_field = |label: &'static str, value: &'a str, f: fn(String) -> DraftField| -> Element<'a, Msg> {
             let input = text_input("", value)
-                .on_input(move |v| Msg::Draft(id, f(v)))
+                .on_input(move |v| Msg::Site(SiteMsg::Draft(id, f(v))))
                 .padding(5)
                 .size(13)
                 .style(skin::input_required(s, value.trim().is_empty()));
@@ -63,7 +64,7 @@ impl App {
             cell(
                 labeled(
                     "Default Check Frequency",
-                    pick_list(new_choices, new_selected, move |c: PriorityChoice| Msg::Draft(id, DraftField::NewPriority(c.priority)))
+                    pick_list(new_choices, new_selected, move |c: PriorityChoice| Msg::Site(SiteMsg::Draft(id, DraftField::NewPriority(c.priority))))
                         .padding(5)
                         .text_size(13)
                         .width(Length::Fill)
@@ -77,7 +78,7 @@ impl App {
         let interval_cell = |p: CheckPriority| -> Element<'a, Msg> {
             let hint = LIVE_INTERVAL_DEFAULTS[p.rank()].to_string();
             let input = text_input(&hint, &d.check_every[p.rank()])
-                .on_input(move |v| Msg::Draft(id, DraftField::CheckEvery(p, v)))
+                .on_input(move |v| Msg::Site(SiteMsg::Draft(id, DraftField::CheckEvery(p, v))))
                 .padding(5)
                 .size(13)
                 .style(skin::input_required(s, d.check_every_invalid(p)));
@@ -85,7 +86,7 @@ impl App {
         };
         let live_interval_cell: Element<'a, Msg> = {
             let input = text_input("Default", &d.check_every_live)
-                .on_input(move |v| Msg::Draft(id, DraftField::CheckEveryLive(v)))
+                .on_input(move |v| Msg::Site(SiteMsg::Draft(id, DraftField::CheckEveryLive(v))))
                 .padding(5)
                 .size(13)
                 .style(skin::input_required(s, d.check_every_live_invalid()));
@@ -104,11 +105,11 @@ impl App {
                     muted(&s, " "),
                     row![
                         button(btn_label(&s, "Browse").size(12))
-                            .on_press(Msg::BrowseSiteOutput(id))
+                            .on_press(Msg::Site(SiteMsg::BrowseSiteOutput(id)))
                             .padding([6.0, 12.0])
                             .style(skin::btn(s, BtnKind::Ghost)),
                         button(btn_label(&s, "Open").size(12))
-                            .on_press(Msg::OpenSiteOutput(id))
+                            .on_press(Msg::Site(SiteMsg::OpenSiteOutput(id)))
                             .padding([6.0, 12.0])
                             .style(skin::btn(s, BtnKind::Ghost)),
                     ]
@@ -121,10 +122,10 @@ impl App {
             cell(
                 labeled(
                     "Subfolders",
-                    pick_list(FolderLayout::ALL, Some(d.folder_layout), move |l| Msg::Draft(
+                    pick_list(FolderLayout::ALL, Some(d.folder_layout), move |l| Msg::Site(SiteMsg::Draft(
                         id,
                         DraftField::FolderLayout(l)
-                    ))
+                    )))
                     .padding(5)
                     .text_size(13)
                     .width(Length::Fill)
@@ -160,7 +161,7 @@ impl App {
             container(
                 toggler(d.auto_suffix)
                     .label("Name restarted recordings _partN")
-                    .on_toggle(move |v| Msg::Draft(id, DraftField::AutoSuffix(v)))
+                    .on_toggle(move |v| Msg::Site(SiteMsg::Draft(id, DraftField::AutoSuffix(v))))
                     .text_size(12)
             )
             .width(Length::FillPortion(2)),
@@ -169,7 +170,7 @@ impl App {
         .align_y(Alignment::End);
 
         let split_input = text_input("", &d.split_minutes)
-            .on_input(move |v| Msg::Draft(id, DraftField::SplitMinutes(v)))
+            .on_input(move |v| Msg::Site(SiteMsg::Draft(id, DraftField::SplitMinutes(v))))
             .padding(5)
             .size(13)
             .style(skin::input_required(s, d.split_invalid()));
@@ -177,7 +178,7 @@ impl App {
             container(
                 toggler(d.split_enabled)
                     .label("Split recordings")
-                    .on_toggle(move |v| Msg::Draft(id, DraftField::SplitEnabled(v)))
+                    .on_toggle(move |v| Msg::Site(SiteMsg::Draft(id, DraftField::SplitEnabled(v))))
                     .text_size(12)
             )
             .width(Length::Shrink),
@@ -188,19 +189,19 @@ impl App {
 
         let upgrade_quality = toggler(d.upgrade_quality)
             .label("Upgrade quality when available")
-            .on_toggle(move |v| Msg::Draft(id, DraftField::UpgradeQuality(v)))
+            .on_toggle(move |v| Msg::Site(SiteMsg::Draft(id, DraftField::UpgradeQuality(v))))
             .text_size(12);
 
         let restart_stalled = toggler(d.restart_stalled)
             .label("Restart stalled recordings")
-            .on_toggle(move |v| Msg::Draft(id, DraftField::RestartStalled(v)))
+            .on_toggle(move |v| Msg::Site(SiteMsg::Draft(id, DraftField::RestartStalled(v))))
             .text_size(12);
 
         let quick_check = row![
             container(
                 toggler(d.quick_check)
                     .label("Quick check ended streams")
-                    .on_toggle(move |v| Msg::Draft(id, DraftField::QuickCheck(v)))
+                    .on_toggle(move |v| Msg::Site(SiteMsg::Draft(id, DraftField::QuickCheck(v))))
                     .text_size(12)
             )
             .width(Length::Shrink),
@@ -221,7 +222,7 @@ impl App {
             container(Space::new().width(22).height(22)).style(skin::dot(swatch, 0.0)),
             text_input("#RRGGBB", &d.color)
                 .on_input_maybe(
-                    (!d.use_theme_color).then(|| move |v: String| Msg::Draft(id, DraftField::Color(v)))
+                    (!d.use_theme_color).then(|| move |v: String| Msg::Site(SiteMsg::Draft(id, DraftField::Color(v))))
                 )
                 .padding(5)
                 .size(13)
@@ -229,7 +230,7 @@ impl App {
                 .style(skin::input_required(s, !d.color_ok())),
             toggler(d.use_theme_color)
                 .label("Use theme color")
-                .on_toggle(move |v| Msg::Draft(id, DraftField::UseThemeColor(v)))
+                .on_toggle(move |v| Msg::Site(SiteMsg::Draft(id, DraftField::UseThemeColor(v))))
                 .text_size(12),
         ]
         .spacing(10)
@@ -239,7 +240,7 @@ impl App {
             let selected = !d.use_theme_color && skin::parse_hex(&d.color) == Some(c);
             color_row = color_row.push(
                 button(Space::new().width(16).height(16))
-                    .on_press(Msg::Draft(id, DraftField::PickColor(hex.to_string())))
+                    .on_press(Msg::Site(SiteMsg::Draft(id, DraftField::PickColor(hex.to_string()))))
                     .padding(0)
                     .style(skin::swatch(s, c, selected)),
             );
@@ -257,13 +258,13 @@ impl App {
         let gallery_on = d.gallery_on();
         let gallery_input = |placeholder: &str, value: &str, f: fn(String) -> DraftField, invalid: bool| -> Element<'a, Msg> {
             text_input(if gallery_on { placeholder } else { "" }, if gallery_on { value } else { "" })
-                .on_input_maybe(gallery_on.then(|| move |v: String| Msg::Draft(id, f(v))))
+                .on_input_maybe(gallery_on.then(|| move |v: String| Msg::Site(SiteMsg::Draft(id, f(v)))))
                 .padding(5)
                 .size(13)
                 .style(skin::input_required(s, invalid && gallery_on))
                 .into()
         };
-        let stream_pick = pick_list(StreamChecker::ALL, Some(d.stream_checker), move |c| Msg::Draft(id, DraftField::StreamChecker(c)))
+        let stream_pick = pick_list(StreamChecker::ALL, Some(d.stream_checker), move |c| Msg::Site(SiteMsg::Draft(id, DraftField::StreamChecker(c))))
             .padding(5)
             .text_size(13)
             .width(Length::Fill);
@@ -331,7 +332,7 @@ impl App {
         let log = |label: &'static str, on: bool, f: fn(bool) -> DraftField| {
             toggler(on)
                 .label(label)
-                .on_toggle(move |v| Msg::Draft(id, f(v)))
+                .on_toggle(move |v| Msg::Site(SiteMsg::Draft(id, f(v))))
                 .text_size(12)
         };
         let mut actions: Row<'a, Msg> = row![
@@ -350,19 +351,19 @@ impl App {
                 .push(muted(&s, format!("{count} streamer(s)")))
                 .push(
                     button(btn_label(&s, "Save changes").size(13))
-                        .on_press_maybe((dirty && valid).then_some(Msg::SaveSite(id)))
+                        .on_press_maybe((dirty && valid).then_some(Msg::Site(SiteMsg::SaveSite(id))))
                         .padding([5.0, 12.0])
                         .style(skin::btn(s, BtnKind::Primary)),
                 )
                 .push(
                     button(t(&s, "Revert").size(13))
-                        .on_press_maybe(dirty.then_some(Msg::RevertSite(id)))
+                        .on_press_maybe(dirty.then_some(Msg::Site(SiteMsg::RevertSite(id))))
                         .padding([5.0, 12.0])
                         .style(skin::btn(s, BtnKind::Ghost)),
                 )
                 .push(
                     button(t(&s, "Defaults").size(13))
-                        .on_press(Msg::DefaultsSite(id))
+                        .on_press(Msg::Site(SiteMsg::DefaultsSite(id)))
                         .padding([5.0, 12.0])
                         .style(skin::btn(s, BtnKind::Ghost)),
                 );
@@ -370,13 +371,13 @@ impl App {
             actions = actions
                 .push(
                     button(btn_label(&s, "Add site").size(13))
-                        .on_press_maybe(valid.then_some(Msg::SaveSite(id)))
+                        .on_press_maybe(valid.then_some(Msg::Site(SiteMsg::SaveSite(id))))
                         .padding([5.0, 12.0])
                         .style(skin::btn(s, BtnKind::Primary)),
                 )
                 .push(
                     button(t(&s, "Discard").size(13))
-                        .on_press(Msg::DiscardSite)
+                        .on_press(Msg::Site(SiteMsg::DiscardSite))
                         .padding([5.0, 12.0])
                         .style(skin::btn(s, BtnKind::Ghost)),
                 );
@@ -407,20 +408,20 @@ impl App {
                         .push(warn_text(&s, format!("Really delete this site and {count} {noun}?")).size(13))
                         .push(
                             button(btn_label(&s, "Yes, delete").size(13))
-                                .on_press(Msg::RemoveSite(id))
+                                .on_press(Msg::Site(SiteMsg::RemoveSite(id)))
                                 .padding([5.0, 12.0])
                                 .style(skin::btn(s, BtnKind::Danger)),
                         )
                         .push(
                             button(t(&s, "Cancel").size(13))
-                                .on_press(Msg::AskRemoveSite(None))
+                                .on_press(Msg::Site(SiteMsg::AskRemoveSite(None)))
                                 .padding([5.0, 12.0])
                                 .style(skin::btn(s, BtnKind::Ghost)),
                         );
                 } else {
                     remove = remove.push(
                         button(btn_label(&s, "Remove site").size(13))
-                            .on_press(Msg::AskRemoveSite(Some(id)))
+                            .on_press(Msg::Site(SiteMsg::AskRemoveSite(Some(id))))
                             .padding([5.0, 12.0])
                             .style(skin::btn(s, BtnKind::Danger)),
                     );

@@ -7,6 +7,8 @@ pub(super) struct Appearance {
     pub(super) row_max: f32,
     pub(super) compact_col_w: f32,
     pub(super) full_col_w: f32,
+    /// Most characters of a streamer's name shown in the compact view.
+    pub(super) name_clip: f32,
     pub(super) ui_scale_auto: bool,
     pub(super) ui_scale: f32,
     pub(super) ui_scale_draft: f32,

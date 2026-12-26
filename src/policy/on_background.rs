@@ -4,7 +4,7 @@ use super::*;
 
 impl Policy {
     pub(super) fn emit_files(&mut self) {
-        self.stall.chips.sync(&self.files.stalled_streamers(), Instant::now());
+        self.chips.stall.chips.sync(&self.files.stalled_streamers(), Instant::now());
         let snap = self.files.snapshot();
         if snap != self.recorders.last_files {
             self.recorders.last_files = snap.clone();
@@ -94,20 +94,15 @@ impl Policy {
     pub(super) fn prune_live(&mut self) {
         let settings = &self.settings;
         self.live.retain(|id| live::lookup(settings, id).is_some());
-        self.restarts.retain(|id| live::lookup(settings, id).is_some());
-        self.stall.chips.retain(|id| live::lookup(settings, id).is_some());
-        self.stall.restarts.retain(|id| live::lookup(settings, id).is_some());
+        self.chips.retain(|id| live::lookup(settings, id).is_some(), |id| settings.sites.iter().any(|s| s.id == id));
         self.quick.retain(|id| live::lookup(settings, id).is_some());
-        self.warnings.retain(|id| live::lookup(settings, id).is_some(), |id| settings.sites.iter().any(|s| s.id == id));
-        self.gate.retain(|id| live::lookup(settings, id).is_some());
+        self.notifier.gate.retain(|id| live::lookup(settings, id).is_some());
         self.statuses.retain(|id, _| live::lookup(settings, *id).is_some());
         self.waiting.retain(|id| live::lookup(settings, *id).is_some());
         self.evictions.retain(|id| live::lookup(settings, id).is_some());
         self.parts.splitter.retain(|id| live::lookup(settings, id).is_some());
         self.flush_live();
-        self.flush_restarts();
-        self.flush_warnings();
-        self.flush_stalls();
+        self.flush_chips();
     }
 
     pub(super) fn on_update_msg(&mut self, msg: UpdateMsg) {

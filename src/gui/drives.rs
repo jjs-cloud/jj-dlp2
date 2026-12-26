@@ -2,12 +2,13 @@
 
 use super::skin::{self, BtnKind, Skin};
 use super::view::{btn_label, card_box, chip, muted, t};
-use super::{prefs, App, Msg};
-use crate::disks::{self, DiskInfo, Snapshot};
+use super::{App, Msg};
+use crate::disks::{self, DiskInfo};
 use crate::layout;
 use iced::widget::{button, column, container, pick_list, row, text_input, toggler, tooltip, Row};
 use iced::{Alignment, Element, Length, Task};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use crate::gui::DiskMsg;
 
 /// Seconds between free-space refreshes.
 const REFRESH_SECS: u64 = 30;
@@ -66,69 +67,8 @@ impl App {
         let (folders, extras) = (self.disk_folders(), self.disk_panel.extra_drives.clone());
         Task::perform(
             async move { tokio::task::spawn_blocking(move || disks::snapshot(&folders, &extras)).await.unwrap_or_default() },
-            Msg::DisksRefreshed,
+            |v| Msg::Disk(DiskMsg::DisksRefreshed(v)),
         )
-    }
-
-    pub(super) fn on_disks(&mut self, snap: Snapshot) {
-        self.disk_panel.snapshot = snap;
-        self.disk_panel.busy = false;
-        self.apply_drive_order();
-    }
-
-    /// Sorts the tracked drives by the saved order; drives not in it keep their place at the end.
-    fn apply_drive_order(&mut self) {
-        let order = &self.disk_panel.drive_order;
-        self.disk_panel.snapshot.disks.sort_by_key(|d| order.iter().position(|m| *m == d.mount).unwrap_or(usize::MAX));
-    }
-
-    /// Moves a tracked drive `delta` places in the list and saves the order.
-    pub(super) fn move_drive(&mut self, mount: &Path, delta: isize) {
-        let mut order: Vec<PathBuf> = self.disk_panel.snapshot.disks.iter().map(|d| d.mount.clone()).collect();
-        let Some(i) = order.iter().position(|m| m == mount) else { return };
-        let j = (i as isize + delta).clamp(0, order.len() as isize - 1) as usize;
-        let m = order.remove(i);
-        order.insert(j, m);
-        prefs::save_drive_order(&order.iter().map(|m| m.to_string_lossy().into_owned()).collect::<Vec<_>>());
-        self.disk_panel.drive_order = order;
-        self.apply_drive_order();
-    }
-
-    /// Applies and saves the disk-space display settings.
-    pub(super) fn set_disk_limits(&mut self, limits: disks::Limits) {
-        self.disk_panel.limits = limits;
-        disks::set_limits(limits);
-        prefs::save_disk_limits(limits);
-    }
-
-    /// Takes the typed GB limit; blank falls back to the default.
-    pub(super) fn edit_low_gb(&mut self, text: String) {
-        let limits = self.disk_panel.type_low_gb(text);
-        self.set_disk_limits(limits);
-    }
-
-    /// Takes the typed percentage limit, at most 100; blank falls back to the default.
-    pub(super) fn edit_low_percent(&mut self, text: String) {
-        let limits = self.disk_panel.type_low_percent(text);
-        self.set_disk_limits(limits);
-    }
-
-    pub(super) fn add_drive(&mut self, mount: PathBuf) {
-        if !self.disk_panel.extra_drives.contains(&mount) {
-            self.disk_panel.extra_drives.push(mount);
-            self.save_drives();
-        }
-    }
-
-    pub(super) fn remove_drive(&mut self, mount: &Path) {
-        self.disk_panel.extra_drives.retain(|m| m.as_path() != mount);
-        self.save_drives();
-    }
-
-    fn save_drives(&mut self) {
-        let list: Vec<String> = self.disk_panel.extra_drives.iter().map(|m| m.to_string_lossy().into_owned()).collect();
-        prefs::save_extra_drives(&list);
-        self.disk_panel.dirty = true;
     }
 
     /// One header chip per connected drive, in list order; `None` when there are none.
@@ -169,8 +109,8 @@ impl App {
             self.section_title(s, "DISK SPACE"),
             muted(&s, "Drives holding your output folders are tracked automatically and shown in the header and in notifications."),
             row![
-                toggler(self.disk_panel.limits.show_percent).label("Show percentage").on_toggle(Msg::DiskShowPercent).text_size(12),
-                toggler(self.disk_panel.limits.show_free).label("Show free").on_toggle(Msg::DiskShowFree).text_size(12),
+                toggler(self.disk_panel.limits.show_percent).label("Show percentage").on_toggle(|v| Msg::Disk(DiskMsg::DiskShowPercent(v))).text_size(12),
+                toggler(self.disk_panel.limits.show_free).label("Show free").on_toggle(|v| Msg::Disk(DiskMsg::DiskShowFree(v))).text_size(12),
             ]
             .spacing(24),
             self.low_limits_row(s),
@@ -191,7 +131,7 @@ impl App {
             .collect();
         if !choices.is_empty() {
             col = col.push(
-                pick_list(choices, None::<DriveChoice>, |c: DriveChoice| Msg::AddDrive(c.mount))
+                pick_list(choices, None::<DriveChoice>, |c: DriveChoice| Msg::Disk(DiskMsg::AddDrive(c.mount)))
                     .placeholder("Add a drive...")
                     .padding(8),
             );
@@ -205,9 +145,9 @@ impl App {
         let gb_hint = disks::DEFAULT_LOW_GB.to_string();
         row![
             muted(&s, "Mark a drive low below"),
-            text_input(&pct_hint, &self.disk_panel.low_percent_text).on_input(Msg::DiskLowPercent).padding(5).size(13).width(Length::Fixed(70.0)).style(skin::input(s)),
+            text_input(&pct_hint, &self.disk_panel.low_percent_text).on_input(|v| Msg::Disk(DiskMsg::DiskLowPercent(v))).padding(5).size(13).width(Length::Fixed(70.0)).style(skin::input(s)),
             muted(&s, "% free or"),
-            text_input(&gb_hint, &self.disk_panel.low_gb_text).on_input(Msg::DiskLowGb).padding(5).size(13).width(Length::Fixed(70.0)).style(skin::input(s)),
+            text_input(&gb_hint, &self.disk_panel.low_gb_text).on_input(|v| Msg::Disk(DiskMsg::DiskLowGb(v))).padding(5).size(13).width(Length::Fixed(70.0)).style(skin::input(s)),
             muted(&s, "GB free"),
         ]
         .spacing(8)
@@ -232,14 +172,14 @@ impl App {
         .align_y(Alignment::Center);
         let arrow = |label: &'static str, delta: isize, enabled: bool| {
             button(btn_label(&s, label).size(12))
-                .on_press_maybe(enabled.then(|| Msg::MoveDrive(d.mount.clone(), delta)))
+                .on_press_maybe(enabled.then(|| Msg::Disk(DiskMsg::MoveDrive(d.mount.clone(), delta))))
                 .padding([4.0, 8.0])
                 .style(skin::btn(s, BtnKind::Ghost))
         };
         if d.extra {
             r = r.push(
                 button(btn_label(&s, "Remove").size(12))
-                    .on_press(Msg::RemoveDrive(d.mount.clone()))
+                    .on_press(Msg::Disk(DiskMsg::RemoveDrive(d.mount.clone())))
                     .padding([4.0, 10.0])
                     .style(skin::btn(s, BtnKind::Ghost)),
             );

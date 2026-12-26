@@ -1,6 +1,7 @@
 //! The compact Livestreams view.
 
 use super::*;
+use crate::gui::StreamerMsg;
 
 impl App {
     /// Picks one to three columns that are each at least the minimum column width wide; sizes rows to fit.
@@ -113,11 +114,11 @@ impl App {
         };
         let id = st.id;
         let name_color = if st.enabled { s.text } else { s.muted };
-        let shown_name = clip(&st.name, self.name_clip.round() as usize);
+        let shown_name = clip(&st.name, self.appearance.name_clip.round() as usize);
         let was_clipped = shown_name != st.name;
         let name_cell = container(
             button(iced::widget::text(shown_name).font(s.font).size(m.name).wrapping(Wrapping::None))
-                .on_press(Msg::StreamerSettings(Some(id)))
+                .on_press(Msg::Streamer(StreamerMsg::StreamerSettings(Some(id))))
                 .padding(0.0)
                 .width(Length::Fill)
                 .style(skin::name_btn(name_color)),
@@ -165,10 +166,10 @@ impl App {
             compact_chips(s, m, st, self.checking_paused(st), status, self.stall_count(id), self.shown_restarts(st), self.warns(id), self.openable_recording(id)),
             row![
                 toggler(st.enabled)
-                    .on_toggle(move |v| Msg::ToggleStreamer(id, v))
+                    .on_toggle(move |v| Msg::Streamer(StreamerMsg::ToggleStreamer(id, v)))
                     .size(m.toggler),
                 button(btn_label(&s, "x").size(m.info))
-                    .on_press(Msg::RemoveStreamer(id))
+                    .on_press(Msg::Streamer(StreamerMsg::RemoveStreamer(id)))
                     .padding(0.0)
                     .style(skin::bare_x(s)),
             ]

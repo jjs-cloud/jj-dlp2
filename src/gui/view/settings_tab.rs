@@ -4,6 +4,10 @@ use super::*;
 use crate::gui::update_panel::UpdaterMsg;
 use crate::gui::log_panel::LogMsg;
 use iced::widget::column;
+use crate::gui::LookMsg;
+use crate::gui::WindowMsg;
+use crate::gui::GeneralMsg;
+use crate::gui::SiteMsg;
 
 impl App {
     pub(super) fn settings_tab(&self, s: Skin) -> Element<'_, Msg> {
@@ -52,7 +56,7 @@ impl App {
         let options = self.settings_site_options();
         let selected = self.settings_site_choice(&options);
         let target = selected.as_ref().map(|o| o.target);
-        let picker = pick_list(options, selected, |o: SiteSelOption| Msg::PickSettingsSite(o.target))
+        let picker = pick_list(options, selected, |o: SiteSelOption| Msg::Site(SiteMsg::PickSettingsSite(o.target)))
             .placeholder("Site")
             .padding(8)
             .text_size(13)
@@ -127,22 +131,22 @@ impl App {
             muted(&s, "Global output folder, used by any site that has no output folder of its own."),
             row![
                 text_input(&self.default_out, &self.global_drafts.out)
-                    .on_input(Msg::GlobalOutEdit)
-                    .on_submit(Msg::GlobalOutSave)
+                    .on_input(|v| Msg::General(GeneralMsg::GlobalOutEdit(v)))
+                    .on_submit(Msg::General(GeneralMsg::GlobalOutSave))
                     .padding(8)
                     .style(skin::input(s)),
                 button(btn_label(&s, "Browse").size(13))
-                    .on_press(Msg::BrowseGlobalOut)
+                    .on_press(Msg::General(GeneralMsg::BrowseGlobalOut))
                     .padding([8.0, 16.0])
                     .style(skin::btn(s, BtnKind::Ghost)),
                 button(btn_label(&s, "Open").size(13))
-                    .on_press(Msg::OpenGlobalOut)
+                    .on_press(Msg::General(GeneralMsg::OpenGlobalOut))
                     .padding([8.0, 16.0])
                     .style(skin::btn(s, BtnKind::Ghost)),
                 button(btn_label(&s, "Save").size(13))
                     .on_press_maybe(
                         (self.global_drafts.out.trim() != self.settings.default_output_dir)
-                            .then_some(Msg::GlobalOutSave)
+                            .then_some(Msg::General(GeneralMsg::GlobalOutSave))
                     )
                     .padding([8.0, 16.0])
                     .style(skin::btn(s, BtnKind::Primary)),
@@ -160,20 +164,20 @@ impl App {
             t(&s, "Video player").size(13),
             muted(&s, crate::gui::VIDEO_PLAYER_NOTE),
             text_input(&crate::gui::player_hint(""), &self.global_drafts.video_player)
-                .on_input(Msg::GlobalVideoPlayerEdit)
-                .on_submit(Msg::GlobalPlayersSave)
+                .on_input(|v| Msg::General(GeneralMsg::GlobalVideoPlayerEdit(v)))
+                .on_submit(Msg::General(GeneralMsg::GlobalPlayersSave))
                 .padding(8)
                 .style(skin::input(s)),
             t(&s, "Image viewer").size(13),
             muted(&s, crate::gui::IMAGE_PLAYER_NOTE),
             row![
                 text_input(&crate::gui::player_hint(""), &self.global_drafts.image_player)
-                    .on_input(Msg::GlobalImagePlayerEdit)
-                    .on_submit(Msg::GlobalPlayersSave)
+                    .on_input(|v| Msg::General(GeneralMsg::GlobalImagePlayerEdit(v)))
+                    .on_submit(Msg::General(GeneralMsg::GlobalPlayersSave))
                     .padding(8)
                     .style(skin::input(s)),
                 button(btn_label(&s, "Save").size(13))
-                    .on_press_maybe(players_dirty.then_some(Msg::GlobalPlayersSave))
+                    .on_press_maybe(players_dirty.then_some(Msg::General(GeneralMsg::GlobalPlayersSave)))
                     .padding([8.0, 16.0])
                     .style(skin::btn(s, BtnKind::Primary)),
             ]
@@ -191,7 +195,7 @@ impl App {
                     on_change
                 )
                 .step(1.0_f32)
-                .on_release(Msg::SaveRowRange)
+                .on_release(Msg::Look(LookMsg::SaveRowRange))
                 .width(Length::Fill),
                 muted(&s, format!("{value:.0} px")).width(90),
             ]
@@ -203,10 +207,10 @@ impl App {
             slider(
                 prefs::COL_W_MIN_LIMIT..=prefs::COL_W_MAX_LIMIT,
                 self.appearance.compact_col_w,
-                Msg::SetCompactColWidth
+                |v| Msg::Look(LookMsg::SetCompactColWidth(v))
             )
             .step(10.0_f32)
-            .on_release(Msg::SaveCompactColWidth)
+            .on_release(Msg::Look(LookMsg::SaveCompactColWidth))
             .width(Length::Fill),
             muted(&s, format!("{:.0} px", self.appearance.compact_col_w)).width(90),
         ]
@@ -216,21 +220,21 @@ impl App {
             t(&s, "Name Length").size(13).width(150),
             slider(
                 prefs::NAME_CLIP_MIN_LIMIT..=prefs::NAME_CLIP_MAX_LIMIT,
-                self.name_clip,
-                Msg::SetNameClip
+                self.appearance.name_clip,
+                |v| Msg::Look(LookMsg::SetNameClip(v))
             )
             .step(1.0_f32)
-            .on_release(Msg::SaveNameClip)
+            .on_release(Msg::Look(LookMsg::SaveNameClip))
             .width(Length::Fill),
-            muted(&s, format!("{:.0} chars", self.name_clip)).width(90),
+            muted(&s, format!("{:.0} chars", self.appearance.name_clip)).width(90),
         ]
         .spacing(12)
         .align_y(Alignment::Center);
         let log_lines = row![
             t(&s, "Buffer Length").size(13).width(150),
-            slider(prefs::LOG_LINES_MIN_LIMIT..=prefs::LOG_LINES_MAX_LIMIT, self.log_panel.lines, Msg::SetLogLines)
+            slider(prefs::LOG_LINES_MIN_LIMIT..=prefs::LOG_LINES_MAX_LIMIT, self.log_panel.lines, |v| Msg::Look(LookMsg::SetLogLines(v)))
                 .step(100.0_f32)
-                .on_release(Msg::SaveLogLines)
+                .on_release(Msg::Look(LookMsg::SaveLogLines))
                 .width(Length::Fill),
             muted(&s, format!("{:.0} lines", self.log_panel.lines)).width(90),
         ]
@@ -241,10 +245,10 @@ impl App {
             slider(
                 prefs::COL_W_MIN_LIMIT..=prefs::COL_W_MAX_LIMIT,
                 self.appearance.full_col_w,
-                Msg::SetFullColWidth
+                |v| Msg::Look(LookMsg::SetFullColWidth(v))
             )
             .step(10.0_f32)
-            .on_release(Msg::SaveFullColWidth)
+            .on_release(Msg::Look(LookMsg::SaveFullColWidth))
             .width(Length::Fill),
             muted(&s, format!("{:.0} px", self.appearance.full_col_w)).width(90),
         ]
@@ -255,7 +259,7 @@ impl App {
                 self.section_title(s, "FULL VIEW"),
                 Space::new().width(Length::Fill),
                 button(t(&s, "Reset").size(12))
-                    .on_press(Msg::ResetFullView)
+                    .on_press(Msg::Look(LookMsg::ResetFullView))
                     .padding([5.0, 10.0])
                     .style(skin::btn(s, BtnKind::Ghost)),
             ]
@@ -266,13 +270,13 @@ impl App {
                 self.section_title(s, "COMPACT VIEW"),
                 Space::new().width(Length::Fill),
                 button(t(&s, "Reset").size(12))
-                    .on_press(Msg::ResetRowRange)
+                    .on_press(Msg::Look(LookMsg::ResetRowRange))
                     .padding([5.0, 10.0])
                     .style(skin::btn(s, BtnKind::Ghost)),
             ]
             .align_y(Alignment::Center),
-            row_size("Row Size Max", self.appearance.row_max, Msg::SetRowMax),
-            row_size("Row Size Min", self.appearance.row_min, Msg::SetRowMin),
+            row_size("Row Size Max", self.appearance.row_max, |v| Msg::Look(LookMsg::SetRowMax(v))),
+            row_size("Row Size Min", self.appearance.row_min, |v| Msg::Look(LookMsg::SetRowMin(v))),
             compact_col,
             name_clip,
         ]
@@ -333,14 +337,14 @@ impl App {
                 self.section_title(s, "WINDOW"),
                 Space::new().width(Length::Fill),
                 button(t(&s, "Reset").size(12))
-                    .on_press(Msg::ResetWindowSize)
+                    .on_press(Msg::Window(WindowMsg::ResetWindowSize))
                     .padding([5.0, 10.0])
                     .style(skin::btn(s, BtnKind::Ghost)),
             ]
             .align_y(Alignment::Center),
             toggler(self.display_prefs.remember_size)
                 .label("Remember window size")
-                .on_toggle(Msg::SetRememberSize)
+                .on_toggle(|v| Msg::Window(WindowMsg::SetRememberSize(v)))
                 .text_size(12),
             muted(&s, "Reopens at the size the window had when the app last closed. Reset restores the default size now."),
         ]
@@ -350,11 +354,11 @@ impl App {
             self.section_title(s, "CHECKING OUTLINE"),
             toggler(self.appearance.outline_streamers)
                 .label("Outline the streamer being checked")
-                .on_toggle(Msg::SetOutlineStreamers)
+                .on_toggle(|v| Msg::Look(LookMsg::SetOutlineStreamers(v)))
                 .text_size(12),
             toggler(self.appearance.outline_posts)
                 .label("Outline the account being checked on Posts")
-                .on_toggle(Msg::SetOutlinePosts)
+                .on_toggle(|v| Msg::Look(LookMsg::SetOutlinePosts(v)))
                 .text_size(12),
             muted(&s, "Pulses a border around the streamer or account the checker is on right now."),
         ]
@@ -364,15 +368,15 @@ impl App {
             self.section_title(s, "GRAPHICS"),
             toggler(self.display_prefs.animations)
                 .label("Enable animations")
-                .on_toggle(Msg::SetAnimations)
+                .on_toggle(|v| Msg::Window(WindowMsg::SetAnimations(v)))
                 .text_size(12),
             toggler(self.display_prefs.vsync)
                 .label("Enable vsync")
-                .on_toggle(Msg::SetVsync)
+                .on_toggle(|v| Msg::Window(WindowMsg::SetVsync(v)))
                 .text_size(12),
             toggler(self.display_prefs.antialiasing)
                 .label("Enable antialiasing")
-                .on_toggle(Msg::SetAntialiasing)
+                .on_toggle(|v| Msg::Window(WindowMsg::SetAntialiasing(v)))
                 .text_size(12),
             muted(&s, "Restart jj-dlp to apply vsync and antialiasing."),
         ]
@@ -382,11 +386,11 @@ impl App {
             self.section_title(s, "STARTUP"),
             toggler(self.settings.startup_delay.live)
                 .label("Delay checking livestreams on startup")
-                .on_toggle(Msg::SetDelayLive)
+                .on_toggle(|v| Msg::General(GeneralMsg::SetDelayLive(v)))
                 .text_size(12),
             toggler(self.settings.startup_delay.posts)
                 .label("Delay checking posts on startup")
-                .on_toggle(Msg::SetDelayPosts)
+                .on_toggle(|v| Msg::General(GeneralMsg::SetDelayPosts(v)))
                 .text_size(12),
             muted(&s, "Waits half of the check interval, then checks at a random time in the other half. Applies the next time jj-dlp starts."),
         ]
@@ -397,9 +401,9 @@ impl App {
         } else {
             row![
                 t(&s, "Scale").size(13).width(150),
-                slider(prefs::UI_SCALE_MIN..=prefs::UI_SCALE_MAX, self.appearance.ui_scale_draft, Msg::SetUiScale)
+                slider(prefs::UI_SCALE_MIN..=prefs::UI_SCALE_MAX, self.appearance.ui_scale_draft, |v| Msg::Look(LookMsg::SetUiScale(v)))
                     .step(0.05_f32)
-                    .on_release(Msg::ApplyUiScale)
+                    .on_release(Msg::Look(LookMsg::ApplyUiScale))
                     .width(Length::Fill),
                 muted(&s, format!("{:.0}%", self.appearance.ui_scale_draft * 100.0)).width(90),
             ]
@@ -412,14 +416,14 @@ impl App {
                 self.section_title(s, "DISPLAY"),
                 Space::new().width(Length::Fill),
                 button(t(&s, "Reset").size(12))
-                    .on_press(Msg::ResetUiScale)
+                    .on_press(Msg::Look(LookMsg::ResetUiScale))
                     .padding([5.0, 10.0])
                     .style(skin::btn(s, BtnKind::Ghost)),
             ]
             .align_y(Alignment::Center),
             toggler(self.appearance.ui_scale_auto)
                 .label("Automatic UI scale")
-                .on_toggle(Msg::SetUiScaleAuto)
+                .on_toggle(|v| Msg::Look(LookMsg::SetUiScaleAuto(v)))
                 .text_size(12),
             ui_scale_row,
             muted(&s, "Scales the whole window. Automatic sizes it for the monitor the window opens on."),

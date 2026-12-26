@@ -1,6 +1,7 @@
 //! Enforces the dependency rules of `docs/ARCHITECTURE.md`: who may name whom through `crate::`.
 //!
-//! Test modules are not checked. A failure means a change added a dependency that points the wrong way;
+//! Test modules are not checked: those written inline at the end of a file, and files named `tests.rs`
+//! or `e2e.rs`, which hold a module declared with `#[cfg(test)]`. A failure means a change added a dependency that points the wrong way;
 //! move the shared piece down a layer or pass it in from above instead of editing the rules.
 
 use std::path::{Path, PathBuf};
@@ -38,12 +39,16 @@ fn forbidden(owner: &str) -> Vec<&'static str> {
     out
 }
 
+fn is_test_file(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name == "tests.rs" || name == "e2e.rs")
+}
+
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).expect("source folder").flatten() {
         let path = entry.path();
         if path.is_dir() {
             rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
+        } else if path.extension().is_some_and(|e| e == "rs") && !is_test_file(&path) {
             out.push(path);
         }
     }

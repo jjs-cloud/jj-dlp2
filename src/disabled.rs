@@ -1,6 +1,6 @@
 //! The switched-off sites, read at launch from `disabled_sites.json` in the config folder and changed from Settings > General.
 
-use crate::api::SiteKey;
+use crate::api::{Settings, Site, SiteKey};
 use crate::settings::config_dir;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -146,6 +146,40 @@ pub fn set_posts(key: SiteKey, off: bool) -> std::io::Result<()> {
     let mut g = state().write().unwrap_or_else(|e| e.into_inner());
     g.set_posts(key, off);
     save(&g)
+}
+
+/// Whether a saved livestream site is switched off.
+pub trait SiteSwitch {
+    /// True when this is a built-in site switched off in `disabled_sites.json`.
+    fn is_disabled(&self) -> bool;
+}
+
+impl SiteSwitch for Site {
+    fn is_disabled(&self) -> bool {
+        self.key().is_some_and(live)
+    }
+}
+
+/// Hides the switched-off livestream sites from a copy of the settings.
+pub trait SettingsSwitch {
+    /// Removes the switched-off livestream sites and their streamers.
+    fn strip_disabled(&mut self);
+    /// A copy without the switched-off livestream sites and their streamers.
+    fn without_disabled(&self) -> Settings;
+}
+
+impl SettingsSwitch for Settings {
+    fn strip_disabled(&mut self) {
+        self.sites.retain(|s| !s.is_disabled());
+        let sites = &self.sites;
+        self.streamers.retain(|st| sites.iter().any(|s| s.id == st.site_id));
+    }
+
+    fn without_disabled(&self) -> Settings {
+        let mut s = self.clone();
+        s.strip_disabled();
+        s
+    }
 }
 
 #[cfg(test)]

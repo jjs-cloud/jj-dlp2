@@ -2,6 +2,7 @@
 
 use super::*;
 use iced::widget::column;
+use crate::gui::StreamerMsg;
 
 impl App {
     /// The popup that picks one streamer's check priority, over a dimmed page.
@@ -13,7 +14,7 @@ impl App {
             let kind = if c.priority == st.options.priority { BtnKind::Primary } else { BtnKind::Ghost };
             options = options.push(
                 button(btn_label(&s, c.to_string()).size(13))
-                    .on_press(Msg::SetStreamerPriority(id, c.priority))
+                    .on_press(Msg::Streamer(StreamerMsg::SetStreamerPriority(id, c.priority)))
                     .width(Length::Fill)
                     .padding([6.0, 12.0])
                     .style(skin::btn(s, kind)),
@@ -23,7 +24,7 @@ impl App {
             iced::widget::text(format!("{} Check frequency", clip(&st.name, 30))).font(s.font).size(18).color(s.accent2),
             Space::new().width(Length::Fill),
             button(btn_label(&s, "X").size(13))
-                .on_press(Msg::PriorityMenu(None))
+                .on_press(Msg::Streamer(StreamerMsg::PriorityMenu(None)))
                 .padding([4.0, 10.0])
                 .style(skin::btn(s, BtnKind::Ghost)),
         ]
@@ -38,7 +39,7 @@ impl App {
             ..Default::default()
         };
         let backdrop = container(opaque(card)).padding(40.0).center_x(Length::Fill).center_y(Length::Fill).style(dim);
-        opaque(mouse_area(backdrop).on_press(Msg::PriorityMenu(None)))
+        opaque(mouse_area(backdrop).on_press(Msg::Streamer(StreamerMsg::PriorityMenu(None))))
     }
 
     /// The popup with one streamer's settings, over a dimmed page.
@@ -52,7 +53,7 @@ impl App {
             iced::widget::text(format!("{} Settings", clip(title, 30))).font(s.font).size(18).color(s.accent2),
             Space::new().width(Length::Fill),
             button(btn_label(&s, "X").size(13))
-                .on_press(Msg::StreamerSettings(None))
+                .on_press(Msg::Streamer(StreamerMsg::StreamerSettings(None)))
                 .padding([4.0, 10.0])
                 .style(skin::btn(s, BtnKind::Ghost)),
         ]
@@ -68,7 +69,7 @@ impl App {
             ..Default::default()
         };
         let backdrop = container(opaque(card)).padding(40.0).center_x(Length::Fill).center_y(Length::Fill).style(dim);
-        opaque(mouse_area(backdrop).on_press(Msg::StreamerSettings(None)))
+        opaque(mouse_area(backdrop).on_press(Msg::Streamer(StreamerMsg::StreamerSettings(None))))
     }
 
     pub(super) fn streamer_settings_panel<'a>(&'a self, s: Skin, st: &'a Streamer) -> Element<'a, Msg> {
@@ -85,7 +86,7 @@ impl App {
         let toggle = |label: &'static str, on: bool, f: fn(bool) -> StreamerField| {
             toggler(on)
                 .label(label)
-                .on_toggle(move |v| Msg::StreamerEdit(id, f(v)))
+                .on_toggle(move |v| Msg::Streamer(StreamerMsg::StreamerEdit(id, f(v))))
                 .text_size(12)
         };
         let inherit_choices = |inherited: bool| {
@@ -98,7 +99,7 @@ impl App {
         let inherit_pick = |inherited: bool, current: Option<bool>, f: fn(Option<bool>) -> StreamerField| {
             let choices = inherit_choices(inherited);
             let selected = choices.iter().find(|c| c.value == current).cloned();
-            pick_list(choices, selected, move |c: NotifyChoice| Msg::StreamerEdit(id, f(c.value)))
+            pick_list(choices, selected, move |c: NotifyChoice| Msg::Streamer(StreamerMsg::StreamerEdit(id, f(c.value))))
                 .padding(5)
                 .text_size(13)
                 .width(Length::Fill)
@@ -135,7 +136,7 @@ impl App {
                 labeled(
                     "Display Name",
                     text_input("Defaults to the username", &d.name)
-                        .on_input(move |v| Msg::StreamerEdit(id, StreamerField::Name(v)))
+                        .on_input(move |v| Msg::Streamer(StreamerMsg::StreamerEdit(id, StreamerField::Name(v))))
                         .padding(5)
                         .size(13)
                         .style(skin::input(s))
@@ -147,7 +148,7 @@ impl App {
                 labeled(
                     "Check frequency",
                     pick_list(priority_choices_list, priority_selected, move |c: PriorityChoice| {
-                        Msg::StreamerEdit(id, StreamerField::Priority(c.priority))
+                        Msg::Streamer(StreamerMsg::StreamerEdit(id, StreamerField::Priority(c.priority)))
                     })
                     .padding(5)
                     .text_size(13)
@@ -164,10 +165,10 @@ impl App {
             cell(
                 labeled(
                     "Subfolders",
-                    pick_list(layout_choices, layout_selected, move |c: LayoutChoice| Msg::StreamerEdit(
+                    pick_list(layout_choices, layout_selected, move |c: LayoutChoice| Msg::Streamer(StreamerMsg::StreamerEdit(
                         id,
                         StreamerField::FolderLayout(c.value)
-                    ))
+                    )))
                     .padding(5)
                     .text_size(13)
                     .width(Length::Fill)
@@ -205,7 +206,7 @@ impl App {
                 labeled(
                     "Split the recording after (minutes)",
                     text_input(&split_hint, &d.split_minutes)
-                        .on_input(move |v| Msg::StreamerEdit(id, StreamerField::SplitMinutes(v)))
+                        .on_input(move |v| Msg::Streamer(StreamerMsg::StreamerEdit(id, StreamerField::SplitMinutes(v))))
                         .padding(5)
                         .size(13)
                         .style(skin::input_required(s, split_invalid))
@@ -248,7 +249,7 @@ impl App {
             "yt-dlp recorder arguments",
             row![
                 text_input(recorder_hint, &d.recorder_args)
-                    .on_input(move |v| Msg::StreamerEdit(id, StreamerField::RecorderArgs(v)))
+                    .on_input(move |v| Msg::Streamer(StreamerMsg::StreamerEdit(id, StreamerField::RecorderArgs(v))))
                     .padding(5)
                     .size(13)
                     .style(skin::input(s))
@@ -269,7 +270,7 @@ impl App {
                 toggler(d.intro_split && d.intro_enabled)
                     .label("Split the intro into its own file instead of waiting")
                     .on_toggle_maybe(
-                        d.intro_enabled.then(|| move |v: bool| Msg::StreamerEdit(id, StreamerField::IntroSplit(v)))
+                        d.intro_enabled.then(|| move |v: bool| Msg::Streamer(StreamerMsg::StreamerEdit(id, StreamerField::IntroSplit(v))))
                     )
                     .text_size(12),
             ]
@@ -279,7 +280,7 @@ impl App {
                     labeled(
                         "Delay starting the recording by (minutes)",
                         text_input("", &d.intro_minutes)
-                            .on_input(move |v| Msg::StreamerEdit(id, StreamerField::IntroMinutes(v)))
+                            .on_input(move |v| Msg::Streamer(StreamerMsg::StreamerEdit(id, StreamerField::IntroMinutes(v))))
                             .padding(5)
                             .size(13)
                             .style(skin::input_required(s, d.intro_invalid()))
@@ -301,7 +302,7 @@ impl App {
         let mut actions: Row<'a, Msg> = row![
             toggle("Pause checking", d.pause_checking, StreamerField::PauseChecking),
             button(btn_label(&s, "Skip this stream").size(13))
-                .on_press_maybe(can_skip.then_some(Msg::SkipStream(id)))
+                .on_press_maybe(can_skip.then_some(Msg::Streamer(StreamerMsg::SkipStream(id))))
                 .padding([5.0, 12.0])
                 .style(skin::btn(s, BtnKind::Ghost)),
             Space::new().width(Length::Fill)
@@ -314,19 +315,19 @@ impl App {
         actions = actions
             .push(
                 button(btn_label(&s, "Save changes").size(13))
-                    .on_press_maybe((dirty && valid).then_some(Msg::SaveStreamer(id)))
+                    .on_press_maybe((dirty && valid).then_some(Msg::Streamer(StreamerMsg::SaveStreamer(id))))
                     .padding([5.0, 12.0])
                     .style(skin::btn(s, BtnKind::Primary)),
             )
             .push(
                 button(t(&s, "Revert").size(13))
-                    .on_press_maybe(dirty.then_some(Msg::RevertStreamer(id)))
+                    .on_press_maybe(dirty.then_some(Msg::Streamer(StreamerMsg::RevertStreamer(id))))
                     .padding([5.0, 12.0])
                     .style(skin::btn(s, BtnKind::Ghost)),
             )
             .push(
                 button(t(&s, "Defaults").size(13))
-                    .on_press(Msg::DefaultsStreamer(id))
+                    .on_press(Msg::Streamer(StreamerMsg::DefaultsStreamer(id)))
                     .padding([5.0, 12.0])
                     .style(skin::btn(s, BtnKind::Ghost)),
             );
@@ -354,7 +355,7 @@ impl App {
         let is_open = |t: PickerTarget| self.schedule_picker == Some((id, t));
         let field_btn = |label: String, target: PickerTarget, bad: bool| {
             button(btn_label(&s, label).size(13))
-                .on_press(Msg::OpenSchedulePicker(id, target))
+                .on_press(Msg::Streamer(StreamerMsg::OpenSchedulePicker(id, target)))
                 .padding([5.0, 10.0])
                 .style(skin::btn(s, if bad { BtnKind::Danger } else { BtnKind::Ghost }))
         };
@@ -369,8 +370,8 @@ impl App {
                 is_open(target),
                 Date::from(shown),
                 field_btn(label, target, bad),
-                Msg::CloseSchedulePicker,
-                move |picked: Date| Msg::SchedulePicked(id, make(NaiveDate::from(picked))),
+                Msg::Streamer(StreamerMsg::CloseSchedulePicker),
+                move |picked: Date| Msg::Streamer(StreamerMsg::SchedulePicked(id, make(NaiveDate::from(picked)))),
             )
             .into()
         };
@@ -396,7 +397,7 @@ impl App {
             let minute = cur.map_or(0, |c| c.minute());
             let set = move |h12: u32, minute: u32, pm: bool| {
                 let time = NaiveTime::from_hms_opt(h12 % 12 + if pm { 12 } else { 0 }, minute, 0).unwrap_or(NaiveTime::MIN);
-                Msg::StreamerEdit(id, make(time))
+                Msg::Streamer(StreamerMsg::StreamerEdit(id, make(time)))
             };
             let blank = cur.is_none();
             let hour_text = if blank { "--".to_string() } else { h12.to_string() };
@@ -416,10 +417,10 @@ impl App {
         let header = row![
             toggler(sc.enabled)
                 .label("Schedule")
-                .on_toggle(move |v| Msg::StreamerEdit(id, StreamerField::ScheduleEnabled(v)))
+                .on_toggle(move |v| Msg::Streamer(StreamerMsg::StreamerEdit(id, StreamerField::ScheduleEnabled(v))))
                 .text_size(12),
             pick_list(ScheduleMode::ALL, Some(sc.mode), move |m: ScheduleMode| {
-                Msg::StreamerEdit(id, StreamerField::ScheduleMode(m))
+                Msg::Streamer(StreamerMsg::StreamerEdit(id, StreamerField::ScheduleMode(m)))
             })
             .padding(5)
             .text_size(13),
@@ -459,7 +460,7 @@ impl App {
                     let on = sc.days[i];
                     days = days.push(
                         button(btn_label(&s, name).size(12))
-                            .on_press(Msg::StreamerEdit(id, StreamerField::ScheduleDay(i, !on)))
+                            .on_press(Msg::Streamer(StreamerMsg::StreamerEdit(id, StreamerField::ScheduleDay(i, !on))))
                             .padding([4.0, 8.0])
                             .style(skin::btn(s, if on { BtnKind::TabActive } else { BtnKind::Ghost })),
                     );

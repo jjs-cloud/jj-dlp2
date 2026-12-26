@@ -87,8 +87,8 @@ impl Policy {
         };
         s.enabled = enabled;
         if !enabled {
-            self.restarts.stopping(id);
-            self.gate.take_held(id);
+            self.chips.restarts.stopping(id);
+            self.notifier.gate.take_held(id);
         } else if self.live.unskip(id) {
             self.flush_live();
         }
@@ -150,9 +150,7 @@ impl Policy {
                 self.emit_live();
                 self.emit_skips();
                 self.emit_last_live();
-                self.emit_restarts();
-                self.emit_warnings();
-                self.emit_stalls();
+                self.emit_chips();
                 self.emit(PolicyEvent::Web(self.web_server.status.clone()));
                 if let Some(a) = &self.updater.available {
                     self.emit(PolicyEvent::Update(UpdateEvent::Available { version: a.version.clone(), is_rc: a.is_rc }));
@@ -329,28 +327,13 @@ impl Policy {
             }
             PolicyCommand::Recheck => self.engine.send(Command::Recheck),
             PolicyCommand::ClearWarnings => {
-                self.restarts.clear();
-                self.flush_restarts();
-                self.warnings.clear();
-                self.flush_warnings();
-                self.stall.chips.clear();
-                self.flush_stalls();
+                self.chips.clear();
+                self.flush_chips();
             }
-            PolicyCommand::DismissWarning(id, chip) => match chip {
-                WarningChip::Restarted => {
-                    self.restarts.clear_one(id);
-                    self.flush_restarts();
-                }
-                WarningChip::Interrupt | WarningChip::Error => {
-                    let kind = if chip == WarningChip::Interrupt { warnings::WarnKind::Interrupt } else { warnings::WarnKind::Error };
-                    self.warnings.clear_kind(id, kind);
-                    self.flush_warnings();
-                }
-                WarningChip::Stalled => {
-                    self.stall.chips.clear_one(id);
-                    self.flush_stalls();
-                }
-            },
+            PolicyCommand::DismissWarning(id, chip) => {
+                self.chips.dismiss(id, chip);
+                self.flush_chips();
+            }
             PolicyCommand::CheckForUpdate => self.run_check(true),
             PolicyCommand::InstallUpdate => self.install_update(),
             PolicyCommand::DiscardBrokenConfig => {

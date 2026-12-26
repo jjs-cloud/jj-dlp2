@@ -10,6 +10,8 @@ use crate::posts::PostSite;
 use iced::alignment::Horizontal;
 use iced::widget::{Column, Space, button, column, container, pick_list, row, scrollable, text_input, toggler};
 use iced::{Alignment, Element, Length, Padding};
+use crate::gui::GeneralMsg;
+use crate::gui::SiteMsg;
 
 const NAME_W: f32 = 100.0;
 const COL_W: f32 = 80.0;
@@ -100,7 +102,7 @@ impl App {
         let cell = |e: Element<'a, Msg>, w: Length| -> Element<'a, Msg> { container(e).width(w).into() };
         let field = |placeholder: &str, value: &'a str, f: fn(String) -> DraftField, enabled: bool| -> Element<'a, Msg> {
             text_input(placeholder, value)
-                .on_input_maybe(enabled.then(|| move |v: String| Msg::Draft(id, f(v))))
+                .on_input_maybe(enabled.then(|| move |v: String| Msg::Site(SiteMsg::Draft(id, f(v)))))
                 .padding(5)
                 .size(13)
                 .style(skin::input(s))
@@ -109,7 +111,7 @@ impl App {
         let toggle = |label: &'static str, on: bool, enabled: bool, f: fn(bool) -> DraftField| -> Element<'a, Msg> {
             toggler(on && enabled)
                 .label(label)
-                .on_toggle_maybe(enabled.then(|| move |v: bool| Msg::Draft(id, f(v))))
+                .on_toggle_maybe(enabled.then(|| move |v: bool| Msg::Site(SiteMsg::Draft(id, f(v)))))
                 .text_size(12)
                 .into()
         };
@@ -122,14 +124,14 @@ impl App {
         let topic_on = notify_on && d.notify_ntfy;
 
         let topic_input = text_input(if topic_on { global_topic } else { "" }, &d.ntfy_topic)
-            .on_input_maybe(topic_on.then(|| move |v: String| Msg::Draft(id, DraftField::NtfyTopic(v))))
+            .on_input_maybe(topic_on.then(|| move |v: String| Msg::Site(SiteMsg::Draft(id, DraftField::NtfyTopic(v)))))
             .padding(5)
             .size(13)
             .style(skin::input_required(s, topic_on && !d.ntfy_ok(global_topic)));
         let topic_row = row![
             topic_input,
             button(btn_label(&s, "Randomize").size(12))
-                .on_press_maybe(topic_on.then(|| Msg::Draft(id, DraftField::NtfyTopic(notify::random_topic()))))
+                .on_press_maybe(topic_on.then(|| Msg::Site(SiteMsg::Draft(id, DraftField::NtfyTopic(notify::random_topic())))))
                 .padding([5.0, 10.0])
                 .style(skin::btn(s, BtnKind::Ghost)),
         ]
@@ -139,17 +141,17 @@ impl App {
         let channels = row![
             toggler(d.notify && !no_notify)
                 .label(format!("Enable Notifications for {} Livestreams", site.name))
-                .on_toggle_maybe((!no_notify).then(|| move |v: bool| Msg::Draft(id, DraftField::Notify(v))))
+                .on_toggle_maybe((!no_notify).then(|| move |v: bool| Msg::Site(SiteMsg::Draft(id, DraftField::Notify(v)))))
                 .text_size(12),
             toggler(d.warnings_enabled && !no_warn)
                 .label(format!("Enable Warnings for {} Livestreams", site.name))
-                .on_toggle_maybe((!no_warn).then(|| move |v: bool| Msg::Draft(id, DraftField::WarningsEnabled(v))))
+                .on_toggle_maybe((!no_warn).then(|| move |v: bool| Msg::Site(SiteMsg::Draft(id, DraftField::WarningsEnabled(v)))))
                 .text_size(12),
             toggle("Desktop Notifications", d.notify_desktop, notify_on, DraftField::NotifyDesktop),
             toggle("Mobile Notifications (ntfy)", d.notify_ntfy, notify_on, DraftField::NotifyNtfy),
             Space::new().width(Length::Fill),
             button(t(&s, "Send test").size(12))
-                .on_press_maybe(can_test.then_some(Msg::TestNotify(id)))
+                .on_press_maybe(can_test.then_some(Msg::Site(SiteMsg::TestNotify(id))))
                 .padding([5.0, 10.0])
                 .style(skin::btn(s, BtnKind::Ghost)),
         ]
@@ -183,7 +185,7 @@ impl App {
 
         let output_on = d.forward_output && !parsing_off;
         let matrix_cell = |on: bool, enabled: bool, f: fn(bool) -> DraftField| -> Element<'a, Msg> {
-            container(toggler(on && enabled).on_toggle_maybe(enabled.then(|| move |v: bool| Msg::Draft(id, f(v)))))
+            container(toggler(on && enabled).on_toggle_maybe(enabled.then(|| move |v: bool| Msg::Site(SiteMsg::Draft(id, f(v))))))
                 .width(COL_W)
                 .align_x(Horizontal::Center)
                 .into()
@@ -302,7 +304,7 @@ impl App {
         let error_on = d.errors_active(parsing_off);
         let pattern_field = |label: &'static str, value: &'a str, on: bool, f: fn(String) -> DraftField| -> Element<'a, Msg> {
             let input = text_input("", if on { value } else { "" })
-                .on_input_maybe(on.then(|| move |v: String| Msg::Draft(id, f(v))))
+                .on_input_maybe(on.then(|| move |v: String| Msg::Site(SiteMsg::Draft(id, f(v)))))
                 .padding(5)
                 .size(13)
                 .style(skin::input_required(s, on && value.trim().is_empty()));
@@ -326,15 +328,15 @@ impl App {
             Space::new().width(Length::Fill),
             if dirty { chip(s, "unsaved changes", s.warn) } else { Space::new().into() },
             button(btn_label(&s, "Save changes").size(13))
-                .on_press_maybe((dirty && valid).then_some(Msg::SaveSite(id)))
+                .on_press_maybe((dirty && valid).then_some(Msg::Site(SiteMsg::SaveSite(id))))
                 .padding([5.0, 12.0])
                 .style(skin::btn(s, BtnKind::Primary)),
             button(t(&s, "Revert").size(13))
-                .on_press_maybe(dirty.then_some(Msg::RevertSite(id)))
+                .on_press_maybe(dirty.then_some(Msg::Site(SiteMsg::RevertSite(id))))
                 .padding([5.0, 12.0])
                 .style(skin::btn(s, BtnKind::Ghost)),
             button(t(&s, "Defaults").size(13))
-                .on_press(Msg::DefaultsNotify(id))
+                .on_press(Msg::Site(SiteMsg::DefaultsNotify(id)))
                 .padding([5.0, 12.0])
                 .style(skin::btn(s, BtnKind::Ghost)),
         ]
@@ -444,11 +446,11 @@ impl App {
             self.section_title(s, "GLOBAL"),
             toggler(g.disable_notifications)
                 .label("Disable all notifications globally")
-                .on_toggle(Msg::SetDisableNotifications)
+                .on_toggle(|v| Msg::General(GeneralMsg::SetDisableNotifications(v)))
                 .text_size(12),
             toggler(g.disable_warnings)
                 .label("Disable all warnings globally")
-                .on_toggle(Msg::SetDisableWarnings)
+                .on_toggle(|v| Msg::General(GeneralMsg::SetDisableWarnings(v)))
                 .text_size(12),
             muted(&s, "These override every site's own settings without changing them."),
         ]
@@ -457,20 +459,20 @@ impl App {
             muted(&s, "Global ntfy topic"),
             row![
                 text_input("", &self.global_drafts.ntfy)
-                    .on_input(Msg::GlobalNtfyEdit)
-                    .on_submit(Msg::GlobalNtfySave)
+                    .on_input(|v| Msg::General(GeneralMsg::GlobalNtfyEdit(v)))
+                    .on_submit(Msg::General(GeneralMsg::GlobalNtfySave))
                     .padding(8)
                     .style(skin::input_required(s, !topic_ok)),
                 button(btn_label(&s, "Randomize").size(13))
-                    .on_press(Msg::GlobalNtfyRandomize)
+                    .on_press(Msg::General(GeneralMsg::GlobalNtfyRandomize))
                     .padding([8.0, 16.0])
                     .style(skin::btn(s, BtnKind::Ghost)),
                 button(btn_label(&s, "Revert").size(13))
-                    .on_press_maybe(dirty.then_some(Msg::GlobalNtfyRevert))
+                    .on_press_maybe(dirty.then_some(Msg::General(GeneralMsg::GlobalNtfyRevert)))
                     .padding([8.0, 16.0])
                     .style(skin::btn(s, BtnKind::Ghost)),
                 button(btn_label(&s, "Save").size(13))
-                    .on_press_maybe((dirty && topic_ok).then_some(Msg::GlobalNtfySave))
+                    .on_press_maybe((dirty && topic_ok).then_some(Msg::General(GeneralMsg::GlobalNtfySave)))
                     .padding([8.0, 16.0])
                     .style(skin::btn(s, BtnKind::Primary)),
             ]

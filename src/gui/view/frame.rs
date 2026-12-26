@@ -3,6 +3,7 @@
 use super::*;
 use crate::gui::update_panel::UpdaterMsg;
 use iced::widget::column;
+use crate::gui::LookMsg;
 
 impl App {
     /// The "What's new" window: the full changelog over a dimmed page.
@@ -96,7 +97,7 @@ impl App {
         if let Some(disks) = self.disk_chips(s) {
             right = right.push(disks);
         }
-        let right = right.push(pick_list(ThemeKind::ALL, Some(self.kind), Msg::ThemeChosen).padding(8));
+        let right = right.push(pick_list(ThemeKind::ALL, Some(self.kind), |v| Msg::Look(LookMsg::ThemeChosen(v))).padding(8));
         container(
             row![title, chips, Space::new().width(Length::Fill), right]
                 .spacing(18)

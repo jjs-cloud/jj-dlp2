@@ -2,6 +2,8 @@
 
 use super::*;
 use iced::widget::column;
+use crate::gui::SiteMsg;
+use crate::gui::StreamerMsg;
 
 impl App {
     /// Whether checking is off for the streamer: switched off, paused itself, or its site is paused.
@@ -173,16 +175,16 @@ impl App {
         let pulsing = self.settings.streamers.is_empty();
         let (calm, glow) = (skin::input(s), skin::input_pulse(s, self.pulse()));
         row![
-            pick_list(choices, selected, |o: SiteOption| Msg::PickStreamerSite(o.target)).placeholder("Site").padding(8).text_size(13).width(150),
+            pick_list(choices, selected, |o: SiteOption| Msg::Streamer(StreamerMsg::PickStreamerSite(o.target))).placeholder("Site").padding(8).text_size(13).width(150),
             text_input("Streamer username", &self.new_streamer)
                 .id(crate::gui::username_input_id())
-                .on_input(Msg::NewStreamerUsername)
-                .on_submit(Msg::AddStreamer)
+                .on_input(|v| Msg::Streamer(StreamerMsg::NewStreamerUsername(v)))
+                .on_submit(Msg::Streamer(StreamerMsg::AddStreamer))
                 .padding(8)
                 .width(Length::Fill)
                 .style(move |th, st| if pulsing { glow(th, st) } else { calm(th, st) }),
             button(btn_label(&s, "Add streamer").size(13).width(Length::Fill).align_x(Alignment::Center))
-                .on_press(Msg::AddStreamer)
+                .on_press(Msg::Streamer(StreamerMsg::AddStreamer))
                 .padding([8.0, 14.0])
                 .width(STREAMER_BTN_W)
                 .style(skin::btn(s, BtnKind::Primary)),
@@ -243,7 +245,7 @@ impl App {
         }
         let arrow = |label: &'static str, other: Option<SiteId>| {
             button(btn_label(&s, label).size(11))
-                .on_press_maybe(other.map(|o| Msg::SwapSites(site.id, o)))
+                .on_press_maybe(other.map(|o| Msg::Site(SiteMsg::SwapSites(site.id, o))))
                 .padding([2.0, 6.0])
                 .style(skin::btn(s, BtnKind::Ghost))
         };
@@ -362,7 +364,7 @@ impl App {
             chips,
             toggler(st.enabled)
                 .label("Record")
-                .on_toggle(move |v| Msg::ToggleStreamer(id, v))
+                .on_toggle(move |v| Msg::Streamer(StreamerMsg::ToggleStreamer(id, v)))
                 .text_size(12),
             Row::new()
                 .spacing(4)
@@ -371,14 +373,14 @@ impl App {
                     let site = self.settings.sites.iter().find(|x| x.id == st.site_id);
                     let secs = site.map_or(LIVE_INTERVAL_DEFAULTS[st.options.priority.rank()], |x| x.interval_for(st.options.priority));
                     button(btn_label(&s, interval_short(secs)).size(12).width(Length::Fill).align_x(iced::alignment::Horizontal::Center))
-                        .on_press(Msg::PriorityMenu(Some(id)))
+                        .on_press(Msg::Streamer(StreamerMsg::PriorityMenu(Some(id))))
                         .width(Length::Fixed(36.0))
                         .padding([5.0, 3.0])
                         .style(skin::waiting_btn(s, self.waiting_on(st).map(|_| ph), skin::btn(s, BtnKind::Ghost)))
                 })
                 .push(
                     button(btn_label(&s, "Settings").size(12))
-                        .on_press(Msg::StreamerSettings(Some(id)))
+                        .on_press(Msg::Streamer(StreamerMsg::StreamerSettings(Some(id))))
                         .padding([5.0, 10.0])
                         .style({
                             let base = skin::btn(s, BtnKind::Ghost);
@@ -394,7 +396,7 @@ impl App {
                 )
                 .push(
                     button(t(&s, "Remove").size(12))
-                        .on_press(Msg::RemoveStreamer(id))
+                        .on_press(Msg::Streamer(StreamerMsg::RemoveStreamer(id)))
                         .padding([5.0, 10.0])
                         .style(skin::btn(s, BtnKind::Danger)),
                 ),

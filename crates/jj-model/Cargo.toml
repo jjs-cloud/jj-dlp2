@@ -1,0 +1,15 @@
+[package]
+name = "jj-model"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[dependencies]
+jj-core = { path = "../jj-core" }
+chrono = { version = "0.4.44", default-features = false, features = ["clock", "serde"] }
+serde = { version = "1.0.229", features = ["derive"] }
+tokio = { version = "1.54.1", features = ["sync"] }
+
+[dev-dependencies]
+serde_json = "1.0.154"

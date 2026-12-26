@@ -1,0 +1,518 @@
+use super::*;
+use super::backfill::{backfill_live, backfill_posts};
+use crate::api::CheckEvery;
+
+fn site(name: &str) -> Site {
+    let mut s = new_site(Preset::Blank).into_site(1);
+    s.name = name.into();
+    s.site_key = key_for_name(name);
+    s
+}
+
+fn settings_with(sites: Vec<Site>) -> Settings {
+    Settings { next_id: 10, default_output_dir: "x".into(), max_recordings: None, notifications: Default::default(), web: Default::default(), startup_delay: Default::default(), players: Default::default(), log_new: false, sites, streamers: Vec::new() }
+}
+
+#[test]
+fn table_revs_are_within_current_rev() {
+    assert!(RESETS.iter().all(|r| r.rev > 1 && r.rev <= CONFIG_REV));
+}
+
+#[test]
+fn site_filter_is_only_used_on_site_fields() {
+    assert!(RESETS.iter().all(|r| r.site.is_none() || matches!(r.key, Key::Live(_) | Key::Posts(_) | Key::Disabled(_))));
+}
+
+#[test]
+fn always_changes_value_and_skips_when_equal() {
+    let mut v = Some(30u64);
+    assert!(reset_field(&mut v, None, &When::Always).is_some());
+    assert_eq!(v, None);
+    assert!(reset_field(&mut v, None, &When::Always).is_none());
+}
+
+#[test]
+fn if_equals_only_matches_old_value() {
+    let mut v = Some(30u64);
+    assert!(reset_field(&mut v, None, &When::IfEquals(Val::Num(45))).is_none());
+    assert_eq!(v, Some(30));
+    assert!(reset_field(&mut v, None, &When::IfEquals(Val::Num(30))).is_some());
+    assert_eq!(v, None);
+}
+
+#[test]
+fn unset_matches_blank_fields() {
+    let mut v: Option<u64> = None;
+    assert!(reset_field(&mut v, Some(5), &When::IfEquals(Val::Unset)).is_some());
+    assert_eq!(v, Some(5));
+}
+
+#[test]
+fn preset_reset_reapplies_preset_and_skips_custom_sites() {
+    let mut twitch = site("Twitch");
+    twitch.tools.checker_args = "custom".into();
+    let mut mine = site("Mine");
+    mine.tools.checker_args = "custom".into();
+    let mut s = settings_with(vec![twitch, mine]);
+    let r = Reset::always(2, Key::Live(LiveField::CheckerArgs));
+    let log = reset_settings(&mut s, &[&r]);
+    assert_eq!(s.sites[0].tools.checker_args, new_site(Preset::Twitch).checker_args);
+    assert_eq!(s.sites[1].tools.checker_args, "custom");
+    assert_eq!(log.len(), 1);
+}
+
+#[test]
+fn site_fields_reset_to_fallback_for_every_site() {
+    let mut a = site("A");
+    a.tools.exe_path = "a-exe".into();
+    let mut b = site("B");
+    b.tools.exe_path = "b-exe".into();
+    let mut s = settings_with(vec![a, b]);
+    let r = Reset::if_equals(2, Key::Live(LiveField::ExePath), Val::Text("a-exe"));
+    reset_settings(&mut s, &[&r]);
+    assert_eq!(s.sites[0].tools.exe_path, "");
+    assert_eq!(s.sites[1].tools.exe_path, "b-exe");
+}
+
+#[test]
+fn live_site_filter_only_touches_the_keyed_site_even_when_renamed() {
+    let mut twitch = site("Twitch");
+    twitch.tools.exe_path = "x".into();
+    let mut renamed = site("My Twitch");
+    renamed.site_key = SiteKey::Twitch.slug().into();
+    renamed.tools.exe_path = "x".into();
+    let mut kick = site("Kick");
+    kick.tools.exe_path = "x".into();
+    let mut custom = site("Twitch clone");
+    custom.tools.exe_path = "x".into();
+    let mut s = settings_with(vec![twitch, renamed, kick, custom]);
+    let r = Reset::always(2, Key::Live(LiveField::ExePath)).site(SiteKey::Twitch);
+    let log = reset_settings(&mut s, &[&r]);
+    let paths: Vec<_> = s.sites.iter().map(|x| x.tools.exe_path.as_str()).collect();
+    assert_eq!(paths, vec!["", "", "x", "x"]);
+    assert_eq!(log.len(), 2);
+}
+
+fn post_site(name: &str) -> PostSite {
+    PostSite { name: name.into(), site_key: posts::key_for_name(name), ..Default::default() }
+}
+
+#[test]
+fn tiktok_photos_reset_enables_only_the_tiktok_site() {
+    let mut cfg = PostsConfig { sites: vec![post_site("TikTok"), post_site("Twitter/X"), post_site("Mine")] };
+    let r = Reset::if_equals(2, Key::Posts(PostsField::UseTiktokPhotos), Val::Flag(false)).site(SiteKey::Tiktok);
+    let log = reset_posts(&mut cfg, &[&r]);
+    assert!(cfg.sites[0].use_tiktok_photos);
+    assert!(!cfg.sites[1].use_tiktok_photos && !cfg.sites[2].use_tiktok_photos);
+    assert_eq!(log.len(), 1);
+    assert!(log[0].contains("posts site 'TikTok' use_tiktok_photos reset"));
+}
+
+#[test]
+fn rev_19_sets_the_tiktok_arguments_and_keeps_the_device_id() {
+    let mut tiktok = post_site("TikTok");
+    tiktok.site_key = SiteKey::Tiktok.slug().into();
+    tiktok.checker_args = "--old {url}".into();
+    tiktok.download_args = "--old {url}".into();
+    tiktok.device_id = "7300000000000000123".into();
+    let mut mine = post_site("Mine");
+    mine.checker_args = "--mine {url}".into();
+    let mut cfg = PostsConfig { sites: vec![tiktok, mine] };
+    let rev19: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 19).collect();
+    assert_eq!(rev19.len(), 2);
+    reset_posts(&mut cfg, &rev19);
+    let want = posts::PostSite::from_preset(posts::Preset::Tiktok);
+    assert_eq!(cfg.sites[0].checker_args, want.checker_args);
+    assert_eq!(cfg.sites[0].download_args, want.download_args);
+    assert!(want.checker_args.contains("jjtiktokfeed:{secUid}") && want.checker_args.contains("{yt_dlp_dir}/yt-dlp-custom") && want.checker_args.contains("{deviceID}"));
+    assert_eq!(cfg.sites[0].device_id, "7300000000000000123");
+    assert_eq!(cfg.sites[1].checker_args, "--mine {url}");
+}
+
+#[test]
+fn rev_20_sets_the_tiktok_checker_arguments_only() {
+    let mut tiktok = post_site("TikTok");
+    tiktok.site_key = SiteKey::Tiktok.slug().into();
+    tiktok.checker_args = "--old --old-plugin".into();
+    tiktok.download_args = "--keep {url}".into();
+    let mut cfg = PostsConfig { sites: vec![tiktok] };
+    let rev20: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 20).collect();
+    assert_eq!(rev20.len(), 1);
+    reset_posts(&mut cfg, &rev20);
+    let want = posts::PostSite::from_preset(posts::Preset::Tiktok);
+    assert_eq!(cfg.sites[0].checker_args, want.checker_args);
+    assert_eq!(cfg.sites[0].download_args, "--keep {url}");
+}
+
+#[test]
+fn rev_21_sets_the_youtube_live_interval_only() {
+    let mut yt = site("My YT");
+    yt.site_key = SiteKey::Youtube.slug().into();
+    yt.tools.check_every_live = Some(60);
+    let mut mine = site("Mine");
+    mine.tools.check_every_live = Some(60);
+    let mut s = settings_with(vec![yt, mine]);
+    let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 21).collect();
+    assert_eq!(rs.len(), 1);
+    reset_settings(&mut s, &rs);
+    assert_eq!((s.sites[0].tools.check_every_live, s.sites[1].tools.check_every_live), (Some(900), Some(60)));
+}
+
+#[test]
+fn rev_22_sets_the_tiktok_live_arguments_only() {
+    let mut tt = site("My TikTok");
+    tt.site_key = SiteKey::Tiktok.slug().into();
+    tt.tools.checker_args = "--old {urls}".into();
+    tt.tools.recorder_args = "--old {url}".into();
+    let mut mine = site("Mine");
+    mine.tools.checker_args = "--mine {urls}".into();
+    let mut s = settings_with(vec![tt, mine]);
+    let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 22).collect();
+    assert_eq!(rs.len(), 2);
+    reset_settings(&mut s, &rs);
+    let want = new_site(Preset::Tiktok);
+    assert_eq!((s.sites[0].tools.checker_args.as_str(), s.sites[0].tools.recorder_args.as_str()), (want.checker_args.as_str(), want.recorder_args.as_str()));
+    assert!(want.checker_args.contains("{yt_dlp_dir}/yt-dlp-custom") && want.recorder_args.contains("{yt_dlp_dir}/yt-dlp-custom"));
+    assert_eq!(s.sites[1].tools.checker_args, "--mine {urls}");
+}
+
+#[test]
+fn rev_24_sets_the_tiktok_posts_auto_download_limits_only() {
+    let mut cfg = PostsConfig { sites: vec![post_site("TikTok"), post_site("Twitter/X")] };
+    for site in &mut cfg.sites {
+        (site.auto_download_limit_mb, site.auto_download_secs) = (Some(15), Some(30));
+    }
+    let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 24).collect();
+    assert_eq!(rs.len(), 2);
+    reset_posts(&mut cfg, &rs);
+    assert_eq!((cfg.sites[0].auto_download_limit_mb, cfg.sites[0].auto_download_secs), (Some(30), Some(120)));
+    assert_eq!((cfg.sites[1].auto_download_limit_mb, cfg.sites[1].auto_download_secs), (Some(15), Some(30)));
+}
+
+#[test]
+fn rev_28_only_replaces_the_old_auto_download_limits() {
+    let names = ["Youtube Shorts", "Twitter/X", "Youtube Videos", "Mine"];
+    let mut cfg = PostsConfig { sites: names.into_iter().map(post_site).collect() };
+    for site in &mut cfg.sites {
+        (site.auto_download_limit_mb, site.auto_download_secs) = (Some(15), Some(30));
+    }
+    (cfg.sites[1].auto_download_limit_mb, cfg.sites[1].auto_download_secs) = (Some(50), None);
+    let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 28).collect();
+    reset_posts(&mut cfg, &rs);
+    let got: Vec<_> = cfg.sites.iter().map(|s| (s.auto_download_limit_mb, s.auto_download_secs)).collect();
+    assert_eq!(got, [(Some(30), Some(120)), (Some(50), None), (Some(15), Some(30)), (Some(15), Some(30))]);
+}
+
+#[test]
+fn rev_25_sets_the_youtube_shorts_download_arguments_only() {
+    let mut shorts = post_site(posts::Preset::YoutubeShorts.label());
+    shorts.download_args = "--old {url}".into();
+    let mut videos = post_site(posts::Preset::YoutubeVideos.label());
+    videos.download_args = "--old {url}".into();
+    let mut cfg = PostsConfig { sites: vec![shorts, videos] };
+    let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 25).collect();
+    assert_eq!(rs.len(), 1);
+    reset_posts(&mut cfg, &rs);
+    let want = posts::PostSite::from_preset(posts::Preset::YoutubeShorts);
+    assert_eq!(cfg.sites[0].download_args, want.download_args);
+    assert!(want.download_args.contains("vcodec:h264") && want.download_args.contains("--merge-output-format mp4"));
+    assert_eq!(cfg.sites[1].download_args, "--old {url}");
+    assert!(!posts::PostSite::from_preset(posts::Preset::YoutubeVideos).download_args.contains("vcodec:h264"));
+}
+
+#[test]
+fn tiktok_photos_reset_finds_a_renamed_tiktok_site() {
+    let mut renamed = post_site("My TikTok");
+    renamed.site_key = SiteKey::Tiktok.slug().into();
+    let mut cfg = PostsConfig { sites: vec![renamed] };
+    let r = Reset::if_equals(2, Key::Posts(PostsField::UseTiktokPhotos), Val::Flag(false)).site(SiteKey::Tiktok);
+    reset_posts(&mut cfg, &[&r]);
+    assert!(cfg.sites[0].use_tiktok_photos);
+}
+
+#[test]
+fn tiktok_photos_reset_is_skipped_when_already_on() {
+    let mut site = post_site("TikTok");
+    site.use_tiktok_photos = true;
+    let mut cfg = PostsConfig { sites: vec![site] };
+    let r = Reset::always(2, Key::Posts(PostsField::UseTiktokPhotos)).site(SiteKey::Tiktok);
+    assert!(reset_posts(&mut cfg, &[&r]).is_empty());
+}
+
+#[test]
+fn post_lister_and_exe_resets_only_touch_the_twitter_x_site() {
+    let mut x = post_site("Twitter/X");
+    x.exe_path = "e".into();
+    let mut tiktok = post_site("TikTok");
+    tiktok.exe_path = "e".into();
+    let mut mine = post_site("Mine");
+    mine.exe_path = "e".into();
+    let mut cfg = PostsConfig { sites: vec![x, tiktok, mine] };
+    let r1 = Reset::always(3, Key::Posts(PostsField::PostLister)).site(SiteKey::TwitterX);
+    let r2 = Reset::always(3, Key::Posts(PostsField::ExePath)).site(SiteKey::TwitterX);
+    let log = reset_posts(&mut cfg, &[&r1, &r2]);
+    assert_eq!((cfg.sites[0].post_lister, cfg.sites[0].exe_path.as_str()), (posts::PostLister::GalleryDl, ""));
+    assert_eq!((cfg.sites[1].post_lister, cfg.sites[1].exe_path.as_str()), (posts::PostLister::Off, "e"));
+    assert_eq!((cfg.sites[2].post_lister, cfg.sites[2].exe_path.as_str()), (posts::PostLister::Off, "e"));
+    assert_eq!(log.len(), 2);
+}
+
+#[test]
+fn x_args_resets_restore_template_args_only_on_the_twitter_x_site() {
+    let tpl = PostSite::from_preset(PostsPreset::TwitterX);
+    let mut x = post_site("Twitter/X");
+    x.checker_args = "custom".into();
+    x.download_args = "custom".into();
+    let mut tiktok = post_site("TikTok");
+    tiktok.checker_args = "custom".into();
+    tiktok.download_args = "custom".into();
+    let mut cfg = PostsConfig { sites: vec![x, tiktok] };
+    let r1 = Reset::always(4, Key::Posts(PostsField::CheckerArgs)).site(SiteKey::TwitterX);
+    let r2 = Reset::always(4, Key::Posts(PostsField::DownloadArgs)).site(SiteKey::TwitterX);
+    let log = reset_posts(&mut cfg, &[&r1, &r2]);
+    assert_eq!((&cfg.sites[0].checker_args, &cfg.sites[0].download_args), (&tpl.checker_args, &tpl.download_args));
+    assert_eq!((cfg.sites[1].checker_args.as_str(), cfg.sites[1].download_args.as_str()), ("custom", "custom"));
+    assert_eq!(log.len(), 2);
+}
+
+#[test]
+fn gallery_dl_args_reset_restores_the_template_only_on_the_twitter_x_site() {
+    let tpl = PostSite::from_preset(PostsPreset::TwitterX);
+    let mut x = post_site("Twitter/X");
+    x.gallery_dl_args = "-j --range 1-5 {url}".into();
+    let mut tiktok = post_site("TikTok");
+    tiktok.gallery_dl_args = "custom".into();
+    let mut cfg = PostsConfig { sites: vec![x, tiktok] };
+    let r = Reset::always(5, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::TwitterX);
+    let log = reset_posts(&mut cfg, &[&r]);
+    assert_eq!(cfg.sites[0].gallery_dl_args, tpl.gallery_dl_args);
+    assert!(tpl.gallery_dl_args.contains("--dump-json") && tpl.gallery_dl_args.contains("--post-range 1-3"));
+    assert!(tpl.gallery_dl_args.ends_with("{url}/tweets"));
+    assert_eq!(cfg.sites[1].gallery_dl_args, "custom");
+    assert_eq!(log.len(), 1);
+}
+
+#[test]
+fn instagram_gallery_dl_resets_restore_the_template_without_reels() {
+    let tpl = PostSite::from_preset(PostsPreset::Instagram);
+    let mut ig = post_site("Instagram Posts");
+    ig.gallery_dl_args = "--option include=posts,reels {url}".into();
+    ig.gallery_dl_fast_args = "--option include=posts,reels {url}".into();
+    let mut cfg = PostsConfig { sites: vec![ig] };
+    let r1 = Reset::always(6, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Instagram);
+    let r2 = Reset::always(6, Key::Posts(PostsField::GalleryDlFastArgs)).site(SiteKey::Instagram);
+    let log = reset_posts(&mut cfg, &[&r1, &r2]);
+    assert_eq!((&cfg.sites[0].gallery_dl_args, &cfg.sites[0].gallery_dl_fast_args), (&tpl.gallery_dl_args, &tpl.gallery_dl_fast_args));
+    assert!(!tpl.gallery_dl_args.contains("reels") && !tpl.gallery_dl_fast_args.contains("reels"));
+    assert_eq!(log.len(), 2);
+}
+
+#[test]
+fn rev_10_sets_downloaders_and_waits_on_the_three_gallery_dl_sites_only() {
+    let (ig_tpl, x_tpl) = (PostSite::from_preset(PostsPreset::Instagram), PostSite::from_preset(PostsPreset::TwitterX));
+    let mut ig = post_site("Instagram Posts");
+    ig.video_downloader = posts::VideoDownloader::GalleryDl;
+    ig.download_wait_secs = 1;
+    ig.gallery_dl_args = "--post-range 1-5 {url}".into();
+    let mut x = post_site("Twitter/X");
+    x.photo_downloader = posts::PhotoDownloader::GalleryDl;
+    let mut tiktok = post_site("TikTok");
+    tiktok.download_wait_secs = 7;
+    let mut cfg = PostsConfig { sites: vec![ig, x, tiktok] };
+    let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 10).collect();
+    let log = reset_posts(&mut cfg, &rs);
+    assert_eq!((cfg.sites[0].video_downloader, cfg.sites[0].download_wait_secs), (ig_tpl.video_downloader, ig_tpl.download_wait_secs));
+    assert!(cfg.sites[0].gallery_dl_args.contains("--post-range 1-12"));
+    assert_eq!((cfg.sites[1].photo_downloader, cfg.sites[1].video_downloader), (x_tpl.photo_downloader, x_tpl.video_downloader));
+    assert_eq!(cfg.sites[2].download_wait_secs, 7);
+    assert!(!log.is_empty());
+}
+
+#[test]
+fn url_template_reset_rewrites_accounts_built_from_the_old_template() {
+    let mut shorts = post_site("Youtube Shorts");
+    shorts.url_template = "https://www.youtube.com/@{username}/shorts".into();
+    let mut a = shorts.account_from_input("ash").unwrap();
+    let mut b = shorts.account_from_input("pasted").unwrap();
+    a.url = "https://www.youtube.com/@ash/shorts".into();
+    b.url = "https://www.youtube.com/@pasted/videos".into();
+    shorts.accounts = vec![a, b];
+    let mut cfg = PostsConfig { sites: vec![shorts] };
+    let r = Reset::always(14, Key::Posts(PostsField::UrlTemplate)).site(SiteKey::YoutubeShorts);
+    let log = reset_posts(&mut cfg, &[&r]);
+    assert_eq!(cfg.sites[0].accounts[0].url, "https://www.youtube.com/@ash");
+    assert_eq!(cfg.sites[0].accounts[1].url, "https://www.youtube.com/@pasted/videos");
+    assert_eq!(log.len(), 2);
+}
+
+#[test]
+fn rev_16_turns_instagram_fast_check_off_sets_its_check_intervals_and_renames_it() {
+    let tpl = PostSite::from_preset(PostsPreset::Instagram);
+    let mut ig = post_site("Instagram Posts");
+    ig.name = "Instagram".into();
+    ig.gallery_dl_fast = true;
+    let mut tiktok = post_site("TikTok");
+    tiktok.gallery_dl_fast = true;
+    let mut cfg = PostsConfig { sites: vec![ig, tiktok] };
+    let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 16).collect();
+    let log = reset_posts(&mut cfg, &rs);
+    assert!(!cfg.sites[0].gallery_dl_fast && cfg.sites[1].gallery_dl_fast);
+    assert_eq!(cfg.sites[0].check_every, tpl.check_every);
+    assert_eq!(cfg.sites[1].check_every, CheckEvery::default());
+    assert_eq!((cfg.sites[0].name.as_str(), cfg.sites[1].name.as_str()), ("Instagram Posts", "TikTok"));
+    assert_eq!(log.len(), 3);
+}
+
+#[test]
+fn name_reset_skips_a_site_whose_template_name_is_already_used() {
+    let mut ig = post_site("Instagram Posts");
+    ig.name = "Insta".into();
+    let other = post_site("Instagram Posts");
+    let mut cfg = PostsConfig { sites: vec![ig, other] };
+    let r = Reset::always(16, Key::Posts(PostsField::Name)).site(SiteKey::Instagram);
+    let log = reset_posts(&mut cfg, &[&r]);
+    assert_eq!(cfg.sites[0].name, "Insta");
+    assert!(log.is_empty());
+}
+
+#[test]
+fn gallery_dl_args_reset_moves_old_profile_placeholders_to_url() {
+    let mut ig = post_site("Instagram Posts");
+    ig.gallery_dl_args = "--post-range 1-5 {profile}".into();
+    ig.gallery_dl_fast_args = "--post-range 1-1 {profile}".into();
+    let mut cfg = PostsConfig { sites: vec![ig] };
+    let rs = [
+        Reset::always(7, Key::Posts(PostsField::GalleryDlArgs)).site(SiteKey::Instagram),
+        Reset::always(7, Key::Posts(PostsField::GalleryDlFastArgs)).site(SiteKey::Instagram),
+    ];
+    reset_posts(&mut cfg, &[&rs[0], &rs[1]]);
+    assert!(!cfg.sites[0].gallery_dl_args.contains("{profile}") && cfg.sites[0].gallery_dl_args.contains("{url}"));
+    assert!(!cfg.sites[0].gallery_dl_fast_args.contains("{profile}") && cfg.sites[0].gallery_dl_fast_args.contains("{url}"));
+}
+
+#[test]
+fn live_gallery_dl_args_reset_restores_the_template_only_on_the_twitter_x_site() {
+    let mut x = site("My X");
+    x.site_key = SiteKey::TwitterX.slug().into();
+    x.gallery_dl_args = "--dump-json {url}".into();
+    let mut mine = site("Mine");
+    mine.gallery_dl_args = "custom".into();
+    let mut s = settings_with(vec![x, mine]);
+    let r = Reset::always(7, Key::Live(LiveField::GalleryDlArgs)).site(SiteKey::TwitterX);
+    let log = reset_settings(&mut s, &[&r]);
+    assert_eq!(s.sites[0].gallery_dl_args, new_site(Preset::TwitterX).gallery_dl_args);
+    assert!(s.sites[0].gallery_dl_args.ends_with("{url}/tweets"));
+    assert_eq!(s.sites[1].gallery_dl_args, "custom");
+    assert_eq!(log.len(), 1);
+}
+
+#[test]
+fn rev_18_turns_quick_check_on_everywhere_and_sets_the_x_live_interval() {
+    let mut x = site("My X");
+    x.site_key = SiteKey::TwitterX.slug().into();
+    x.quick_check = false;
+    let mut mine = site("Mine");
+    mine.quick_check = false;
+    mine.quick_check_secs = Some(10);
+    let mut s = settings_with(vec![x, mine]);
+    let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 18).collect();
+    let log = reset_settings(&mut s, &rs);
+    assert!(s.sites.iter().all(|x| x.quick_check));
+    assert_eq!((s.sites[0].tools.check_every_live, s.sites[1].tools.check_every_live), (Some(900), None));
+    assert_eq!((s.sites[0].quick_check_secs, s.sites[1].quick_check_secs), (None, Some(10)));
+    assert_eq!(log.len(), 3);
+}
+
+#[test]
+fn x_resets_are_skipped_when_already_applied() {
+    let x = PostSite::from_preset(PostsPreset::TwitterX);
+    let mut cfg = PostsConfig { sites: vec![x] };
+    let r1 = Reset::always(3, Key::Posts(PostsField::PostLister)).site(SiteKey::TwitterX);
+    let r2 = Reset::always(3, Key::Posts(PostsField::ExePath)).site(SiteKey::TwitterX);
+    assert!(reset_posts(&mut cfg, &[&r1, &r2]).is_empty());
+}
+
+#[test]
+fn posts_default_fields_reset_for_every_site() {
+    let mut a = post_site("A");
+    a.notify = false;
+    a.exe_path = "e".into();
+    let mut cfg = PostsConfig { sites: vec![a] };
+    let r1 = Reset::always(2, Key::Posts(PostsField::Notify));
+    let r2 = Reset::if_equals(2, Key::Posts(PostsField::ExePath), Val::Text("e"));
+    reset_posts(&mut cfg, &[&r1, &r2]);
+    assert!(cfg.sites[0].notify);
+    assert_eq!(cfg.sites[0].exe_path, "");
+}
+
+#[test]
+fn update_config_resets_to_default() {
+    let mut cfg = UpdateConfig { enabled: false, include_rc: true };
+    let r = Reset::always(2, Key::Update(UpdateField::Enabled));
+    reset_update(&mut cfg, &[&r]);
+    assert!(cfg.enabled && cfg.include_rc);
+}
+
+#[test]
+fn backfill_keys_live_sites_by_name_and_leaves_the_rest() {
+    let mut named = site("x");
+    named.name = " twitch ".into();
+    named.site_key = String::new();
+    let mut custom = site("x");
+    custom.name = "Mine".into();
+    custom.site_key = String::new();
+    let mut keyed = site("x");
+    keyed.name = "Renamed".into();
+    keyed.site_key = "kick".into();
+    let mut sites = vec![named, custom, keyed];
+    let log = backfill_live(&mut sites);
+    let keys: Vec<_> = sites.iter().map(|s| s.site_key.as_str()).collect();
+    assert_eq!(keys, vec!["twitch", "", "kick"]);
+    assert_eq!(log.len(), 1);
+    assert!(backfill_live(&mut sites).is_empty());
+}
+
+#[test]
+fn backfill_keys_posts_sites_by_name_and_leaves_the_rest() {
+    let mut sites = vec![
+        PostSite { name: "twitter/x".into(), ..Default::default() },
+        PostSite { name: "Mine".into(), ..Default::default() },
+        PostSite { name: "Renamed".into(), site_key: "tiktok".into(), ..Default::default() },
+    ];
+    let log = backfill_posts(&mut sites);
+    let keys: Vec<_> = sites.iter().map(|s| s.site_key.as_str()).collect();
+    assert_eq!(keys, vec!["twitter_x", "", "tiktok"]);
+    assert_eq!(log.len(), 1);
+    assert!(backfill_posts(&mut sites).is_empty());
+}
+
+#[test]
+fn live_and_posts_templates_map_to_their_keys_and_back() {
+    for p in Preset::NAMED {
+        assert_eq!(Preset::from_key(p.site_key().unwrap()), p);
+    }
+    for p in PostsPreset::NAMED {
+        assert_eq!(PostsPreset::from_key(p.site_key().unwrap()), p);
+        assert_eq!(PostSite::from_preset(p).key(), p.site_key());
+    }
+}
+
+#[test]
+fn disabled_reset_switches_only_the_named_site_back_to_its_default() {
+    let mut d = DisabledSites::default();
+    d.set_live(SiteKey::Chaturbate, true);
+    d.set_live(SiteKey::Kick, true);
+    let r = Reset::always(2, Key::Disabled(DisabledField::Live)).site(SiteKey::Chaturbate);
+    let log = reset_disabled(&mut d, &[&r]);
+    assert!(!d.live(SiteKey::Chaturbate));
+    assert!(d.live(SiteKey::Kick));
+    assert_eq!(log.len(), 1);
+}
+
+#[test]
+fn disabled_reset_leaves_a_site_alone_when_it_already_holds_its_default() {
+    let mut d = DisabledSites::default();
+    let r = Reset::always(2, Key::Disabled(DisabledField::Posts)).site(SiteKey::Instagram);
+    assert!(reset_disabled(&mut d, &[&r]).is_empty());
+    assert!(d.posts(SiteKey::Instagram));
+}

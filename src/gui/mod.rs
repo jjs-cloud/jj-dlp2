@@ -8,6 +8,17 @@ mod disk_panel;
 mod update_panel;
 mod web_panel;
 use web_panel::WebMsg;
+use disk_panel::DiskMsg;
+mod look;
+use look::LookMsg;
+mod window_fit;
+use window_fit::WindowMsg;
+mod general_actions;
+use general_actions::GeneralMsg;
+mod site_actions;
+use site_actions::SiteMsg;
+mod streamer_actions;
+use streamer_actions::StreamerMsg;
 mod draft;
 mod drives;
 mod events;
@@ -185,63 +196,13 @@ pub enum Msg {
     SetNotifyTab(NotifyTab),
     PickNotifySite(SiteId),
     PickNotifyPostSite(crate::posts::SiteId),
-    SetDisableNotifications(bool),
-    SetDisableWarnings(bool),
-    SetDelayLive(bool),
-    SetDelayPosts(bool),
-    GlobalNtfyEdit(String),
-    GlobalNtfySave,
-    GlobalNtfyRandomize,
-    GlobalNtfyRevert,
     SetLogTab(LogTab),
     LogPanel(log_panel::LogMsg),
     Logs(logs::LogsMsg),
-    ThemeChosen(ThemeKind),
     OpenConfigDir,
     OpenRecording(RecorderId),
     OpenUrl(String),
     HoverUrl(Option<StreamerId>),
-    NewStreamerUsername(String),
-    PickStreamerSite(SiteTarget),
-    AddStreamer,
-    RemoveStreamer(StreamerId),
-    ToggleStreamer(StreamerId, bool),
-    SkipStream(StreamerId),
-    /// Opens (`Some`) or closes (`None`) a streamer's settings popup.
-    StreamerSettings(Option<StreamerId>),
-    /// Opens (`Some`) or closes (`None`) the check-priority popup of a streamer.
-    PriorityMenu(Option<StreamerId>),
-    SetStreamerPriority(StreamerId, CheckPriority),
-    StreamerEdit(StreamerId, StreamerField),
-    OpenSchedulePicker(StreamerId, PickerTarget),
-    CloseSchedulePicker,
-    SchedulePicked(StreamerId, StreamerField),
-    SaveStreamer(StreamerId),
-    RevertStreamer(StreamerId),
-    DefaultsStreamer(StreamerId),
-    PickSettingsSite(SiteSel),
-    DiscardSite,
-    /// Starts or cancels the remove-site confirmation.
-    AskRemoveSite(Option<SiteId>),
-    RemoveSite(SiteId),
-    SwapSites(SiteId, SiteId),
-    BrowseSiteOutput(SiteId),
-    SiteOutputChosen(SiteId, Option<std::path::PathBuf>),
-    OpenSiteOutput(SiteId),
-    Draft(SiteId, DraftField),
-    SaveSite(SiteId),
-    RevertSite(SiteId),
-    DefaultsSite(SiteId),
-    DefaultsNotify(SiteId),
-    TestNotify(SiteId),
-    GlobalOutEdit(String),
-    GlobalOutSave,
-    GlobalVideoPlayerEdit(String),
-    GlobalImagePlayerEdit(String),
-    GlobalPlayersSave,
-    BrowseGlobalOut,
-    GlobalOutChosen(Option<PathBuf>),
-    OpenGlobalOut,
     Recheck,
     OpenSetup,
     CloseSetup,
@@ -255,51 +216,18 @@ pub enum Msg {
     SetCompact(bool),
     SetSortItem(prefs::SortItem),
     ToggleSortDir,
-    SetRowMin(f32),
-    SetRowMax(f32),
-    SaveRowRange,
-    SetCompactColWidth(f32),
-    SaveCompactColWidth,
-    SetFullColWidth(f32),
-    SaveFullColWidth,
-    ResetFullView,
-    SetUiScaleAuto(bool),
-    SetUiScale(f32),
-    ApplyUiScale,
-    ResetUiScale,
-    SetNameClip(f32),
-    SaveNameClip,
-    SetLogLines(f32),
-    SaveLogLines,
-    SetRememberSize(bool),
-    SetOutlineStreamers(bool),
-    SetOutlinePosts(bool),
-    SetVsync(bool),
-    SetAntialiasing(bool),
-    SetAnimations(bool),
-    ResetWindowSize,
-    ResetRowRange,
-    Resized(Size),
-    /// The monitor size and window position read at startup, with the number of retries so far.
-    FitWindow(window::Id, Option<Size>, Option<Point>, u8),
-    /// Reads the monitor size and window position again.
-    FitRetry(window::Id, u8),
-    /// Fits the window to the monitor (size, window centre) once a new UI scale is in effect.
-    ApplyFit(window::Id, Size, Option<Point>),
     Updater(update_panel::UpdaterMsg),
     /// Switches a built-in Livestreams site off (true) or on (false).
     SetLiveSiteOff(crate::api::SiteKey, bool),
     /// Switches a built-in Posts site off (true) or on (false).
     SetPostsSiteOff(crate::api::SiteKey, bool),
     StartFresh,
-    AddDrive(PathBuf),
-    RemoveDrive(PathBuf),
-    MoveDrive(PathBuf, isize),
-    DiskShowPercent(bool),
-    DiskShowFree(bool),
-    DiskLowGb(String),
-    DiskLowPercent(String),
-    DisksRefreshed(disks::Snapshot),
+    Disk(DiskMsg),
+    Look(LookMsg),
+    Window(WindowMsg),
+    General(GeneralMsg),
+    Site(SiteMsg),
+    Streamer(StreamerMsg),
 }
 
 /// Most output lines kept per recording.
@@ -456,7 +384,6 @@ pub struct App {
     sort_key: prefs::SortKey,
     sort_asc: bool,
     appearance: appearance::Appearance,
-    name_clip: f32,
     display_prefs: display_prefs::DisplayPrefs,
     updates: update_panel::UpdatePanel,
     files: files::FilesState,
@@ -562,8 +489,8 @@ impl App {
                 auto_scale,
                 outline_streamers: prefs::load_outline_streamers(),
                 outline_posts: prefs::load_outline_posts(),
+                name_clip: prefs::load_name_clip(),
             },
-            name_clip: prefs::load_name_clip(),
             display_prefs: display_prefs::DisplayPrefs {
                 remember_size: prefs::load_remember_size(),
                 vsync: prefs::load_vsync(),
@@ -612,9 +539,9 @@ impl App {
         self.skin().theme()
     }
 
-    /// Reads the monitor size and window position, then sends `Msg::FitWindow`.
+    /// Reads the monitor size and window position, then sends `WindowMsg::FitWindow`.
     fn fit_query(id: window::Id, tries: u8) -> Task<Msg> {
-        window::monitor_size(id).then(move |monitor| window::position(id).map(move |pos| Msg::FitWindow(id, monitor, pos, tries)))
+        window::monitor_size(id).then(move |monitor| window::position(id).map(move |pos| Msg::Window(WindowMsg::FitWindow(id, monitor, pos, tries))))
     }
 
     /// The UI scale applied to the whole window.
@@ -844,7 +771,7 @@ fn perf_probe_stream() -> impl Stream<Item = Msg> {
 }
 
 fn on_resize((_, size): (window::Id, Size)) -> Msg {
-    Msg::Resized(size)
+    Msg::Window(WindowMsg::Resized(size))
 }
 
 /// One entry of a check-priority dropdown, shown with the interval it stands for.
