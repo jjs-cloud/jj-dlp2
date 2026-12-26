@@ -100,7 +100,7 @@ impl Policy {
 
     /// Records the streamer and site of a recording's verified file for the Files tab.
     pub(super) fn note_owner(&self, recorder: RecorderId) {
-        let Some(streamer_id) = self.recorders.pids.get(&recorder).map(|(sid, _)| *sid) else { return };
+        let Some(streamer_id) = self.recorders.streamer_of(recorder) else { return };
         let (Some(path), Some(site)) = (self.files.trusted_path(recorder), self.site_of(streamer_id)) else { return };
         let owner = crate::filemgr::owners::Owner { streamer: self.streamer_name(streamer_id), site: site.name.clone() };
         crate::filemgr::owners::record(path, owner);
@@ -108,7 +108,7 @@ impl Policy {
 
     /// Stores the verified path of a streamer's part 1 file so it can be renamed when a second part appears.
     pub(super) fn note_part_one_file(&mut self, recorder: RecorderId) {
-        let Some(streamer_id) = self.recorders.pids.get(&recorder).map(|(sid, _)| *sid) else { return };
+        let Some(streamer_id) = self.recorders.streamer_of(recorder) else { return };
         if self.parts.splitter.current(streamer_id) != Some(recorder) {
             return;
         }
@@ -182,7 +182,7 @@ impl Policy {
                 self.live.set_part(streamer, PartRecord { span, part, file: None, unused: false, pending_one: None });
                 self.flush_live();
                 self.log(format!("{}: recording part {part}", self.streamer_name(streamer)));
-                let running = self.recorders.pids.contains_key(&old);
+                let running = self.recorders.is_running(old);
                 match self.parts.end_old_part(streamer, old, running, first.map(PathBuf::from)) {
                     OldPart::Stop => self.engine.send(Command::StopSegment { id: old }),
                     OldPart::Rename(file) => self.rename_part_one(streamer, &file),
@@ -209,7 +209,7 @@ impl Policy {
             self.log(format!("recording file not found: {}", path.display()));
             return;
         }
-        let site = self.recorders.pids.get(&id).and_then(|(sid, _)| self.site_of(*sid));
+        let site = self.recorders.streamer_of(id).and_then(|sid| self.site_of(sid));
         let (site_video, site_image) = site.map_or(("", ""), |s| (s.players.video_player.as_str(), s.players.image_player.as_str()));
         let command = player::choose(player::Kind::Video, site_video, site_image, &self.settings.players);
         player::open_file(path, &command);

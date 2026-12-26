@@ -52,7 +52,7 @@ impl Policy {
     pub(super) fn mark_log_toggles(&self, id: StreamerId, old: &StreamerOptions, new: &StreamerOptions) {
         let Some(streamer) = self.settings.streamers.iter().find(|s| s.id == id) else { return };
         let Some(site) = self.settings.sites.iter().find(|s| s.id == streamer.site_id) else { return };
-        let pids: Vec<u32> = self.recorders.pids.values().filter(|(sid, _)| *sid == id).map(|(_, pid)| *pid).collect();
+        let pids: Vec<u32> = self.recorders.pids_of(id);
         let streams = [("stdout", old.log_stdout, new.log_stdout), ("stderr", old.log_stderr, new.log_stderr)];
         for (kind, _, now) in streams.into_iter().filter(|(_, was, now)| was != now) {
             let path = logfile::stream_path(&site.name, &streamer.name, kind);
@@ -422,18 +422,9 @@ impl Policy {
         if status == self.web_server.status {
             return;
         }
-        match &status {
-            WebStatus::Running { port } => {
-                let host = netinfo::local_ip().unwrap_or_else(|| "localhost".into());
-                self.log(format!("Web UI running at http://{host}:{port}"));
-            }
-            WebStatus::Failed(e) => self.log(format!("Web UI could not start: {e}")),
-            WebStatus::NoLogin => self.log("Web UI is on but needs a username and a password"),
-            WebStatus::Off => {
-                if matches!(self.web_server.status, WebStatus::Running { .. }) {
-                    self.log("Web UI stopped");
-                }
-            }
+        let line = self.web_server.change_line(&status, || netinfo::local_ip().unwrap_or_else(|| "localhost".into()));
+        if let Some(line) = line {
+            self.log(line);
         }
         self.web_server.status = status.clone();
         self.emit(PolicyEvent::Web(status));

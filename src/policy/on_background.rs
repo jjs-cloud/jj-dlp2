@@ -102,8 +102,7 @@ impl Policy {
         self.gate.retain(|id| live::lookup(settings, id).is_some());
         self.statuses.retain(|id, _| live::lookup(settings, *id).is_some());
         self.waiting.retain(|id| live::lookup(settings, *id).is_some());
-        self.evictions.stopping.retain(|id| live::lookup(settings, *id).is_some());
-        self.evictions.notes.retain(|id, _| live::lookup(settings, *id).is_some());
+        self.evictions.retain(|id| live::lookup(settings, id).is_some());
         self.parts.splitter.retain(|id| live::lookup(settings, id).is_some());
         self.flush_live();
         self.flush_restarts();

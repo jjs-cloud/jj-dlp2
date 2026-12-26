@@ -39,7 +39,7 @@ impl Policy {
             } else {
                 evicted = self.evicted_by(id);
                 if site.alerts.notify_confirmed {
-                    self.evictions.notes.insert(id, evicted);
+                    self.evictions.hold_note(id, evicted);
                     self.gate.hold(id);
                     return;
                 }

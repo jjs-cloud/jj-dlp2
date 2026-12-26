@@ -41,7 +41,7 @@ impl Policy {
                     self.parts.pending.remove(id);
                 }
                 if !status.recording {
-                    self.evictions.stopping.remove(id);
+                    self.evictions.recording_ended(*id);
                 }
                 if !status.live && !status.recording {
                     self.gate.take_held(*id);
@@ -55,8 +55,7 @@ impl Policy {
             Event::ProcessUpdate(p) => self.on_process_update(p),
             Event::LiveProbe { id, live } => self.on_live_probe(*id, live.clone()),
             Event::ProcessRemoved(id) => {
-                self.recorders.pids.remove(id);
-                self.recorders.started.remove(id);
+                self.recorders.exited(*id);
                 self.log_hit_summary(*id);
                 let exit = self.parts.recorder_exited(*id, Instant::now());
                 let was_retiring = exit.was_retiring;
@@ -67,7 +66,7 @@ impl Policy {
                     self.run_step(step);
                 }
                 if let Some(streamer_id) = self.files.remove(*id) {
-                    if !self.recorders.pids.values().any(|(sid, _)| *sid == streamer_id) {
+                    if !self.recorders.records(streamer_id) {
                         if !was_retiring {
                             self.note_part_unused(streamer_id);
                         }
@@ -109,7 +108,7 @@ impl Policy {
 
     /// Sends the live notification that was waiting for the file to be confirmed growing.
     pub(super) fn on_growth_confirmed(&mut self, id: StreamerId) {
-        let evicted = self.evictions.notes.remove(&id).unwrap_or_default();
+        let evicted = self.evictions.take_note(id);
         if !self.gate.take_held(id) {
             return;
         }

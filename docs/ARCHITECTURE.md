@@ -17,6 +17,30 @@ foundation         api, settings, persist, sites/, prefs, reset_rules, notify, l
 
 `crates/jj-core` holds `check_priority`, `checkqueue`, `delay`, `disks`, `experimental`, `logwords`, `netinfo`, `partname` and `password`. It cannot name the app, so the compiler enforces that direction.
 
+## State ownership
+
+New state goes into the struct that owns the subject, not directly onto `Policy` or the GUI's `App`.
+
+| `Policy` field | File in `policy/` | Holds |
+|---|---|---|
+| `parts` | `parts_state.rs` | Splitting recordings into parts |
+| `recorders` | `recorder_state.rs` | Recorder processes and their output |
+| `evictions` | `evictions.rs` | Recordings stopped for a higher priority |
+| `stall` | `stalls.rs` | Stall chips and stall restarts |
+| `updater` | `updater_state.rs` | App updates |
+| `web_server` | `web_server.rs` | The web front end and its status |
+| `jobs` | `job_channels.rs` | Channels to background tasks |
+
+| `App` field | File in `gui/` | Holds |
+|---|---|---|
+| `appearance` | `appearance.rs` | Sizes, scale, outlines |
+| `display_prefs` | `display_prefs.rs` | Window size and rendering |
+| `disk_panel` | `disk_panel.rs` | Drives and low-space limits |
+| `global_drafts` | `global_drafts.rs` | Global settings being edited |
+| `log_panel` | `log_panel.rs` | Log tab |
+| `updates` | `update_panel.rs` | Updater |
+| `web_panel` | `web_panel.rs` | Web UI settings |
+
 ## Rules
 
 `src/architecture_tests.rs` checks these on every `cargo test`.
