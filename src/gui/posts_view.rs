@@ -382,7 +382,7 @@ impl App {
             return col.push(empty).push(self.posts_add_bar(s)).height(Length::Fill).into();
         }
         let w = p.card_w;
-        let avail = (self.win_w - SIDEBAR_W - CHROME_W).max(w);
+        let avail = (self.display_prefs.win_w - SIDEBAR_W - CHROME_W).max(w);
         let cols = (((avail + GAP) / (w + GAP)).floor() as usize).max(1);
         let shown: Vec<&Post> = visible.iter().take(p.shown).copied().collect();
         let mut grid = Column::new().spacing(GAP);

@@ -5,8 +5,8 @@ use super::*;
 impl App {
     /// Picks one to three columns that are each at least the minimum column width wide; sizes rows to fit.
     pub(super) fn compact_layout(&self, rows: usize, extra_h: f32) -> (usize, f32) {
-        let avail = (self.win_h - COMPACT_CHROME_H - COMPACT_SLACK_H - extra_h - 2.0 * COLUMN_FRAME).max(0.0);
-        let cols = ((self.win_w / self.appearance.compact_col_w) as usize).clamp(1, 3);
+        let avail = (self.display_prefs.win_h - COMPACT_CHROME_H - COMPACT_SLACK_H - extra_h - 2.0 * COLUMN_FRAME).max(0.0);
+        let cols = ((self.display_prefs.win_w / self.appearance.compact_col_w) as usize).clamp(1, 3);
         let per_col = rows.div_ceil(cols).max(1);
         let fit = ((avail + ROW_GAP) / per_col as f32 - ROW_GAP).floor();
         (cols, fit.clamp(self.appearance.row_min, self.appearance.row_max))

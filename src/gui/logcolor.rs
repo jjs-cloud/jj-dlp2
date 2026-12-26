@@ -16,9 +16,14 @@ pub enum WordList {
     GoodNot,
 }
 
-impl Level {
+/// A trait, because `Level` belongs to `jj-core`, which knows nothing about colours.
+pub trait LevelColor {
     /// The skin colour of the level.
-    pub fn color(self, s: Skin) -> Color {
+    fn color(self, s: Skin) -> Color;
+}
+
+impl LevelColor for Level {
+    fn color(self, s: Skin) -> Color {
         match self {
             Level::Error => s.danger,
             Level::Warn => s.warn,

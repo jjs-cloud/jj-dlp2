@@ -13,6 +13,10 @@ foundation         api, settings, persist, sites/, prefs, reset_rules, notify, l
                    instance, crash, perf, experimental
 ```
 
+## Crates
+
+`crates/jj-core` holds `delay`, `disks`, `experimental`, `logwords`, `netinfo`, `partname` and `password`. It cannot name the app, so the compiler enforces that direction.
+
 ## Rules
 
 `src/architecture_tests.rs` checks these on every `cargo test`.

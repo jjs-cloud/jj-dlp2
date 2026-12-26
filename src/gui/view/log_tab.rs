@@ -1,5 +1,6 @@
 //! The Log tab.
 
+use super::logcolor::LevelColor;
 use super::*;
 use iced::widget::column;
 

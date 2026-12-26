@@ -23,8 +23,8 @@ impl App {
             self.processes.len(),
             self.log.len(),
             self.settings.streamers.len(),
-            self.win_w as u32,
-            self.win_h as u32,
+            self.display_prefs.win_w as u32,
+            self.display_prefs.win_h as u32,
             self.minimized
         )
     }
@@ -522,10 +522,10 @@ impl App {
                 prefs::save_log_words(&self.log_words);
             }
             Msg::SetRememberSize(on) => {
-                self.remember_size = on;
+                self.display_prefs.remember_size = on;
                 prefs::save_remember_size(on);
                 if on {
-                    prefs::save_window_size(self.win_w, self.win_h);
+                    prefs::save_window_size(self.display_prefs.win_w, self.display_prefs.win_h);
                 }
             }
             Msg::SetOutlineStreamers(on) => {
@@ -537,23 +537,23 @@ impl App {
                 prefs::save_outline_posts(on);
             }
             Msg::SetVsync(on) => {
-                self.vsync = on;
+                self.display_prefs.vsync = on;
                 prefs::save_vsync(on);
             }
             Msg::SetAntialiasing(on) => {
-                self.antialiasing = on;
+                self.display_prefs.antialiasing = on;
                 prefs::save_antialiasing(on);
             }
             Msg::SetAnimations(on) => {
-                self.animations = on;
+                self.display_prefs.animations = on;
                 prefs::save_animations(on);
             }
             Msg::ResetWindowSize => {
                 let (w, h) = (prefs::WIN_DEFAULT_W, prefs::WIN_DEFAULT_H);
-                self.win_w = w;
-                self.win_h = h;
+                self.display_prefs.win_w = w;
+                self.display_prefs.win_h = h;
                 *LAST_SIZE.lock().unwrap() = Some((w, h));
-                if self.remember_size {
+                if self.display_prefs.remember_size {
                     prefs::save_window_size(w, h);
                 }
                 return window::latest().and_then(move |id| window::resize(id, Size::new(w, h)));
@@ -577,7 +577,7 @@ impl App {
                 };
                 let scale = self.scale_factor();
                 let mon = Size::new(monitor.width * scale, monitor.height * scale);
-                let center = pos.map(|p| Point::new(p.x + self.win_w * scale / 2.0, p.y + self.win_h * scale / 2.0));
+                let center = pos.map(|p| Point::new(p.x + self.display_prefs.win_w * scale / 2.0, p.y + self.display_prefs.win_h * scale / 2.0));
                 let target = prefs::auto_scale(mon.width, mon.height);
                 if target != self.appearance.auto_scale {
                     self.appearance.auto_scale = target;
@@ -596,8 +596,8 @@ impl App {
                 if self.minimized {
                     return Task::none();
                 }
-                self.win_w = size.width;
-                self.win_h = size.height;
+                self.display_prefs.win_w = size.width;
+                self.display_prefs.win_h = size.height;
                 *LAST_SIZE.lock().unwrap() = Some((size.width, size.height));
             }
             Msg::SetWrapOutput(on) => {

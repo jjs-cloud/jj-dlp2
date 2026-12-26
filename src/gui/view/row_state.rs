@@ -70,7 +70,7 @@ impl App {
 
     /// True when pulsing and glowing animations run.
     pub(in crate::gui) fn animations_active(&self) -> bool {
-        self.animations
+        self.display_prefs.animations
     }
 
     /// The 0..1 pulse level; a steady mid value while animations are off.

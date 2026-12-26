@@ -6,21 +6,16 @@ mod checkqueue;
 mod crash;
 #[cfg(test)]
 mod architecture_tests;
-mod delay;
 mod disabled;
-mod disks;
 mod engine;
-mod experimental;
+// Kept under the same names so that `crate::delay` and the others still resolve.
+use jj_core::{delay, disks, experimental, logwords, netinfo, partname, password};
 mod filemgr;
 mod gui;
 mod instance;
 mod layout;
-mod logwords;
-mod netinfo;
 mod notify;
 mod outpath;
-mod partname;
-mod password;
 mod persist;
 mod perf;
 mod policy;

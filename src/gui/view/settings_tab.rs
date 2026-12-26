@@ -336,7 +336,7 @@ impl App {
                     .style(skin::btn(s, BtnKind::Ghost)),
             ]
             .align_y(Alignment::Center),
-            toggler(self.remember_size)
+            toggler(self.display_prefs.remember_size)
                 .label("Remember window size")
                 .on_toggle(Msg::SetRememberSize)
                 .text_size(12),
@@ -360,15 +360,15 @@ impl App {
 
         let graphics = column![
             self.section_title(s, "GRAPHICS"),
-            toggler(self.animations)
+            toggler(self.display_prefs.animations)
                 .label("Enable animations")
                 .on_toggle(Msg::SetAnimations)
                 .text_size(12),
-            toggler(self.vsync)
+            toggler(self.display_prefs.vsync)
                 .label("Enable vsync")
                 .on_toggle(Msg::SetVsync)
                 .text_size(12),
-            toggler(self.antialiasing)
+            toggler(self.display_prefs.antialiasing)
                 .label("Enable antialiasing")
                 .on_toggle(Msg::SetAntialiasing)
                 .text_size(12),
@@ -433,7 +433,7 @@ impl App {
         let outline = card_box(s, outline);
         let graphics = card_box(s, graphics);
         let log_card = card_box(s, log_card);
-        if self.win_w >= 1000.0 {
+        if self.display_prefs.win_w >= 1000.0 {
             let left = column![compact, log_card, graphics].spacing(12).width(Length::Fill);
             let right = column![sites, display, updates, startup, window, outline].spacing(12).width(Length::Fill);
             col = col.push(row![left, right].spacing(12));

@@ -1,0 +1,13 @@
+[package]
+name = "jj-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[dependencies]
+getrandom = "0.2"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+serde = { version = "1.0.229", features = ["derive"] }
+sha2 = "0.10"
+sysinfo = "0.38.4"

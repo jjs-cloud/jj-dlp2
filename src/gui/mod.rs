@@ -1,5 +1,6 @@
 //! The iced GUI. It only talks to the policy layer through `crate::policy`.
 
+mod display_prefs;
 mod appearance;
 mod disk_panel;
 mod update_panel;
@@ -477,12 +478,7 @@ pub struct App {
     log_lines: f32,
     log_words: prefs::LogWords,
     log_match: logcolor::Matcher,
-    remember_size: bool,
-    vsync: bool,
-    antialiasing: bool,
-    animations: bool,
-    win_w: f32,
-    win_h: f32,
+    display_prefs: display_prefs::DisplayPrefs,
     updates: update_panel::UpdatePanel,
     files: files::FilesState,
     posts: posts::PostsState,
@@ -585,12 +581,14 @@ impl App {
             log_lines: prefs::load_log_lines(),
             log_words: log_words.clone(),
             log_match: logcolor::Matcher::new(&log_words),
-            remember_size: prefs::load_remember_size(),
-            vsync: prefs::load_vsync(),
-            antialiasing: prefs::load_antialiasing(),
-            animations: prefs::load_animations(),
-            win_w,
-            win_h,
+            display_prefs: display_prefs::DisplayPrefs {
+                remember_size: prefs::load_remember_size(),
+                vsync: prefs::load_vsync(),
+                antialiasing: prefs::load_antialiasing(),
+                animations: prefs::load_animations(),
+                win_w,
+                win_h,
+            },
             updates: update_panel::UpdatePanel {
                 info: None,
                 stage: UpdateStage::Idle,
@@ -645,22 +643,22 @@ impl App {
     fn rescale(&mut self, old: f32) {
         let new = self.scale_factor();
         if new != old {
-            self.win_w *= old / new;
-            self.win_h *= old / new;
-            *LAST_SIZE.lock().unwrap() = Some((self.win_w, self.win_h));
+            self.display_prefs.win_w *= old / new;
+            self.display_prefs.win_h *= old / new;
+            *LAST_SIZE.lock().unwrap() = Some((self.display_prefs.win_w, self.display_prefs.win_h));
         }
     }
 
     /// Shrinks the window to fit a monitor of `mon` logical pixels, keeping its centre at `center`.
     fn fit_window(&mut self, id: window::Id, mon: Size, center: Option<Point>, force: bool) -> Task<Msg> {
         let scale = self.scale_factor();
-        let (w_px, h_px) = prefs::fit_to_monitor(self.win_w * scale, self.win_h * scale, mon.width, mon.height);
-        if !force && (w_px, h_px) == (self.win_w * scale, self.win_h * scale) {
+        let (w_px, h_px) = prefs::fit_to_monitor(self.display_prefs.win_w * scale, self.display_prefs.win_h * scale, mon.width, mon.height);
+        if !force && (w_px, h_px) == (self.display_prefs.win_w * scale, self.display_prefs.win_h * scale) {
             return Task::none();
         }
         let (w, h) = (w_px / scale, h_px / scale);
-        self.win_w = w;
-        self.win_h = h;
+        self.display_prefs.win_w = w;
+        self.display_prefs.win_h = h;
         *LAST_SIZE.lock().unwrap() = Some((w, h));
         let resize = window::resize(id, Size::new(w, h));
         match center {

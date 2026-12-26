@@ -165,7 +165,7 @@ impl App {
         let now = Instant::now();
         // Only rows near the viewport are built; spacers stand in for the rest (rows have a fixed height).
         let total = f.rows.len();
-        let view_h = self.files_view_h().max(self.win_h);
+        let view_h = self.files_view_h().max(self.display_prefs.win_h);
         let top = f.scroll_y.min((total as f32 * ROW_H - view_h).max(0.0));
         let first = ((top / ROW_H) as usize).saturating_sub(ROW_OVERSCAN).min(total);
         let last = (((top + view_h) / ROW_H).ceil() as usize + ROW_OVERSCAN).min(total).max(first);

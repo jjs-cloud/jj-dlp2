@@ -339,7 +339,7 @@ impl App {
     }
 
     pub(super) fn files_view_h(&self) -> f32 {
-        if self.files.view_h > 0.0 { self.files.view_h } else { (self.win_h - 330.0).max(ROW_H * 4.0) }
+        if self.files.view_h > 0.0 { self.files.view_h } else { (self.display_prefs.win_h - 330.0).max(ROW_H * 4.0) }
     }
 
     fn files_select(&mut self, sel: Option<Sel>) -> Task<Msg> {

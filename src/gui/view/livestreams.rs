@@ -147,7 +147,7 @@ impl App {
 
     /// Adds the streamer rows to a panel, in two columns when the window is wide enough.
     pub(super) fn push_streamers<'a>(&'a self, s: Skin, mut top: Column<'a, Msg>, streamers: Vec<&'a Streamer>) -> Column<'a, Msg> {
-        if self.win_w >= 2.0 * self.appearance.full_col_w && streamers.len() > 1 {
+        if self.display_prefs.win_w >= 2.0 * self.appearance.full_col_w && streamers.len() > 1 {
             let per_col = streamers.len().div_ceil(2);
             let mut grid = Row::new().spacing(12).align_y(Alignment::Start);
             for chunk in streamers.chunks(per_col) {

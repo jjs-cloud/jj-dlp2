@@ -130,7 +130,7 @@ impl App {
     fn priority_reveal(&mut self) -> Task<Msg> {
         let st = &mut self.priority;
         let Some(i) = st.selected.and_then(|id| st.draft.order.iter().position(|x| *x == id)) else { return Task::none() };
-        let h = if st.view_h > 0.0 { st.view_h } else { (self.win_h - 420.0).max(ROW_H * 4.0) };
+        let h = if st.view_h > 0.0 { st.view_h } else { (self.display_prefs.win_h - 420.0).max(ROW_H * 4.0) };
         let (top, off) = (i as f32 * (ROW_H + ROW_GAP), st.scroll_y);
         let y = if top < off {
             top

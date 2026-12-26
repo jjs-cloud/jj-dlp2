@@ -5,7 +5,13 @@ edition = "2024"
 rust-version = "1.89"
 repository = "https://github.com/jjs-cloud/jj-dlp2"
 
+[workspace]
+members = ["crates/jj-core"]
+# So that plain `cargo test` runs the tests of every crate.
+default-members = [".", "crates/jj-core"]
+
 [dependencies]
+jj-core = { path = "crates/jj-core" }
 chrono = { version = "0.4.44", default-features = false, features = ["clock", "serde"] }
 directories = "6.0.0"
 getrandom = "0.2"
