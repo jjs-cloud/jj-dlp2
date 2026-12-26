@@ -1,6 +1,6 @@
 # Architecture
 
-A modular monolith: one crate, with dependencies that point downwards only.
+A modular monolith: the app crate and `crates/jj-core`, with dependencies that point downwards only. The diagram includes the modules of both.
 
 ```
 composition root   main.rs, watcher.rs
@@ -9,7 +9,7 @@ application        policy/         resets.rs, changelog.rs
 domains            posts/          filemgr/
 execution          engine/
 foundation         api, settings, persist, sites/, prefs, reset_rules, notify, logwords, uilog,
-                   layout, outpath, partname, disks, disabled, checkqueue, delay, password, netinfo,
+                   layout, outpath, partname, disks, disabled, checkqueue, check_priority, delay, password, netinfo,
                    instance, crash, perf, experimental
 ```
 
