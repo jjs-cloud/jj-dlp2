@@ -4,7 +4,7 @@ use super::*;
 
 impl Policy {
     pub(super) fn emit_files(&mut self) {
-        self.stall_chips.sync(&self.files.stalled_streamers(), Instant::now());
+        self.stall.chips.sync(&self.files.stalled_streamers(), Instant::now());
         let snap = self.files.snapshot();
         if snap != self.recorders.last_files {
             self.recorders.last_files = snap.clone();
@@ -66,7 +66,7 @@ impl Policy {
         let mut logins: Vec<String> = targets.iter().map(|(_, login)| login.clone()).collect();
         logins.sort();
         logins.dedup();
-        let tx = self.gql_tx.clone();
+        let tx = self.jobs.gql.clone();
         tokio::task::spawn_blocking(move || {
             let _ = tx.send(GqlJob { targets, lookup: gql::fetch_last_broadcasts(&logins) });
         });
@@ -95,15 +95,15 @@ impl Policy {
         let settings = &self.settings;
         self.live.retain(|id| live::lookup(settings, id).is_some());
         self.restarts.retain(|id| live::lookup(settings, id).is_some());
-        self.stall_chips.retain(|id| live::lookup(settings, id).is_some());
-        self.stall_restarts.retain(|id| live::lookup(settings, id).is_some());
+        self.stall.chips.retain(|id| live::lookup(settings, id).is_some());
+        self.stall.restarts.retain(|id| live::lookup(settings, id).is_some());
         self.quick.retain(|id| live::lookup(settings, id).is_some());
         self.warnings.retain(|id| live::lookup(settings, id).is_some(), |id| settings.sites.iter().any(|s| s.id == id));
         self.gate.retain(|id| live::lookup(settings, id).is_some());
         self.statuses.retain(|id, _| live::lookup(settings, *id).is_some());
         self.waiting.retain(|id| live::lookup(settings, *id).is_some());
-        self.evicting.retain(|id| live::lookup(settings, *id).is_some());
-        self.evicted_notes.retain(|id, _| live::lookup(settings, *id).is_some());
+        self.evictions.stopping.retain(|id| live::lookup(settings, *id).is_some());
+        self.evictions.notes.retain(|id, _| live::lookup(settings, *id).is_some());
         self.parts.splitter.retain(|id| live::lookup(settings, id).is_some());
         self.flush_live();
         self.flush_restarts();
@@ -116,13 +116,13 @@ impl Policy {
             UpdateMsg::Checked { result: Err(e), .. } => self.log(e),
             UpdateMsg::Checked { result: Ok(Some(a)), .. } => {
                 self.emit(PolicyEvent::Update(UpdateEvent::Available { version: a.version.clone(), is_rc: a.is_rc }));
-                self.available = Some(a);
+                self.updater.available = Some(a);
             }
             UpdateMsg::Checked { manual, result: Ok(None) } => {
                 if manual {
                     self.log(format!("jj-dlp v{} is up to date", update::CURRENT));
                 }
-                self.available = None;
+                self.updater.available = None;
                 self.emit(PolicyEvent::Update(UpdateEvent::NoUpdate));
             }
             UpdateMsg::Staged(Ok(staged)) => {
@@ -132,7 +132,7 @@ impl Policy {
                 self.begin_shutdown();
             }
             UpdateMsg::Staged(Err(e)) => {
-                self.installing = false;
+                self.updater.installing = false;
                 self.log(format!("update failed: {e}"));
                 self.emit(PolicyEvent::Update(UpdateEvent::Failed(e)));
             }

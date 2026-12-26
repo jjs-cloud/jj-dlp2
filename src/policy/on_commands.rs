@@ -6,8 +6,8 @@ impl Policy {
     /// Re-reads update.json (so hand edits apply) and checks for a release.
     pub(super) fn check_now(&mut self) {
         let cfg = update::load_config();
-        if cfg != self.update_cfg {
-            self.update_cfg = cfg;
+        if cfg != self.updater.config {
+            self.updater.config = cfg;
             self.emit_update_config();
         }
         self.run_check(false);
@@ -15,17 +15,17 @@ impl Policy {
 
     /// Starts a background release check; `manual` checks run even when automatic ones are off.
     pub(super) fn run_check(&mut self, manual: bool) {
-        if self.installing || cfg!(test) {
+        if self.updater.installing || cfg!(test) {
             return;
         }
-        if !self.update_cfg.enabled && !manual {
-            if self.available.take().is_some() {
+        if !self.updater.config.enabled && !manual {
+            if self.updater.available.take().is_some() {
                 self.emit(PolicyEvent::Update(UpdateEvent::NoUpdate));
             }
             return;
         }
-        let include_rc = self.update_cfg.include_rc;
-        let tx = self.upd_tx.clone();
+        let include_rc = self.updater.config.include_rc;
+        let tx = self.updater.tx.clone();
         tokio::task::spawn_blocking(move || {
             let _ = tx.send(UpdateMsg::Checked { manual, result: update::check(include_rc) });
         });
@@ -33,16 +33,16 @@ impl Policy {
 
     /// Starts downloading the available update in the background.
     pub(super) fn install_update(&mut self) {
-        let Some(a) = self.available.clone() else {
+        let Some(a) = self.updater.available.clone() else {
             return;
         };
-        if self.installing {
+        if self.updater.installing {
             return;
         }
-        self.installing = true;
+        self.updater.installing = true;
         self.emit(PolicyEvent::Update(UpdateEvent::Downloading));
         self.log(format!("downloading update v{}", a.version));
-        let tx = self.upd_tx.clone();
+        let tx = self.updater.tx.clone();
         tokio::task::spawn_blocking(move || {
             let _ = tx.send(UpdateMsg::Staged(update::download(&a)));
         });
@@ -153,8 +153,8 @@ impl Policy {
                 self.emit_restarts();
                 self.emit_warnings();
                 self.emit_stalls();
-                self.emit(PolicyEvent::Web(self.web_status.clone()));
-                if let Some(a) = &self.available {
+                self.emit(PolicyEvent::Web(self.web_server.status.clone()));
+                if let Some(a) = &self.updater.available {
                     self.emit(PolicyEvent::Update(UpdateEvent::Available { version: a.version.clone(), is_rc: a.is_rc }));
                 }
             }
@@ -333,7 +333,7 @@ impl Policy {
                 self.flush_restarts();
                 self.warnings.clear();
                 self.flush_warnings();
-                self.stall_chips.clear();
+                self.stall.chips.clear();
                 self.flush_stalls();
             }
             PolicyCommand::DismissWarning(id, chip) => match chip {
@@ -347,7 +347,7 @@ impl Policy {
                     self.flush_warnings();
                 }
                 WarningChip::Stalled => {
-                    self.stall_chips.clear_one(id);
+                    self.stall.chips.clear_one(id);
                     self.flush_stalls();
                 }
             },
@@ -363,7 +363,7 @@ impl Policy {
                 if let Err(e) = update::save_config(&cfg) {
                     self.log(format!("failed to save update.json: {e}"));
                 }
-                self.update_cfg = cfg;
+                self.updater.config = cfg;
                 self.emit_update_config();
                 self.run_check(false);
             }
@@ -417,9 +417,9 @@ impl Policy {
 
     /// Starts, stops or restarts the web server to match the saved settings, and reports the result.
     pub(super) fn web_apply(&mut self) {
-        let Some(web) = self.web.as_mut() else { return };
+        let Some(web) = self.web_server.host.as_mut() else { return };
         let status = web.apply(&self.settings.web, &self.settings);
-        if status == self.web_status {
+        if status == self.web_server.status {
             return;
         }
         match &status {
@@ -430,12 +430,12 @@ impl Policy {
             WebStatus::Failed(e) => self.log(format!("Web UI could not start: {e}")),
             WebStatus::NoLogin => self.log("Web UI is on but needs a username and a password"),
             WebStatus::Off => {
-                if matches!(self.web_status, WebStatus::Running { .. }) {
+                if matches!(self.web_server.status, WebStatus::Running { .. }) {
                     self.log("Web UI stopped");
                 }
             }
         }
-        self.web_status = status.clone();
+        self.web_server.status = status.clone();
         self.emit(PolicyEvent::Web(status));
     }
 }

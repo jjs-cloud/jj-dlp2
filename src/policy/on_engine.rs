@@ -41,7 +41,7 @@ impl Policy {
                     self.parts.pending.remove(id);
                 }
                 if !status.recording {
-                    self.evicting.remove(id);
+                    self.evictions.stopping.remove(id);
                 }
                 if !status.live && !status.recording {
                     self.gate.take_held(*id);
@@ -109,7 +109,7 @@ impl Policy {
 
     /// Sends the live notification that was waiting for the file to be confirmed growing.
     pub(super) fn on_growth_confirmed(&mut self, id: StreamerId) {
-        let evicted = self.evicted_notes.remove(&id).unwrap_or_default();
+        let evicted = self.evictions.notes.remove(&id).unwrap_or_default();
         if !self.gate.take_held(id) {
             return;
         }
@@ -228,7 +228,7 @@ impl Policy {
         }
         if let Some(job) = up.job {
             let cwd = self.recording_dir(job.streamer_id);
-            let tx = self.file_tx.clone();
+            let tx = self.jobs.files.clone();
             tokio::task::spawn_blocking(move || {
                 let _ = tx.send(FileJob { id, result: files::run_job(&job, &cwd) });
             });
@@ -258,7 +258,7 @@ impl Policy {
     /// Counts a stall on the streamer's chip and, when its site allows, restarts the stalled recording up to the per-span limit.
     pub(super) fn on_stall(&mut self, id: StreamerId, reason: &str) {
         let span = self.live.span_start(id);
-        self.stall_chips.on_stall(id, span);
+        self.stall.chips.on_stall(id, span);
         self.flush_stalls();
         if !self.site_of(id).is_some_and(|site| site.health.restart_stalled) {
             return;
@@ -268,7 +268,7 @@ impl Policy {
         if !recording || self.decision_for(&streamer) != Decision::Record {
             return;
         }
-        match self.stall_restarts.fire(id, span) {
+        match self.stall.restarts.fire(id, span) {
             Restart::Go(n) => {
                 self.log(format!("{}: restarting stalled recording ({n}/{}): {reason}", streamer.name, stalls::MAX_RESTARTS_PER_SPAN));
                 self.restarts.stopping(id);
@@ -290,7 +290,7 @@ impl Policy {
     /// Runs ffprobe on the recording's file in the background and feeds its quality back to the policy loop.
     pub(super) fn probe_resolution(&self, id: RecorderId, streamer_id: StreamerId) {
         let Some(path) = self.files.trusted_path(id).map(Path::to_path_buf) else { return };
-        let tx = self.probe_tx.clone();
+        let tx = self.jobs.probes.clone();
         tokio::spawn(async move {
             let result = probe::quality(&path).await;
             let _ = tx.send(ProbeMsg { streamer_id, result });

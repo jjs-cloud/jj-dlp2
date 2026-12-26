@@ -24,12 +24,16 @@ mod on_engine;
 mod on_notify;
 mod on_parts;
 mod on_recording;
+mod evictions;
+mod job_channels;
 mod parts_state;
 mod priority;
 mod probe;
 mod quality;
 mod quick;
 mod recorder_state;
+mod web_server;
+mod updater_state;
 mod restarts;
 mod schedule;
 mod segments;
@@ -43,15 +47,19 @@ pub use web_host::{EventObserver, WebFactory, WebHost};
 use decision::Decision;
 use files::{FileTracker, Thresholds};
 pub use files::RecordingFile;
+use evictions::Evictions;
+use job_channels::JobChannels;
 use parts_state::PartsState;
 use live::{LiveTracker, PartRecord};
 use notify::{Gate, Kind, LiveStatus, Message, Targets};
 use quality::QualityTracker;
 use quick::{Fire, QuickChecks};
+use updater_state::UpdaterState;
+use web_server::WebServer;
 use recorder_state::RecorderTracking;
 use restarts::{Change, RestartTracker};
 use segments::{Plan, Splitter, Step};
-use stalls::{Restart, StallChips, StallRestarts};
+use stalls::{Restart, StallState};
 use update::UpdateConfig;
 pub use warnings::Warnings;
 use warnings::WarnTracker;
@@ -244,7 +252,7 @@ pub fn start(web: WebFactory, startup_log: Vec<String>) -> PolicyParts {
             policy.startup_log = startup_log;
             let host = web(web_client);
             let observe = host.observer();
-            policy.web = Some(host);
+            policy.web_server.host = Some(host);
             rt.spawn(async move {
                 while let Some(ev) = raw_ev_rx.recv().await {
                     observe(&ev);
@@ -265,40 +273,28 @@ struct Policy {
     live: LiveTracker,
     engine: EngineClient,
     events: UnboundedSender<PolicyEvent>,
-    update_cfg: UpdateConfig,
-    available: Option<update::Available>,
-    installing: bool,
-    upd_tx: UnboundedSender<UpdateMsg>,
+    updater: UpdaterState,
     files: FileTracker,
     restarts: RestartTracker,
     warnings: WarnTracker,
-    stall_chips: StallChips,
-    stall_restarts: StallRestarts,
+    stall: StallState,
     recorders: RecorderTracking,
     gate: Gate,
-    file_tx: UnboundedSender<FileJob>,
-    gql_tx: UnboundedSender<GqlJob>,
+    jobs: JobChannels,
     /// Latest status the engine reported for each streamer.
     statuses: HashMap<StreamerId, StreamerStatus>,
     /// Live streamers whose recording is held back by an intro delay.
     waiting: HashSet<StreamerId>,
     /// Set once the engine has been told to shut down, so no new recordings are prepared.
     shutting_down: bool,
-    /// Streamers already told to stop for a higher-priority one, so the stop is logged once.
-    evicting: HashSet<StreamerId>,
-    /// Names of the streamers evicted for a held live notification, by the streamer it is for.
-    evicted_notes: HashMap<StreamerId, Vec<String>>,
+    evictions: Evictions,
     /// Arms against each recording's probed quality and finds higher qualities worth restarting for.
     parts: PartsState,
     quality: QualityTracker,
     /// Arms and schedules the quick re-check after a confirmed recording ends.
     quick: QuickChecks,
-    probe_tx: UnboundedSender<ProbeMsg>,
-    probe_rx: Option<UnboundedReceiver<ProbeMsg>>,
     posts: posts::PostsMonitor,
-    /// The web front end; `None` once shutdown begins and in tests.
-    web: Option<Box<dyn WebHost>>,
-    web_status: WebStatus,
+    web_server: WebServer,
     /// Lines left by the startup config resets, logged once the loop starts.
     startup_log: Vec<String>,
 }
@@ -343,32 +339,31 @@ impl Policy {
             live,
             engine,
             events,
-            update_cfg: update::load_config(),
-            available: None,
-            installing: false,
-            upd_tx,
+            updater: UpdaterState {
+                config: update::load_config(),
+                available: None,
+                installing: false,
+                tx: upd_tx,
+            },
             files: FileTracker::default(),
             restarts: RestartTracker::default(),
             warnings: WarnTracker::default(),
-            stall_chips: StallChips::default(),
-            stall_restarts: StallRestarts::default(),
+            stall: StallState::default(),
             recorders: RecorderTracking::default(),
             gate: Gate::default(),
-            file_tx,
-            gql_tx,
+            jobs: JobChannels { files: file_tx, gql: gql_tx, probes: probe_tx, probes_rx: Some(probe_rx) },
             statuses: HashMap::new(),
             waiting: HashSet::new(),
             parts: PartsState::default(),
             shutting_down: false,
-            evicting: HashSet::new(),
-            evicted_notes: HashMap::new(),
+            evictions: Evictions::default(),
             quality: QualityTracker::default(),
             quick: QuickChecks::default(),
-            probe_tx,
-            probe_rx: Some(probe_rx),
             posts,
-            web: None,
-            web_status: WebStatus::Off,
+            web_server: WebServer {
+                host: None,
+                status: WebStatus::Off,
+            },
             startup_log: Vec::new(),
         }
     }
@@ -394,7 +389,7 @@ impl Policy {
         schedule_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut posts_tick = tokio::time::interval(POSTS_TICK_EVERY);
         posts_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        let mut probe_msgs = self.probe_rx.take().expect("probe receiver");
+        let mut probe_msgs = self.jobs.probes_rx.take().expect("probe receiver");
         self.emit(PolicyEvent::LogHistory(uilog::tail(LOG_HISTORY_MAX)));
         self.log(format!("--- session started (v{}) ---", update::CURRENT));
         for line in std::mem::take(&mut self.startup_log) {
@@ -517,7 +512,7 @@ impl Policy {
     }
 
     fn emit_update_config(&self) {
-        self.emit(PolicyEvent::Update(UpdateEvent::Config(self.update_cfg)));
+        self.emit(PolicyEvent::Update(UpdateEvent::Config(self.updater.config)));
     }
 
     fn log(&self, msg: impl Into<String>) {

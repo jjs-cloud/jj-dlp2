@@ -141,6 +141,13 @@ impl StallRestarts {
     }
 }
 
+/// The stall bookkeeping of all streamers.
+#[derive(Default)]
+pub struct StallState {
+    pub chips: StallChips,
+    pub restarts: StallRestarts,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

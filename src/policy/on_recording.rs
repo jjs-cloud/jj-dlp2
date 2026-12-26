@@ -153,7 +153,7 @@ impl Policy {
     /// Tells the engine to shut down and stops the policy from starting or preparing recordings.
     pub(super) fn begin_shutdown(&mut self) {
         self.shutting_down = true;
-        if let Some(mut web) = self.web.take() {
+        if let Some(mut web) = self.web_server.host.take() {
             web.stop();
         }
         self.engine.send(Command::Shutdown);
@@ -183,7 +183,7 @@ impl Policy {
                 self.engine.send(Command::StartRecording { id });
             }
             Decision::NotRecording(reason) if status.recording && !reason.only_delays_start() => {
-                if reason == notify::NotRecordingReason::LowerPriority && self.evicting.insert(id) {
+                if reason == notify::NotRecordingReason::LowerPriority && self.evictions.stopping.insert(id) {
                     self.log(format!("Priority: stopped {} (lower priority)", streamer.name));
                 }
                 self.restarts.stopping(id);

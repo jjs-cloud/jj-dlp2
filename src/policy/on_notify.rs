@@ -39,7 +39,7 @@ impl Policy {
             } else {
                 evicted = self.evicted_by(id);
                 if site.alerts.notify_confirmed {
-                    self.evicted_notes.insert(id, evicted);
+                    self.evictions.notes.insert(id, evicted);
                     self.gate.hold(id);
                     return;
                 }
@@ -113,20 +113,20 @@ impl Policy {
         let settings = &self.settings;
         self.restarts.expire(now, |id| warning_clear_minutes(settings, id));
         self.warnings.expire(now, |id| warning_clear_minutes(settings, id));
-        self.stall_chips.expire(now, |id| warning_clear_minutes(settings, id));
+        self.stall.chips.expire(now, |id| warning_clear_minutes(settings, id));
         self.flush_restarts();
         self.flush_warnings();
         self.flush_stalls();
     }
 
     pub(super) fn flush_stalls(&mut self) {
-        if self.stall_chips.take_dirty() {
+        if self.stall.chips.take_dirty() {
             self.emit_stalls();
         }
     }
 
     pub(super) fn emit_stalls(&self) {
-        self.emit(PolicyEvent::Stalls(self.stall_chips.counts()));
+        self.emit(PolicyEvent::Stalls(self.stall.chips.counts()));
     }
 
     pub(super) fn flush_restarts(&mut self) {
