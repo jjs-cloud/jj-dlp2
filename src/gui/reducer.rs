@@ -448,22 +448,12 @@ impl App {
                 self.compact = on;
                 prefs::save_compact(on);
             }
-            Msg::SetRowMin(v) => {
-                self.appearance.row_min = v.round().clamp(prefs::ROW_MIN_LIMIT, prefs::ROW_MAX_LIMIT);
-                self.appearance.row_max = self.appearance.row_max.max(self.appearance.row_min);
-            }
-            Msg::SetRowMax(v) => {
-                self.appearance.row_max = v.round().clamp(prefs::ROW_MIN_LIMIT, prefs::ROW_MAX_LIMIT);
-                self.appearance.row_min = self.appearance.row_min.min(self.appearance.row_max);
-            }
+            Msg::SetRowMin(v) => self.appearance.set_row_min(v),
+            Msg::SetRowMax(v) => self.appearance.set_row_max(v),
             Msg::SaveRowRange => prefs::save_row_range(self.appearance.row_min, self.appearance.row_max),
-            Msg::SetCompactColWidth(v) => {
-                self.appearance.compact_col_w = ((v / 10.0).round() * 10.0).clamp(prefs::COL_W_MIN_LIMIT, prefs::COL_W_MAX_LIMIT);
-            }
+            Msg::SetCompactColWidth(v) => self.appearance.compact_col_w = appearance::col_width(v),
             Msg::SaveCompactColWidth => prefs::save_compact_col_width(self.appearance.compact_col_w),
-            Msg::SetFullColWidth(v) => {
-                self.appearance.full_col_w = ((v / 10.0).round() * 10.0).clamp(prefs::COL_W_MIN_LIMIT, prefs::COL_W_MAX_LIMIT);
-            }
+            Msg::SetFullColWidth(v) => self.appearance.full_col_w = appearance::col_width(v),
             Msg::SaveFullColWidth => prefs::save_full_col_width(self.appearance.full_col_w),
             Msg::ResetFullView => {
                 self.appearance.full_col_w = prefs::FULL_COL_W_DEFAULT;
