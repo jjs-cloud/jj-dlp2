@@ -1,0 +1,52 @@
+# Architecture
+
+A modular monolith: one crate, with dependencies that point downwards only.
+
+```
+composition root   main.rs, watcher.rs
+presentation       gui/            web/
+application        policy/         resets.rs, changelog.rs
+domains            posts/          filemgr/
+execution          engine/         rates/
+foundation         api, settings, persist, sites/, prefs, reset_rules, notify, logwords, uilog,
+                   layout, outpath, partname, disks, disabled, checkqueue, delay, password, netinfo,
+                   instance, crash, perf, experimental
+```
+
+## Rules
+
+`src/architecture_tests.rs` checks these on every `cargo test`.
+
+- Foundation, `engine` and `rates` name no domain, application or presentation module.
+- `filemgr` names nothing above itself and not `posts`.
+- `posts` names no application or presentation module. It may use `filemgr`.
+- `policy` names no presentation module and not `resets`.
+- `resets` and `changelog` name no presentation module.
+- `web` does not name `gui`.
+
+The test looks at `crate::` paths outside test modules. It cannot see `super::` paths that climb out of a module, so do not use them for that.
+
+## Ownership
+
+| Module | Owns |
+| --- | --- |
+| `engine` | Running checkers and recorders, process health, setup checks. It takes no application decisions. |
+| `policy` | Settings edits, when to record, priority, schedules, splits, warnings, notifications, updates. |
+| `posts` | Post discovery, the download queue, the library and `posts.json`. |
+| `filemgr` | Scanning, sorting, file operations and ffmpeg jobs. |
+| `sites` | The new-site model, built-in Livestreams presets and stream URL rules. |
+| `prefs` | `gui.json`, read by both front ends. |
+| `gui`, `web` | Presentation. They send `PolicyCommand`s and show `PolicyEvent`s. |
+
+Inside `policy`, `mod.rs` holds the state and event loop; `on_commands`, `on_engine`, `on_recording`, `on_parts`, `on_notify` and `on_background` hold the handlers.
+
+## What is passed in
+
+Where a lower layer needs something from a higher one, the higher one supplies it:
+
+| Need | Supplied as | By |
+| --- | --- | --- |
+| Tools the Posts sites need, for the engine's setup checks | `api::ToolNeedsSource`, `Command::ToolNeedsChanged` | `posts::tool_needs_from_disk`, `posts::tool_needs` |
+| Somewhere for the Posts monitor to report | `posts::PostsSink` | `policy` |
+| A web server for the policy layer to drive | `policy::WebHost` | `web::host`, from `main.rs` |
+| Log lines from the startup config resets | argument of `policy::start` | `main.rs` |
