@@ -20,4 +20,4 @@ JSON files in the config folder.
 
 - A new field takes `#[serde(default)]`.
 - Changing a stored value once, for existing users, is an entry in `resets::RESETS` with a higher `CONFIG_REV`.
-- Anything else that converts stored data is migration code and needs approval first.
+- Anything else that converts stored data is migration code. It needs no approval, but the reply that hands over the change must mention it.
