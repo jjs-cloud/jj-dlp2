@@ -319,6 +319,17 @@ impl std::fmt::Display for StreamChecker {
     }
 }
 
+/// The programs a site opens its files with. Empty means the global player.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SitePlayers {
+    /// Command that plays this site's videos; blank uses the global video player.
+    #[serde(default)]
+    pub video_player: String,
+    /// Command that opens this site's images; blank uses the global image player.
+    #[serde(default)]
+    pub image_player: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Site {
     pub id: SiteId,
@@ -456,12 +467,9 @@ pub struct Site {
     /// gallery-dl listing arguments (`{url}` = the profile's posts URL); no fallback, required with the gallery-dl stream checker.
     #[serde(default)]
     pub gallery_dl_args: String,
-    /// Command that plays this site's videos; blank uses the global video player.
-    #[serde(default)]
-    pub video_player: String,
-    /// Command that opens this site's images; blank uses the global image player.
-    #[serde(default)]
-    pub image_player: String,
+    /// Stored as keys of the site itself, not as a nested object.
+    #[serde(flatten)]
+    pub players: SitePlayers,
 }
 
 /// The commands that open videos and images; blank means the system default program.
@@ -1028,7 +1036,7 @@ mod tests {
             v.as_object_mut().unwrap().remove(k);
         }
         let site: Site = serde_json::from_value(v).unwrap();
-        assert!(site.video_player.is_empty() && site.image_player.is_empty());
+        assert!(site.players.video_player.is_empty() && site.players.image_player.is_empty());
     }
 
     #[test]
@@ -1099,8 +1107,7 @@ mod tests {
             stream_checker: StreamChecker::default(),
             gallery_dl_exe: String::new(),
             gallery_dl_args: String::new(),
-            video_player: String::new(),
-            image_player: String::new(),
+            players: Default::default(),
         }
     }
 

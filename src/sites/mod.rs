@@ -131,8 +131,7 @@ impl NewSite {
             stream_checker: self.stream_checker,
             gallery_dl_exe: self.gallery_dl_exe,
             gallery_dl_args: self.gallery_dl_args,
-            video_player: self.video_player,
-            image_player: self.image_player,
+            players: crate::api::SitePlayers { video_player: self.video_player, image_player: self.image_player },
         }
     }
 }

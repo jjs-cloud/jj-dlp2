@@ -210,7 +210,7 @@ impl Policy {
             return;
         }
         let site = self.recorders.pids.get(&id).and_then(|(sid, _)| self.site_of(*sid));
-        let (site_video, site_image) = site.map_or(("", ""), |s| (s.video_player.as_str(), s.image_player.as_str()));
+        let (site_video, site_image) = site.map_or(("", ""), |s| (s.players.video_player.as_str(), s.players.image_player.as_str()));
         let command = player::choose(player::Kind::Video, site_video, site_image, &self.settings.players);
         player::open_file(path, &command);
     }

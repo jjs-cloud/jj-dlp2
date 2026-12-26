@@ -427,7 +427,7 @@ impl App {
         let root = self.files.records.get(path).map_or(Path::new(""), |r| r.root.as_path());
         let who = owners::resolve(path, root, &owners::snapshot(), &self.files.known);
         let site = who.site.and_then(|name| self.settings.sites.iter().find(|s| s.name == name));
-        let (video, image) = site.map_or(("", ""), |s| (s.video_player.as_str(), s.image_player.as_str()));
+        let (video, image) = site.map_or(("", ""), |s| (s.players.video_player.as_str(), s.players.image_player.as_str()));
         player::choose(kind, video, image, global)
     }
 

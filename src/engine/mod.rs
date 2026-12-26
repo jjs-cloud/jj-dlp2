@@ -1137,8 +1137,7 @@ mod e2e {
                 stream_checker: Default::default(),
                 gallery_dl_exe: String::new(),
                 gallery_dl_args: String::new(),
-                video_player: String::new(),
-                image_player: String::new(),
+                players: Default::default(),
             }],
             streamers: vec![Streamer {
                 id: 2,
@@ -1383,8 +1382,7 @@ mod e2e {
                 stream_checker: Default::default(),
                 gallery_dl_exe: String::new(),
                 gallery_dl_args: String::new(),
-                video_player: String::new(),
-                image_player: String::new(),
+                players: Default::default(),
             }],
             streamers: vec![streamer(2, "offline1"), streamer(3, "broken1"), streamer(4, "live1")],
         };

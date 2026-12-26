@@ -620,8 +620,7 @@ mod tests {
             stream_checker: StreamChecker::default(),
             gallery_dl_exe: String::new(),
             gallery_dl_args: String::new(),
-            video_player: String::new(),
-            image_player: String::new(),
+            players: Default::default(),
         }
     }
 

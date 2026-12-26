@@ -128,8 +128,8 @@ impl SiteDraft {
             stream_checker: s.stream_checker,
             gallery_exe: s.gallery_dl_exe.clone(),
             gallery_args: s.gallery_dl_args.clone(),
-            video_player: s.video_player.clone(),
-            image_player: s.image_player.clone(),
+            video_player: s.players.video_player.clone(),
+            image_player: s.players.image_player.clone(),
         }
     }
 
