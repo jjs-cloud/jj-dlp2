@@ -103,21 +103,14 @@ impl App {
 
     /// Takes the typed GB limit; blank falls back to the default.
     pub(super) fn edit_low_gb(&mut self, text: String) {
-        let text: String = text.chars().filter(char::is_ascii_digit).take(6).collect();
-        let low_gb = text.parse().unwrap_or(disks::DEFAULT_LOW_GB);
-        self.disk_panel.low_gb_text = text;
-        self.set_disk_limits(disks::Limits { low_gb, ..self.disk_panel.limits });
+        let limits = self.disk_panel.type_low_gb(text);
+        self.set_disk_limits(limits);
     }
 
     /// Takes the typed percentage limit, at most 100; blank falls back to the default.
     pub(super) fn edit_low_percent(&mut self, text: String) {
-        let mut text: String = text.chars().filter(char::is_ascii_digit).take(3).collect();
-        if text.parse::<u64>().is_ok_and(|n| n > 100) {
-            text = "100".to_string();
-        }
-        let low_percent = text.parse().unwrap_or(disks::DEFAULT_LOW_PERCENT);
-        self.disk_panel.low_percent_text = text;
-        self.set_disk_limits(disks::Limits { low_percent, ..self.disk_panel.limits });
+        let limits = self.disk_panel.type_low_percent(text);
+        self.set_disk_limits(limits);
     }
 
     pub(super) fn add_drive(&mut self, mount: PathBuf) {

@@ -1,6 +1,7 @@
 //! The window chrome: header, banners, tabs and the changelog and setup dialogs.
 
 use super::*;
+use crate::gui::update_panel::UpdaterMsg;
 use iced::widget::column;
 
 impl App {
@@ -24,7 +25,7 @@ impl App {
             iced::widget::text("What's new").font(s.font).size(18).color(s.accent2),
             Space::new().width(Length::Fill),
             button(btn_label(&s, "X").size(13))
-                .on_press(Msg::CloseChangelog)
+                .on_press(Msg::Updater(UpdaterMsg::CloseChangelog))
                 .padding([4.0, 10.0])
                 .style(skin::btn(s, BtnKind::Ghost)),
         ]
@@ -43,7 +44,7 @@ impl App {
             ..Default::default()
         };
         let backdrop = container(opaque(card)).padding(40.0).center_x(Length::Fill).center_y(Length::Fill).style(dim);
-        opaque(mouse_area(backdrop).on_press(Msg::CloseChangelog))
+        opaque(mouse_area(backdrop).on_press(Msg::Updater(UpdaterMsg::CloseChangelog)))
     }
 
     pub(super) fn header(&self, s: Skin) -> Element<'_, Msg> {
@@ -154,7 +155,7 @@ impl App {
             UpdateStage::Idle => (
                 self.updates.error.as_ref().map(|e| format!("Last attempt failed: {e}")),
                 button(btn_label(&s, "Update").size(13))
-                    .on_press(Msg::UpdateClicked)
+                    .on_press(Msg::Updater(UpdaterMsg::Clicked))
                     .padding([6.0, 14.0])
                     .style(skin::btn(s, BtnKind::Primary))
                     .into(),
@@ -170,11 +171,11 @@ impl App {
                     Some(text),
                     row![
                         button(t(&s, "Install & restart").size(13))
-                            .on_press(Msg::UpdateConfirm)
+                            .on_press(Msg::Updater(UpdaterMsg::Confirm))
                             .padding([6.0, 14.0])
                             .style(skin::btn(s, BtnKind::Danger)),
                         button(t(&s, "Cancel").size(13))
-                            .on_press(Msg::UpdateCancel)
+                            .on_press(Msg::Updater(UpdaterMsg::Cancel))
                             .padding([6.0, 14.0])
                             .style(skin::btn(s, BtnKind::Ghost)),
                     ]

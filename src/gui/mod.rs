@@ -286,14 +286,7 @@ pub enum Msg {
     FitRetry(window::Id, u8),
     /// Fits the window to the monitor (size, window centre) once a new UI scale is in effect.
     ApplyFit(window::Id, Size, Option<Point>),
-    UpdateClicked,
-    UpdateCancel,
-    UpdateConfirm,
-    CheckUpdateNow,
-    ShowChangelog,
-    CloseChangelog,
-    SetUpdateChecks(bool),
-    SetIncludeRc(bool),
+    Updater(update_panel::UpdaterMsg),
     /// Switches a built-in Livestreams site off (true) or on (false).
     SetLiveSiteOff(crate::api::SiteKey, bool),
     /// Switches a built-in Posts site off (true) or on (false).

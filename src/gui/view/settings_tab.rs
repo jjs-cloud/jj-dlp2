@@ -1,6 +1,7 @@
 //! The Settings tab.
 
 use super::*;
+use crate::gui::update_panel::UpdaterMsg;
 use crate::gui::log_panel::LogMsg;
 use iced::widget::column;
 
@@ -282,11 +283,11 @@ impl App {
                 self.section_title(s, "UPDATES"),
                 Space::new().width(Length::Fill),
                 button(t(&s, "What's new").size(12))
-                    .on_press(Msg::ShowChangelog)
+                    .on_press(Msg::Updater(UpdaterMsg::ShowChangelog))
                     .padding([5.0, 10.0])
                     .style(skin::btn(s, BtnKind::Ghost)),
                 button(t(&s, "Check now").size(12))
-                    .on_press(Msg::CheckUpdateNow)
+                    .on_press(Msg::Updater(UpdaterMsg::CheckNow))
                     .padding([5.0, 10.0])
                     .style(skin::btn(s, BtnKind::Ghost)),
             ]
@@ -294,11 +295,11 @@ impl App {
             .align_y(Alignment::Center),
             toggler(self.updates.config.enabled)
                 .label("Check for updates automatically")
-                .on_toggle(Msg::SetUpdateChecks)
+                .on_toggle(|on| Msg::Updater(UpdaterMsg::SetChecks(on)))
                 .text_size(12),
             toggler(self.updates.config.include_rc)
                 .label("Include release candidates")
-                .on_toggle(Msg::SetIncludeRc)
+                .on_toggle(|on| Msg::Updater(UpdaterMsg::SetIncludeRc(on)))
                 .text_size(12),
             muted(&s, format!("Running v{}. Automatic checks run every 6 hours.", crate::policy::update::CURRENT)),
         ]

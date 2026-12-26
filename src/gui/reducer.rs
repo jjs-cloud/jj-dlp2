@@ -597,32 +597,10 @@ impl App {
                     self.expanded_procs.insert(id);
                 }
             }
-            Msg::UpdateClicked => {
-                if self.updates.info.is_some() {
-                    self.updates.error = None;
-                    self.updates.stage = UpdateStage::Confirm;
+            Msg::Updater(msg) => {
+                if let Some(command) = self.updates.update(msg) {
+                    self.client.send(command);
                 }
-            }
-            Msg::UpdateCancel => self.updates.stage = UpdateStage::Idle,
-            Msg::UpdateConfirm => {
-                if self.updates.info.is_some() {
-                    self.updates.stage = UpdateStage::Installing;
-                    self.client.send(PolicyCommand::InstallUpdate);
-                }
-            }
-            Msg::CheckUpdateNow => self.client.send(PolicyCommand::CheckForUpdate),
-            Msg::ShowChangelog => self.updates.changelog_open = true,
-            Msg::CloseChangelog => {
-                self.updates.changelog_open = false;
-                crate::changelog::mark_seen();
-            }
-            Msg::SetUpdateChecks(on) => {
-                self.updates.config.enabled = on;
-                self.client.send(PolicyCommand::SetUpdateConfig(self.updates.config));
-            }
-            Msg::SetIncludeRc(on) => {
-                self.updates.config.include_rc = on;
-                self.client.send(PolicyCommand::SetUpdateConfig(self.updates.config));
             }
             Msg::SetLiveSiteOff(key, off) => self.client.send(PolicyCommand::SetLiveSiteOff { key, off }),
             Msg::SetPostsSiteOff(key, off) => self.client.send(PolicyCommand::SetPostsSiteOff { key, off }),
