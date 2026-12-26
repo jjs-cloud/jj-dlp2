@@ -156,11 +156,9 @@ impl Policy {
         for st in &self.settings.streamers {
             let Some(site) = self.settings.sites.iter().find(|s| s.id == st.site_id) else { continue };
             let Some(rec) = self.live.part(st.id) else { continue };
-            let minutes = match st.options.intro_split_minutes() {
-                Some(m) => (rec.part == 1).then_some(m),
-                None => st.options.effective_split_minutes(site),
-            };
-            let Some(minutes) = minutes else { continue };
+            let intro = st.options.intro_split_minutes();
+            let regular = st.options.effective_split_minutes(site);
+            let Some(minutes) = segments::split_after(intro, regular, rec.part) else { continue };
             let Some(span) = self.live.span_start(st.id) else { continue };
             let timeout = segments::verify_timeout(Thresholds::from_site(site).interval);
             plans.insert(st.id, Plan { span, minutes, next_part: rec.part + 1, timeout });

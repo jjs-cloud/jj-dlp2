@@ -149,11 +149,32 @@ impl Splitter {
     }
 }
 
+/// Minutes after which the current part is split, if it is split at all.
+/// An intro split replaces the regular length and applies to part 1 only.
+pub fn split_after(intro: Option<u64>, regular: Option<u64>, part: u32) -> Option<u64> {
+    match intro {
+        Some(minutes) => (part == 1).then_some(minutes),
+        None => regular,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const TIMEOUT: Duration = Duration::from_secs(90);
+
+    #[test]
+    fn intro_split_replaces_the_regular_length_for_part_one_only() {
+        assert_eq!(split_after(Some(5), Some(60), 1), Some(5));
+        assert_eq!(split_after(Some(5), Some(60), 2), None);
+    }
+
+    #[test]
+    fn regular_length_applies_to_every_part_without_an_intro_split() {
+        assert_eq!(split_after(None, Some(60), 3), Some(60));
+        assert_eq!(split_after(None, None, 1), None);
+    }
 
     fn at(t0: Instant, secs: u64) -> Instant {
         t0 + Duration::from_secs(secs)
