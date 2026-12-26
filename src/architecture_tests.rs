@@ -20,7 +20,7 @@ const FOUNDATION: &[&str] = &[
 /// The top-level modules that the module `owner` must not name.
 fn forbidden(owner: &str) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
-    if FOUNDATION.contains(&owner) || owner == "engine" || owner == "rates" {
+    if FOUNDATION.contains(&owner) || owner == "engine" {
         out.extend(PRESENTATION.iter().chain(APPLICATION).chain(DOMAINS));
     } else if owner == "filemgr" {
         out.extend(PRESENTATION.iter().chain(APPLICATION));
@@ -124,7 +124,7 @@ fn modules_only_depend_downwards() {
 #[test]
 fn every_module_has_a_layer() {
     let main = include_str!("main.rs");
-    let others = ["architecture_tests", "changelog", "engine", "rates", "testutil", "watcher"];
+    let others = ["architecture_tests", "changelog", "engine", "testutil", "watcher"];
     for name in main.lines().filter_map(|l| l.strip_prefix("mod ")?.strip_suffix(';')) {
         let known = [PRESENTATION, APPLICATION, DOMAINS, FOUNDATION, &others].iter().any(|layer| layer.contains(&name));
         assert!(known, "add `{name}` to a layer in architecture_tests.rs and docs/ARCHITECTURE.md");

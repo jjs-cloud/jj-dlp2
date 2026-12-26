@@ -8,9 +8,11 @@ pub(crate) mod logfile;
 pub(crate) mod pidfile;
 pub(crate) mod plugins;
 mod preflight;
+pub(crate) mod rates;
 mod recorder;
 mod sampler;
 pub(crate) mod template;
+pub(crate) mod verbose;
 
 use crate::api::*;
 use crate::settings;
@@ -44,7 +46,7 @@ pub(crate) enum Internal {
     /// An informational line from a recorder, logged once per live session.
     Note { streamer_id: StreamerId, text: String },
     /// One line of a recorder's output, sent only when the site has output forwarding on.
-    Line { streamer_id: StreamerId, recorder: RecorderId, text: String },
+    Line { streamer_id: StreamerId, recorder: RecorderId, text: String, _slot: recorder::QueueSlot },
     Preflight { report: preflight::Report, manual: bool },
 }
 
@@ -414,7 +416,7 @@ impl Engine {
                     self.log(format!("{}: {text}", name.unwrap_or_default()));
                 }
             }
-            Internal::Line { streamer_id, recorder, text } => self.emit(Event::Output { id: streamer_id, recorder, line: text }),
+            Internal::Line { streamer_id, recorder, text, .. } => self.emit(Event::Output { id: streamer_id, recorder, line: text }),
             Internal::Preflight { report, manual } => self.on_preflight(report, manual),
             Internal::RecorderGone(id) => {
                 let streamer = self.recorders.remove(&id).map(|h| h.streamer_id);

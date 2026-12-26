@@ -3,7 +3,7 @@
 use super::App;
 use crate::api::StreamChecker;
 use crate::posts::PostLister;
-use crate::rates::{store, Area, Check, Key, Tool};
+use crate::engine::rates::{self as store, Area, Check, Key, Tool};
 
 /// One row of the Rates table.
 pub struct RateRow {

@@ -26,7 +26,6 @@ mod perf;
 mod policy;
 mod posts;
 mod prefs;
-mod rates;
 mod reset_rules;
 mod resets;
 mod settings;
@@ -157,7 +156,7 @@ fn main() {
     if !matches!(mode, Mode::Update(_)) {
         policy::update::cleanup_stale();
         resets::run();
-        rates::init();
+        engine::rates::init();
         if matches!(mode, Mode::Gui) {
             changelog::init();
         }

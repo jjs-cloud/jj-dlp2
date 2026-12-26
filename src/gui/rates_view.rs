@@ -3,7 +3,7 @@
 use super::skin::Skin;
 use super::view::{card_box, muted, t};
 use super::{App, Msg};
-use crate::rates::store;
+use crate::engine::rates as store;
 use iced::widget::{Column, column, row, scrollable};
 use iced::{Element, Length};
 

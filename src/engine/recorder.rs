@@ -5,6 +5,7 @@ use crate::api::{RecorderId, StreamerId};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::io::AsyncReadExt;
@@ -234,6 +235,26 @@ async fn read_lines<R: tokio::io::AsyncRead + Unpin>(
     }
 }
 
+/// Recorder lines that may wait for the engine at once (ADR-004).
+const LINE_QUEUE: usize = 10_000;
+static QUEUED_LINES: AtomicUsize = AtomicUsize::new(0);
+
+/// A queued line's place in the count; dropping the message gives it back.
+pub(crate) struct QueueSlot(&'static AtomicUsize);
+
+impl QueueSlot {
+    fn take(count: &'static AtomicUsize, limit: usize) -> Option<Self> {
+        count.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| (n < limit).then_some(n + 1)).ok()?;
+        Some(Self(count))
+    }
+}
+
+impl Drop for QueueSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 /// Stores ERROR lines for the exit report and forwards notes, and lines when `forward` is set, to the engine.
 fn inspect(text: &str, id: RecorderId, tracked: &SharedTracked, notes: &Notes, forward: bool) {
     if diagnose::is_error(text) {
@@ -251,7 +272,10 @@ fn inspect(text: &str, id: RecorderId, tracked: &SharedTracked, notes: &Notes, f
         let _ = tx.send(Internal::PostLive { streamer_id: *streamer_id, recorder: id });
     }
     if let (true, Some((tx, streamer_id))) = (forward, notes) {
-        let _ = tx.send(Internal::Line { streamer_id: *streamer_id, recorder: id, text: text.to_string() });
+        // A full queue drops the line here; waiting would block the recorder's pipe.
+        if let Some(slot) = QueueSlot::take(&QUEUED_LINES, LINE_QUEUE) {
+            let _ = tx.send(Internal::Line { streamer_id: *streamer_id, recorder: id, text: text.to_string(), _slot: slot });
+        }
     }
 }
 
@@ -339,5 +363,15 @@ mod tests {
         };
         assert_eq!(run(true).await, ["one", "three"]);
         assert!(run(false).await.is_empty());
+    }
+
+    #[test]
+    fn a_full_line_queue_frees_a_place_when_a_line_is_handled() {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let first = QueueSlot::take(&COUNT, 1);
+        assert!(first.is_some());
+        assert!(QueueSlot::take(&COUNT, 1).is_none());
+        drop(first);
+        assert!(QueueSlot::take(&COUNT, 1).is_some());
     }
 }

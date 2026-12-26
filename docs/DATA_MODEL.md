@@ -12,7 +12,7 @@ JSON files in the config folder.
 | `config_rev.json` | `resets` | Last applied reset revision |
 | `live.json` | `policy::live` | Live history |
 | `file_owners.json` | `filemgr::owners` | Which streamer a file belongs to |
-| `rates.json` | `rates` | Check rate statistics |
+| `rates.json` | `engine::rates` | Check rate statistics |
 | `recorders.json` | `engine::pidfile` | Running recorder processes |
 | `changelog_seen.json`, `session.json`, `web_next_sessions.json` | `changelog`, `crash`, `web` | Small runtime records |
 

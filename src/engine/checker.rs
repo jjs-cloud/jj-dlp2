@@ -178,9 +178,9 @@ fn live_plugin_seen(site: &Site, stderr: &[String], report: &CheckReport) -> plu
 }
 
 /// The Rates row of a livestream check made by `tool`.
-fn live_key(snap: &SiteSnapshot, slot: Slot, tool: crate::rates::Tool) -> crate::rates::Key {
-    let check = if slot == Slot::Quick { crate::rates::Check::Quick } else { crate::rates::Check::Normal };
-    crate::rates::Key { area: crate::rates::Area::Live, site_id: snap.site.id, check, tool }
+fn live_key(snap: &SiteSnapshot, slot: Slot, tool: crate::engine::rates::Tool) -> crate::engine::rates::Key {
+    let check = if slot == Slot::Quick { crate::engine::rates::Check::Quick } else { crate::engine::rates::Check::Normal };
+    crate::engine::rates::Key { area: crate::engine::rates::Area::Live, site_id: snap.site.id, check, tool }
 }
 
 /// What one yt-dlp checker process reported.
@@ -328,7 +328,7 @@ async fn exec_ytdlp(
     internal: &UnboundedSender<Internal>,
 ) -> Result<YtdlpRun, String> {
     let args = template::expand_yt_dlp_dir(template::expand(snap.site.checker_or_default(), "urls", urls));
-    let track = crate::rates::begin(live_key(snap, slot, crate::rates::Tool::YtDlp), urls.len());
+    let track = crate::engine::rates::begin(live_key(snap, slot, crate::engine::rates::Tool::YtDlp), urls.len());
     let exe = exepath::resolve(snap.site.exe_or_default());
     if let Some(note) = exe.note {
         let _ = internal.send(Internal::Log(note));
@@ -372,7 +372,7 @@ async fn exec_ytdlp(
             }
         };
         let line = String::from_utf8_lossy(&bytes);
-        if !crate::rates::verbose::is_verbose_line(&line) {
+        if !crate::engine::verbose::is_verbose_line(&line) {
             sweep.feed(kind, is_err, &line);
         }
         let now = sweep.owner().map(str::to_string);
@@ -409,7 +409,7 @@ async fn exec_ytdlp(
         log.failure(&exe.exe, &args, &format!("no output for {}s; stopped", STALL_TIMEOUT.as_secs()));
     }
     report_progress(internal, snap, slot, None);
-    let tidy = crate::rates::verbose::tidy(crate::rates::Tool::YtDlp, output);
+    let tidy = crate::engine::verbose::tidy(crate::engine::rates::Tool::YtDlp, output);
     log.output(&exe.exe, &args, &tidy.raw, started.elapsed());
     track.finish(tidy.requests);
     let output = tidy.clean;
@@ -425,7 +425,7 @@ async fn list_broadcasts(snap: &SiteSnapshot, slot: Slot, profile_url: &str, int
     let user = broadcast::user_of(profile_url).ok_or("not an X profile URL")?;
     let profile = broadcast::profile_url(profile_url);
     let args: Vec<String> = template::tokenize(&snap.site.gallery_dl_args).into_iter().map(|t| t.replace("{url}", &profile)).collect();
-    let track = crate::rates::begin(live_key(snap, slot, crate::rates::Tool::GalleryDl), 1);
+    let track = crate::engine::rates::begin(live_key(snap, slot, crate::engine::rates::Tool::GalleryDl), 1);
     let exe = exepath::resolve(snap.site.gallery_dl_exe_or_default());
     if let Some(note) = exe.note {
         let _ = internal.send(Internal::Log(note));
@@ -446,7 +446,7 @@ async fn list_broadcasts(snap: &SiteSnapshot, slot: Slot, profile_url: &str, int
             return Err(format!("gallery-dl timed out after {}s", GALLERY_TIMEOUT.as_secs()));
         }
     };
-    let tidy = crate::rates::verbose::tidy(crate::rates::Tool::GalleryDl, output);
+    let tidy = crate::engine::verbose::tidy(crate::engine::rates::Tool::GalleryDl, output);
     log.output(&exe.exe, &args, &tidy.raw, started.elapsed());
     track.finish(tidy.requests);
     let output = tidy.clean;

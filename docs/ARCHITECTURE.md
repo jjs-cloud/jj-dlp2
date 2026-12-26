@@ -7,7 +7,7 @@ composition root   main.rs, watcher.rs
 presentation       gui/            web/
 application        policy/         resets.rs, changelog.rs
 domains            posts/          filemgr/
-execution          engine/         rates/
+execution          engine/
 foundation         api, settings, persist, sites/, prefs, reset_rules, notify, logwords, uilog,
                    layout, outpath, partname, disks, disabled, checkqueue, delay, password, netinfo,
                    instance, crash, perf, experimental
@@ -17,7 +17,7 @@ foundation         api, settings, persist, sites/, prefs, reset_rules, notify, l
 
 `src/architecture_tests.rs` checks these on every `cargo test`.
 
-- Foundation, `engine` and `rates` name no domain, application or presentation module.
+- Foundation and `engine` name no domain, application or presentation module.
 - `filemgr` names nothing above itself and not `posts`.
 - `posts` names no application or presentation module. It may use `filemgr`.
 - `policy` names no presentation module and not `resets`.

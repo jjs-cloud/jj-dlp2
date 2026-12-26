@@ -53,7 +53,7 @@ impl App {
             }
             Msg::Tick(_) => {
                 crate::perf::heartbeat();
-                crate::rates::tick();
+                crate::engine::rates::tick();
                 if crate::perf::enabled() {
                     crate::perf::set_context(self.perf_context());
                 }

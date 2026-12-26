@@ -151,9 +151,9 @@ async fn run(exe: &str, args: &[String], limit: Duration, log: &CmdLog) -> Resul
 }
 
 /// Runs a command; inside a check, a `Some` row kind also counts the requests the run made.
-async fn run_as(row: Option<(crate::rates::Check, crate::rates::Tool)>, exe: &str, args: &[String], limit: Duration, log: &CmdLog) -> Result<std::process::Output, String> {
-    let track = RATE_CTX.try_with(|c| c.site_id).ok().zip(row).map(|(site_id, (check, tool))| crate::rates::begin(crate::rates::Key { area: crate::rates::Area::Posts, site_id, check, tool }, 1));
-    let tool = row.map_or(crate::rates::Tool::YtDlp, |r| r.1);
+async fn run_as(row: Option<(crate::engine::rates::Check, crate::engine::rates::Tool)>, exe: &str, args: &[String], limit: Duration, log: &CmdLog) -> Result<std::process::Output, String> {
+    let track = RATE_CTX.try_with(|c| c.site_id).ok().zip(row).map(|(site_id, (check, tool))| crate::engine::rates::begin(crate::engine::rates::Key { area: crate::engine::rates::Area::Posts, site_id, check, tool }, 1));
+    let tool = row.map_or(crate::engine::rates::Tool::YtDlp, |r| r.1);
     let resolved = resolve_and_note(exe);
     let mut cmd = Command::new(&resolved);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
@@ -161,7 +161,7 @@ async fn run_as(row: Option<(crate::rates::Check, crate::rates::Tool)>, exe: &st
     let started = Instant::now();
     match tokio::time::timeout(limit, cmd.output()).await {
         Ok(Ok(out)) => {
-            let tidy = crate::rates::verbose::tidy(tool, out);
+            let tidy = crate::engine::verbose::tidy(tool, out);
             log.output(&resolved, args, &tidy.raw, started.elapsed());
             if let Some(r) = track {
                 r.finish(tidy.requests);
@@ -251,7 +251,7 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
         PostLister::Off => {}
     }
     let log = checker_log(site, acct);
-    let mut out = match run_as(Some((crate::rates::Check::Normal, crate::rates::Tool::YtDlp)), site.exe_or_default(), &account_checker_cmd(site, acct), LIST_TIMEOUT, &log).await {
+    let mut out = match run_as(Some((crate::engine::rates::Check::Normal, crate::engine::rates::Tool::YtDlp)), site.exe_or_default(), &account_checker_cmd(site, acct), LIST_TIMEOUT, &log).await {
         Ok(o) => o,
         Err(e) => return fail(e),
     };
@@ -262,7 +262,7 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
     }
     if entries.is_empty() && String::from_utf8_lossy(&out.stderr).contains(ID_ERROR_MARKER) {
         let Some(id) = acct.channel_id.as_deref() else { return fail(ID_RESOLUTION_FAILED.into()) };
-        out = match run_as(Some((crate::rates::Check::Normal, crate::rates::Tool::YtDlp)), site.exe_or_default(), &checker_cmd(site, &format!("tiktokuser:{id}")), LIST_TIMEOUT, &log).await {
+        out = match run_as(Some((crate::engine::rates::Check::Normal, crate::engine::rates::Tool::YtDlp)), site.exe_or_default(), &checker_cmd(site, &format!("tiktokuser:{id}")), LIST_TIMEOUT, &log).await {
             Ok(o) => o,
             Err(e) => return fail(e),
         };
@@ -358,7 +358,7 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
     let fail = |report: AccountReport, e: String| AccountReport { error: Some(e), ..report };
     let log = checker_log(site, acct);
     if let (Some(cmd), Some(stored)) = (gallery_fast_cmd(site, &acct.url), acct.latest_id.as_deref()) {
-        let out = match run_as(Some((crate::rates::Check::FastListing, crate::rates::Tool::GalleryDl)), site.gallery_dl_exe_or_default(), &cmd, LIST_TIMEOUT, &log).await {
+        let out = match run_as(Some((crate::engine::rates::Check::FastListing, crate::engine::rates::Tool::GalleryDl)), site.gallery_dl_exe_or_default(), &cmd, LIST_TIMEOUT, &log).await {
             Ok(o) => o,
             Err(e) => return fail(report, e.replacen(TIMEOUT_PREFIX, "gallery-dl timed out", 1)),
         };
@@ -378,7 +378,7 @@ async fn check_gallery(site: &PostSite, acct: &Account, source: &Source, known: 
             }
         }
     }
-    let out = match run_as(Some((crate::rates::Check::Full, crate::rates::Tool::GalleryDl)), site.gallery_dl_exe_or_default(), &gallery_cmd(site, &acct.url), LIST_TIMEOUT, &log).await {
+    let out = match run_as(Some((crate::engine::rates::Check::Full, crate::engine::rates::Tool::GalleryDl)), site.gallery_dl_exe_or_default(), &gallery_cmd(site, &acct.url), LIST_TIMEOUT, &log).await {
         Ok(o) => o,
         Err(e) => return fail(report, e.replacen(TIMEOUT_PREFIX, "gallery-dl timed out", 1)),
     };
