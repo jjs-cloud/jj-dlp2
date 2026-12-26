@@ -297,8 +297,11 @@ fn url_name(url: &str) -> String {
     norm.split('?').next().unwrap_or("").rsplit('/').next().unwrap_or("").trim_start_matches('@').to_string()
 }
 
+/// Lines of checker output that may wait to be read (ADR-004).
+const OUTPUT_QUEUE_LINES: usize = 256;
+
 /// Sends each line a pipe produces, as raw bytes, until the pipe closes.
-async fn pump<R: AsyncRead + Unpin>(pipe: R, is_err: bool, tx: UnboundedSender<(bool, Vec<u8>)>) {
+async fn pump<R: AsyncRead + Unpin>(pipe: R, is_err: bool, tx: tokio::sync::mpsc::Sender<(bool, Vec<u8>)>) {
     let mut reader = BufReader::new(pipe);
     let mut buf = Vec::new();
     loop {
@@ -306,7 +309,8 @@ async fn pump<R: AsyncRead + Unpin>(pipe: R, is_err: bool, tx: UnboundedSender<(
         match reader.read_until(b'\n', &mut buf).await {
             Ok(0) | Err(_) => return,
             Ok(_) => {
-                if tx.send((is_err, buf.clone())).is_err() {
+                // A full queue pauses the reader, and so the checker, until the lines are taken.
+                if tx.send((is_err, buf.clone())).await.is_err() {
                     return;
                 }
             }
@@ -345,7 +349,7 @@ async fn exec_ytdlp(
             return Err(format!("failed to start '{}': {e}", exe.exe));
         }
     };
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(bool, Vec<u8>)>();
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<(bool, Vec<u8>)>(OUTPUT_QUEUE_LINES);
     if let Some(pipe) = child.stdout.take() {
         tokio::spawn(pump(pipe, false, tx.clone()));
     }
