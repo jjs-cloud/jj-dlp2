@@ -21,7 +21,7 @@ fn status_visual(s: &Skin, status: &WebStatus) -> (iced::Color, String) {
 impl App {
     pub(super) fn web_settings(&self, s: Skin) -> Element<'_, Msg> {
         let saved = &self.settings.web;
-        let (color, status) = status_visual(&s, &self.web_status);
+        let (color, status) = status_visual(&s, &self.web_panel.status);
         let status_row = row![
             container(Space::new().width(10).height(10)).style(skin::dot(color, 0.0)),
             t(&s, status).size(13).color(color),
@@ -29,7 +29,7 @@ impl App {
         .spacing(8)
         .align_y(Alignment::Center);
 
-        let link: Element<'_, Msg> = match (&self.web_status, &self.web_ip) {
+        let link: Element<'_, Msg> = match (&self.web_panel.status, &self.web_panel.ip) {
             (WebStatus::Running { port }, Some(ip)) => {
                 let url = format!("http://{ip}:{port}");
                 row![
@@ -48,10 +48,10 @@ impl App {
             _ => Space::new().into(),
         };
 
-        let port_ok = self.web_port.trim().parse::<u16>().is_ok_and(|p| p > 0);
-        let dirty = self.web_port.trim() != saved.port.to_string()
-            || self.web_user.trim() != saved.user
-            || !self.web_pass.is_empty();
+        let port_ok = self.web_panel.port.trim().parse::<u16>().is_ok_and(|p| p > 0);
+        let dirty = self.web_panel.port.trim() != saved.port.to_string()
+            || self.web_panel.user.trim() != saved.user
+            || !self.web_panel.pass.is_empty();
         let pass_note = if saved.pass_hash.is_empty() {
             "No password is set."
         } else {
@@ -61,7 +61,7 @@ impl App {
         let fields = column![
             row![
                 t(&s, "Port").size(13).width(LABEL_W),
-                text_input("8766", &self.web_port)
+                text_input("8766", &self.web_panel.port)
                     .on_input(Msg::WebPortEdit)
                     .on_submit(Msg::WebApply)
                     .padding(8)
@@ -72,7 +72,7 @@ impl App {
             .align_y(Alignment::Center),
             row![
                 t(&s, "Username").size(13).width(LABEL_W),
-                text_input("username", &self.web_user)
+                text_input("username", &self.web_panel.user)
                     .on_input(Msg::WebUserEdit)
                     .on_submit(Msg::WebApply)
                     .padding(8)
@@ -82,7 +82,7 @@ impl App {
             .align_y(Alignment::Center),
             row![
                 t(&s, "Password").size(13).width(LABEL_W),
-                text_input("new password", &self.web_pass)
+                text_input("new password", &self.web_panel.pass)
                     .on_input(Msg::WebPassEdit)
                     .on_submit(Msg::WebApply)
                     .secure(true)

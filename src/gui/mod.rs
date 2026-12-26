@@ -1,5 +1,6 @@
 //! The iced GUI. It only talks to the policy layer through `crate::policy`.
 
+mod web_panel;
 mod draft;
 mod drives;
 mod events;
@@ -455,13 +456,7 @@ pub struct App {
     /// The global video and image player commands being typed.
     global_video_player: String,
     global_image_player: String,
-    web_status: WebStatus,
-    /// This PC's local-network address, looked up when the Web UI tab opens or the server status changes.
-    web_ip: Option<String>,
-    web_port: String,
-    web_user: String,
-    /// A new web UI password being typed; never filled from the saved hash.
-    web_pass: String,
+    web_panel: web_panel::WebPanel,
     phase: f32,
     /// True while the window has no visible size, so the pulse animation is paused.
     minimized: bool,
@@ -576,11 +571,13 @@ impl App {
             global_out: String::new(),
             global_video_player: String::new(),
             global_image_player: String::new(),
-            web_status: WebStatus::Off,
-            web_ip: None,
-            web_port: String::new(),
-            web_user: String::new(),
-            web_pass: String::new(),
+            web_panel: web_panel::WebPanel {
+                status: WebStatus::Off,
+                ip: None,
+                port: String::new(),
+                user: String::new(),
+                pass: String::new(),
+            },
             phase: 0.0,
             minimized: false,
             now: now_secs(),

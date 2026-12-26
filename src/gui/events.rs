@@ -7,8 +7,8 @@ impl App {
         match ev {
             PolicyEvent::Settings(s) => self.on_settings(s),
             PolicyEvent::Web(status) => {
-                self.web_status = status;
-                self.web_ip = crate::netinfo::local_ip();
+                self.web_panel.status = status;
+                self.web_panel.ip = crate::netinfo::local_ip();
             }
             PolicyEvent::Posts(e) => self.posts_on_event(e),
             PolicyEvent::Log(line) => self.push_log(line),
@@ -99,23 +99,23 @@ impl App {
 
     /// Sends the typed web UI settings; a blank password keeps the saved one.
     pub(super) fn send_web_config(&mut self, enabled: bool) {
-        let port = self.web_port.trim().parse::<u16>().ok().filter(|p| *p > 0).unwrap_or(self.settings.web.port);
-        let password = std::mem::take(&mut self.web_pass);
+        let port = self.web_panel.port.trim().parse::<u16>().ok().filter(|p| *p > 0).unwrap_or(self.settings.web.port);
+        let password = std::mem::take(&mut self.web_panel.pass);
         self.client.send(PolicyCommand::SetWebConfig {
             enabled,
             port,
-            user: self.web_user.trim().to_string(),
+            user: self.web_panel.user.trim().to_string(),
             new_password: (!password.is_empty()).then_some(password),
         });
     }
 
     pub(super) fn on_settings(&mut self, s: Settings) {
         self.disks_dirty = true;
-        if self.web_port.is_empty() || self.web_port == self.settings.web.port.to_string() {
-            self.web_port = s.web.port.to_string();
+        if self.web_panel.port.is_empty() || self.web_panel.port == self.settings.web.port.to_string() {
+            self.web_panel.port = s.web.port.to_string();
         }
-        if self.web_user == self.settings.web.user {
-            self.web_user = s.web.user.clone();
+        if self.web_panel.user == self.settings.web.user {
+            self.web_panel.user = s.web.user.clone();
         }
         if self.global_out.is_empty() || self.global_out == self.settings.default_output_dir {
             self.global_out = s.default_output_dir.clone();

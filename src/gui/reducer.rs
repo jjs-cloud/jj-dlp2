@@ -107,7 +107,7 @@ impl App {
             Msg::SetSettingsTab(w) => {
                 self.settings_tab = w;
                 if w == SettingsTab::WebUi {
-                    self.web_ip = crate::netinfo::local_ip();
+                    self.web_panel.ip = crate::netinfo::local_ip();
                 }
             }
             Msg::SetNotifyTab(w) => self.notify_tab = w,
@@ -427,9 +427,9 @@ impl App {
             Msg::DismissWarning(id, chip) => self.client.send(PolicyCommand::DismissWarning(id, chip)),
             Msg::CopyText(text) => return iced::clipboard::write(text),
             Msg::WebToggle(on) => self.send_web_config(on),
-            Msg::WebPortEdit(v) => self.web_port = v.chars().filter(char::is_ascii_digit).take(5).collect(),
-            Msg::WebUserEdit(v) => self.web_user = v,
-            Msg::WebPassEdit(v) => self.web_pass = v,
+            Msg::WebPortEdit(v) => self.web_panel.port = v.chars().filter(char::is_ascii_digit).take(5).collect(),
+            Msg::WebUserEdit(v) => self.web_panel.user = v,
+            Msg::WebPassEdit(v) => self.web_panel.pass = v,
             Msg::WebApply => self.send_web_config(self.settings.web.enabled),
             Msg::SetSortItem(item) => {
                 match item {
