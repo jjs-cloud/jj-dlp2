@@ -79,22 +79,7 @@ impl App {
     }
 
     pub(super) fn on_update_event(&mut self, ev: UpdateEvent) {
-        match ev {
-            UpdateEvent::Config(cfg) => self.updates.config = cfg,
-            UpdateEvent::Available { version, is_rc } => self.updates.info = Some(UpdateInfo { version, is_rc }),
-            UpdateEvent::NoUpdate => {
-                if self.updates.stage != UpdateStage::Installing {
-                    self.updates.info = None;
-                    self.updates.stage = UpdateStage::Idle;
-                }
-            }
-            UpdateEvent::Downloading => self.updates.stage = UpdateStage::Installing,
-            UpdateEvent::Failed(e) => {
-                self.updates.error = Some(e);
-                self.updates.stage = UpdateStage::Idle;
-            }
-            UpdateEvent::Restarting => {}
-        }
+        self.updates.on_event(ev);
     }
 
     /// Sends the typed web UI settings; a blank password keeps the saved one.

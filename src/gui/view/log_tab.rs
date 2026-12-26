@@ -2,6 +2,7 @@
 
 use super::logcolor::LevelColor;
 use super::*;
+use crate::gui::log_panel::LogMsg;
 use iced::widget::column;
 
 impl App {
@@ -45,7 +46,7 @@ impl App {
         row![
             t(&s, label).size(13).color(color).width(150),
             text_input("words separated by |", value)
-                .on_input(move |v| Msg::SetLogWords(which, v))
+                .on_input(move |v| Msg::LogPanel(LogMsg::Words(which, v)))
                 .padding(5)
                 .size(13)
                 .style(skin::input(s)),
@@ -87,7 +88,7 @@ impl App {
             muted(&s, format!("Showing {count} of {} recent lines", self.log.len())),
             Space::new().width(Length::Fill),
             text_input("Filter log lines…", &self.log_panel.filter)
-                .on_input(Msg::SetLogFilter)
+                .on_input(|v| Msg::LogPanel(LogMsg::Filter(v)))
                 .padding([5.0, 8.0])
                 .width(260)
                 .size(13)
@@ -98,7 +99,7 @@ impl App {
         if !self.log_panel.filter.is_empty() {
             title = title.push(
                 button(btn_label(&s, "Clear").size(12))
-                    .on_press(Msg::SetLogFilter(String::new()))
+                    .on_press(Msg::LogPanel(LogMsg::Filter(String::new())))
                     .padding([5.0, 10.0])
                     .style(skin::btn(s, BtnKind::Ghost)),
             );

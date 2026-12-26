@@ -1,6 +1,7 @@
 //! The Settings tab.
 
 use super::*;
+use crate::gui::log_panel::LogMsg;
 use iced::widget::column;
 
 impl App {
@@ -308,7 +309,7 @@ impl App {
                 self.section_title(s, "LOG"),
                 Space::new().width(Length::Fill),
                 button(t(&s, "Reset colors").size(12))
-                    .on_press(Msg::ResetLogWords)
+                    .on_press(Msg::LogPanel(LogMsg::ResetWords))
                     .padding([5.0, 10.0])
                     .style(skin::btn(s, BtnKind::Ghost)),
             ]

@@ -41,6 +41,14 @@ New state goes into the struct that owns the subject, not directly onto `Policy`
 | `updates` | `update_panel.rs` | Updater |
 | `web_panel` | `web_panel.rs` | Web UI settings |
 
+## Screen components in the GUI
+
+A panel keeps its state in its own struct and, where it can, handles its own input. See `gui/web_panel.rs`, `gui/log_panel.rs` and `gui/update_panel.rs`.
+
+- Messages only the panel needs go in the panel's own enum, carried by one `Msg` variant.
+- `update` changes only the panel. When `App` has to act (send a command, save shared settings), `update` returns what is needed.
+- A message that changes state outside the panel stays on `App`.
+
 ## Rules
 
 `src/architecture_tests.rs` checks these on every `cargo test`.

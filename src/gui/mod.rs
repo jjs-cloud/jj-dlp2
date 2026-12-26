@@ -7,6 +7,7 @@ mod appearance;
 mod disk_panel;
 mod update_panel;
 mod web_panel;
+use web_panel::WebMsg;
 mod draft;
 mod drives;
 mod events;
@@ -193,7 +194,7 @@ pub enum Msg {
     GlobalNtfyRandomize,
     GlobalNtfyRevert,
     SetLogTab(LogTab),
-    SetLogFilter(String),
+    LogPanel(log_panel::LogMsg),
     Logs(logs::LogsMsg),
     ThemeChosen(ThemeKind),
     OpenConfigDir,
@@ -247,11 +248,7 @@ pub enum Msg {
     ClearWarnings,
     DismissWarning(StreamerId, WarningChip),
     CopyText(String),
-    WebToggle(bool),
-    WebPortEdit(String),
-    WebUserEdit(String),
-    WebPassEdit(String),
-    WebApply,
+    Web(WebMsg),
     ToggleProc(RecorderId),
     SetWrapOutput(bool),
     CopyOutput(RecorderId),
@@ -274,8 +271,6 @@ pub enum Msg {
     SaveNameClip,
     SetLogLines(f32),
     SaveLogLines,
-    SetLogWords(logcolor::WordList, String),
-    ResetLogWords,
     SetRememberSize(bool),
     SetOutlineStreamers(bool),
     SetOutlinePosts(bool),

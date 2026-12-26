@@ -2,7 +2,7 @@
 
 use super::skin::{self, BtnKind, Skin};
 use super::view::{btn_label, card_box, muted, t};
-use super::{App, Msg};
+use super::{App, Msg, WebMsg};
 use crate::api::WebStatus;
 use iced::widget::{Column, Space, button, column, container, row, scrollable, text_input, toggler};
 use iced::{Alignment, Element, Length, Padding};
@@ -62,8 +62,8 @@ impl App {
             row![
                 t(&s, "Port").size(13).width(LABEL_W),
                 text_input("8766", &self.web_panel.port)
-                    .on_input(Msg::WebPortEdit)
-                    .on_submit(Msg::WebApply)
+                    .on_input(|v| Msg::Web(WebMsg::PortEdit(v)))
+                    .on_submit(Msg::Web(WebMsg::Apply))
                     .padding(8)
                     .width(120)
                     .style(skin::input(s)),
@@ -73,8 +73,8 @@ impl App {
             row![
                 t(&s, "Username").size(13).width(LABEL_W),
                 text_input("username", &self.web_panel.user)
-                    .on_input(Msg::WebUserEdit)
-                    .on_submit(Msg::WebApply)
+                    .on_input(|v| Msg::Web(WebMsg::UserEdit(v)))
+                    .on_submit(Msg::Web(WebMsg::Apply))
                     .padding(8)
                     .style(skin::input(s)),
             ]
@@ -83,8 +83,8 @@ impl App {
             row![
                 t(&s, "Password").size(13).width(LABEL_W),
                 text_input("new password", &self.web_panel.pass)
-                    .on_input(Msg::WebPassEdit)
-                    .on_submit(Msg::WebApply)
+                    .on_input(|v| Msg::Web(WebMsg::PassEdit(v)))
+                    .on_submit(Msg::Web(WebMsg::Apply))
                     .secure(true)
                     .padding(8)
                     .style(skin::input(s)),
@@ -95,7 +95,7 @@ impl App {
             row![
                 Space::new().width(Length::Fill),
                 button(btn_label(&s, "Apply").size(13))
-                    .on_press_maybe((dirty && port_ok).then_some(Msg::WebApply))
+                    .on_press_maybe((dirty && port_ok).then_some(Msg::Web(WebMsg::Apply)))
                     .padding([8.0, 16.0])
                     .style(skin::btn(s, BtnKind::Primary)),
             ],
@@ -119,7 +119,7 @@ impl App {
                 .size(12)
                 .color(s.warn),
             muted(&s, "Open the address below on a mobile device or computer on the same network."),
-            toggler(saved.enabled).label("Enable Web UI").on_toggle(Msg::WebToggle).text_size(13),
+            toggler(saved.enabled).label("Enable Web UI").on_toggle(|on| Msg::Web(WebMsg::Toggle(on))).text_size(13),
             status_row,
             link,
             bundle_note,

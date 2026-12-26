@@ -136,7 +136,7 @@ impl App {
                 let n = GlobalNotify { ntfy_topic: self.global_drafts.ntfy.trim().to_string(), ..self.settings.notifications.clone() };
                 self.client.send(PolicyCommand::SetGlobalNotify(n));
             }
-            Msg::SetLogFilter(v) => self.log_panel.filter = v,
+            Msg::LogPanel(msg) => self.log_panel.update(msg),
             Msg::SetLogTab(w) => {
                 self.log_panel.tab = w;
                 if w == LogTab::Output {
@@ -426,11 +426,11 @@ impl App {
             Msg::ClearWarnings => self.client.send(PolicyCommand::ClearWarnings),
             Msg::DismissWarning(id, chip) => self.client.send(PolicyCommand::DismissWarning(id, chip)),
             Msg::CopyText(text) => return iced::clipboard::write(text),
-            Msg::WebToggle(on) => self.send_web_config(on),
-            Msg::WebPortEdit(v) => self.web_panel.port = v.chars().filter(char::is_ascii_digit).take(5).collect(),
-            Msg::WebUserEdit(v) => self.web_panel.user = v,
-            Msg::WebPassEdit(v) => self.web_panel.pass = v,
-            Msg::WebApply => self.send_web_config(self.settings.web.enabled),
+            Msg::Web(msg) => {
+                if let Some(toggled) = self.web_panel.update(msg) {
+                    self.send_web_config(toggled.unwrap_or(self.settings.web.enabled));
+                }
+            }
             Msg::SetSortItem(item) => {
                 match item {
                     prefs::SortItem::LiveFirst(_) => self.live_first = !self.live_first,
@@ -503,23 +503,6 @@ impl App {
             Msg::SaveLogLines => {
                 prefs::save_log_lines(self.log_panel.lines);
                 self.log.truncate(self.log_panel.lines as usize);
-            }
-            Msg::SetLogWords(which, v) => {
-                match which {
-                    logcolor::WordList::Error => self.log_panel.words.error = v,
-                    logcolor::WordList::Warn => self.log_panel.words.warn = v,
-                    logcolor::WordList::Good => self.log_panel.words.good = v,
-                    logcolor::WordList::ErrorNot => self.log_panel.words.error_not = v,
-                    logcolor::WordList::WarnNot => self.log_panel.words.warn_not = v,
-                    logcolor::WordList::GoodNot => self.log_panel.words.good_not = v,
-                }
-                self.log_panel.matcher = logcolor::Matcher::new(&self.log_panel.words);
-                prefs::save_log_words(&self.log_panel.words);
-            }
-            Msg::ResetLogWords => {
-                self.log_panel.words = prefs::LogWords::default();
-                self.log_panel.matcher = logcolor::Matcher::new(&self.log_panel.words);
-                prefs::save_log_words(&self.log_panel.words);
             }
             Msg::SetRememberSize(on) => {
                 self.display_prefs.remember_size = on;
