@@ -1,5 +1,6 @@
 //! The iced GUI. It only talks to the policy layer through `crate::policy`.
 
+mod disk_panel;
 mod update_panel;
 mod web_panel;
 mod draft;
@@ -497,16 +498,8 @@ pub struct App {
     posts: posts::PostsState,
     priority: priority::PriorityState,
     frequency: frequency::FrequencyState,
-    disks: disks::Snapshot,
-    extra_drives: Vec<PathBuf>,
-    drive_order: Vec<PathBuf>,
-    disk_limits: disks::Limits,
-    low_gb_text: String,
-    low_percent_text: String,
+    disk_panel: disk_panel::DiskPanel,
     default_out: String,
-    disks_dirty: bool,
-    disks_busy: bool,
-    disks_at: u64,
 }
 
 impl App {
@@ -617,18 +610,20 @@ impl App {
             posts: posts::PostsState::new(),
             priority: priority::PriorityState::default(),
             frequency: frequency::FrequencyState::default(),
-            disks: disks::Snapshot::default(),
-            extra_drives: prefs::load_extra_drives().into_iter().map(PathBuf::from).collect(),
-            drive_order: prefs::load_drive_order().into_iter().map(PathBuf::from).collect(),
-            disk_limits: prefs::load_disk_limits(),
-            low_gb_text: String::new(),
-            low_percent_text: String::new(),
+            disk_panel: disk_panel::DiskPanel {
+                snapshot: disks::Snapshot::default(),
+                extra_drives: prefs::load_extra_drives().into_iter().map(PathBuf::from).collect(),
+                drive_order: prefs::load_drive_order().into_iter().map(PathBuf::from).collect(),
+                limits: prefs::load_disk_limits(),
+                low_gb_text: String::new(),
+                low_percent_text: String::new(),
+                dirty: true,
+                busy: false,
+                at: 0,
+            },
             default_out: crate::settings::default_output_dir(),
-            disks_dirty: true,
-            disks_busy: false,
-            disks_at: 0,
         };
-        disks::set_limits(app.disk_limits);
+        disks::set_limits(app.disk_panel.limits);
         if let Some(e) = crate::policy::update::take_last_error() {
             app.note(e);
         }

@@ -110,7 +110,7 @@ impl App {
     }
 
     pub(super) fn on_settings(&mut self, s: Settings) {
-        self.disks_dirty = true;
+        self.disk_panel.dirty = true;
         if self.web_panel.port.is_empty() || self.web_panel.port == self.settings.web.port.to_string() {
             self.web_panel.port = s.web.port.to_string();
         }

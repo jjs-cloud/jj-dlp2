@@ -56,14 +56,14 @@ impl App {
 
     /// Starts a background refresh when the folders changed or the numbers are old.
     pub(super) fn disks_tick(&mut self) -> Task<Msg> {
-        let stale = self.now.saturating_sub(self.disks_at) >= REFRESH_SECS;
-        if self.disks_busy || !(self.disks_dirty || stale) {
+        let stale = self.now.saturating_sub(self.disk_panel.at) >= REFRESH_SECS;
+        if self.disk_panel.busy || !(self.disk_panel.dirty || stale) {
             return Task::none();
         }
-        self.disks_busy = true;
-        self.disks_dirty = false;
-        self.disks_at = self.now;
-        let (folders, extras) = (self.disk_folders(), self.extra_drives.clone());
+        self.disk_panel.busy = true;
+        self.disk_panel.dirty = false;
+        self.disk_panel.at = self.now;
+        let (folders, extras) = (self.disk_folders(), self.disk_panel.extra_drives.clone());
         Task::perform(
             async move { tokio::task::spawn_blocking(move || disks::snapshot(&folders, &extras)).await.unwrap_or_default() },
             Msg::DisksRefreshed,
@@ -71,32 +71,32 @@ impl App {
     }
 
     pub(super) fn on_disks(&mut self, snap: Snapshot) {
-        self.disks = snap;
-        self.disks_busy = false;
+        self.disk_panel.snapshot = snap;
+        self.disk_panel.busy = false;
         self.apply_drive_order();
     }
 
     /// Sorts the tracked drives by the saved order; drives not in it keep their place at the end.
     fn apply_drive_order(&mut self) {
-        let order = &self.drive_order;
-        self.disks.disks.sort_by_key(|d| order.iter().position(|m| *m == d.mount).unwrap_or(usize::MAX));
+        let order = &self.disk_panel.drive_order;
+        self.disk_panel.snapshot.disks.sort_by_key(|d| order.iter().position(|m| *m == d.mount).unwrap_or(usize::MAX));
     }
 
     /// Moves a tracked drive `delta` places in the list and saves the order.
     pub(super) fn move_drive(&mut self, mount: &Path, delta: isize) {
-        let mut order: Vec<PathBuf> = self.disks.disks.iter().map(|d| d.mount.clone()).collect();
+        let mut order: Vec<PathBuf> = self.disk_panel.snapshot.disks.iter().map(|d| d.mount.clone()).collect();
         let Some(i) = order.iter().position(|m| m == mount) else { return };
         let j = (i as isize + delta).clamp(0, order.len() as isize - 1) as usize;
         let m = order.remove(i);
         order.insert(j, m);
         prefs::save_drive_order(&order.iter().map(|m| m.to_string_lossy().into_owned()).collect::<Vec<_>>());
-        self.drive_order = order;
+        self.disk_panel.drive_order = order;
         self.apply_drive_order();
     }
 
     /// Applies and saves the disk-space display settings.
     pub(super) fn set_disk_limits(&mut self, limits: disks::Limits) {
-        self.disk_limits = limits;
+        self.disk_panel.limits = limits;
         disks::set_limits(limits);
         prefs::save_disk_limits(limits);
     }
@@ -105,8 +105,8 @@ impl App {
     pub(super) fn edit_low_gb(&mut self, text: String) {
         let text: String = text.chars().filter(char::is_ascii_digit).take(6).collect();
         let low_gb = text.parse().unwrap_or(disks::DEFAULT_LOW_GB);
-        self.low_gb_text = text;
-        self.set_disk_limits(disks::Limits { low_gb, ..self.disk_limits });
+        self.disk_panel.low_gb_text = text;
+        self.set_disk_limits(disks::Limits { low_gb, ..self.disk_panel.limits });
     }
 
     /// Takes the typed percentage limit, at most 100; blank falls back to the default.
@@ -116,31 +116,31 @@ impl App {
             text = "100".to_string();
         }
         let low_percent = text.parse().unwrap_or(disks::DEFAULT_LOW_PERCENT);
-        self.low_percent_text = text;
-        self.set_disk_limits(disks::Limits { low_percent, ..self.disk_limits });
+        self.disk_panel.low_percent_text = text;
+        self.set_disk_limits(disks::Limits { low_percent, ..self.disk_panel.limits });
     }
 
     pub(super) fn add_drive(&mut self, mount: PathBuf) {
-        if !self.extra_drives.contains(&mount) {
-            self.extra_drives.push(mount);
+        if !self.disk_panel.extra_drives.contains(&mount) {
+            self.disk_panel.extra_drives.push(mount);
             self.save_drives();
         }
     }
 
     pub(super) fn remove_drive(&mut self, mount: &Path) {
-        self.extra_drives.retain(|m| m.as_path() != mount);
+        self.disk_panel.extra_drives.retain(|m| m.as_path() != mount);
         self.save_drives();
     }
 
     fn save_drives(&mut self) {
-        let list: Vec<String> = self.extra_drives.iter().map(|m| m.to_string_lossy().into_owned()).collect();
+        let list: Vec<String> = self.disk_panel.extra_drives.iter().map(|m| m.to_string_lossy().into_owned()).collect();
         prefs::save_extra_drives(&list);
-        self.disks_dirty = true;
+        self.disk_panel.dirty = true;
     }
 
     /// One header chip per connected drive, in list order; `None` when there are none.
     pub(super) fn disk_chips(&self, s: Skin) -> Option<Element<'_, Msg>> {
-        let shown: Vec<&DiskInfo> = self.disks.disks.iter().filter(|d| d.present).collect();
+        let shown: Vec<&DiskInfo> = self.disk_panel.snapshot.disks.iter().filter(|d| d.present).collect();
         if shown.is_empty() {
             return None;
         }
@@ -176,22 +176,22 @@ impl App {
             self.section_title(s, "DISK SPACE"),
             muted(&s, "Drives holding your output folders are tracked automatically and shown in the header and in notifications."),
             row![
-                toggler(self.disk_limits.show_percent).label("Show percentage").on_toggle(Msg::DiskShowPercent).text_size(12),
-                toggler(self.disk_limits.show_free).label("Show free").on_toggle(Msg::DiskShowFree).text_size(12),
+                toggler(self.disk_panel.limits.show_percent).label("Show percentage").on_toggle(Msg::DiskShowPercent).text_size(12),
+                toggler(self.disk_panel.limits.show_free).label("Show free").on_toggle(Msg::DiskShowFree).text_size(12),
             ]
             .spacing(24),
             self.low_limits_row(s),
         ]
         .spacing(8);
-        if self.disks.disks.is_empty() {
+        if self.disk_panel.snapshot.disks.is_empty() {
             col = col.push(muted(&s, "No drives found for the output folders."));
         }
-        let last = self.disks.disks.len().saturating_sub(1);
-        for (i, d) in self.disks.disks.iter().enumerate() {
+        let last = self.disk_panel.snapshot.disks.len().saturating_sub(1);
+        for (i, d) in self.disk_panel.snapshot.disks.iter().enumerate() {
             col = col.push(self.drive_row(s, d, i, last));
         }
         let choices: Vec<DriveChoice> = self
-            .disks
+            .disk_panel.snapshot
             .others
             .iter()
             .map(|d| DriveChoice { mount: d.mount.clone(), text: format!("{}  ({} free)", d.label(), disks::format_size(d.free)) })
@@ -212,9 +212,9 @@ impl App {
         let gb_hint = disks::DEFAULT_LOW_GB.to_string();
         row![
             muted(&s, "Mark a drive low below"),
-            text_input(&pct_hint, &self.low_percent_text).on_input(Msg::DiskLowPercent).padding(5).size(13).width(Length::Fixed(70.0)).style(skin::input(s)),
+            text_input(&pct_hint, &self.disk_panel.low_percent_text).on_input(Msg::DiskLowPercent).padding(5).size(13).width(Length::Fixed(70.0)).style(skin::input(s)),
             muted(&s, "% free or"),
-            text_input(&gb_hint, &self.low_gb_text).on_input(Msg::DiskLowGb).padding(5).size(13).width(Length::Fixed(70.0)).style(skin::input(s)),
+            text_input(&gb_hint, &self.disk_panel.low_gb_text).on_input(Msg::DiskLowGb).padding(5).size(13).width(Length::Fixed(70.0)).style(skin::input(s)),
             muted(&s, "GB free"),
         ]
         .spacing(8)
