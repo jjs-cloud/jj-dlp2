@@ -114,10 +114,10 @@ impl Compiled {
             error_raw: site.error_patterns.clone(),
             warn_interrupts: site.warn_interrupts,
             warn_errors: site.warn_errors,
-            notify_interrupts: site.notify_interrupts,
-            notify_errors: site.notify_errors,
-            interrupt: patterns(site.warn_interrupts || site.notify_interrupts, &site.interrupt_patterns),
-            error: patterns(site.warn_errors || site.notify_errors, &site.error_patterns),
+            notify_interrupts: site.alerts.notify_interrupts,
+            notify_errors: site.alerts.notify_errors,
+            interrupt: patterns(site.warn_interrupts || site.alerts.notify_interrupts, &site.interrupt_patterns),
+            error: patterns(site.warn_errors || site.alerts.notify_errors, &site.error_patterns),
         }
     }
 
@@ -126,8 +126,8 @@ impl Compiled {
             && self.error_raw == site.error_patterns
             && self.warn_interrupts == site.warn_interrupts
             && self.warn_errors == site.warn_errors
-            && self.notify_interrupts == site.notify_interrupts
-            && self.notify_errors == site.notify_errors
+            && self.notify_interrupts == site.alerts.notify_interrupts
+            && self.notify_errors == site.alerts.notify_errors
     }
 }
 
@@ -451,7 +451,7 @@ mod tests {
     fn notify_alone_matches_without_counting() {
         let (mut t, mut site) = (WarnTracker::default(), twitch());
         site.warn_errors = false;
-        site.notify_errors = true;
+        site.alerts.notify_errors = true;
         let hits = t.on_line(1, None, &site, PACKET);
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].kind, WarnKind::Error);

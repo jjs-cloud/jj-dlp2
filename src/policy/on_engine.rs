@@ -25,7 +25,7 @@ impl Policy {
                 self.live.streamer_checked(*id, !status.check_failed);
                 if let (Some(at), Some((_, secs))) = (status.last_checked, live::lookup(&self.settings, *id)) {
                     let first = self.gate.first_check(*id);
-                    let on_launch = self.site_of(*id).is_some_and(|s| s.notify_on_launch);
+                    let on_launch = self.site_of(*id).is_some_and(|s| s.alerts.notify_on_launch);
                     let started = self.live.status(*id, at, status.live, secs);
                     if started {
                         self.gate.take_deferred(*id);

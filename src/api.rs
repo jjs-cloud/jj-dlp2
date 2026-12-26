@@ -330,6 +330,40 @@ pub struct SitePlayers {
     pub image_player: String,
 }
 
+/// When and how a site sends notifications.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SiteAlerts {
+    /// Master switch for notifications about this site's streamers.
+    pub notify: bool,
+    /// Show a native desktop notification.
+    pub notify_desktop: bool,
+    /// Send an ntfy notification to `ntfy_topic`.
+    pub notify_ntfy: bool,
+    /// Topic name used for ntfy notifications.
+    pub ntfy_topic: String,
+    /// Minutes before the same notification kind can be sent again for a streamer; blank uses the default.
+    pub notify_cooldown_minutes: Option<u64>,
+    /// Seconds a desktop notification stays up; blank uses the default.
+    pub notify_timeout_secs: Option<u64>,
+    /// Hold the live notification until the recording file is confirmed growing.
+    pub notify_confirmed: bool,
+    /// Notify when a recording is flagged as stalled.
+    pub notify_stalled: bool,
+    /// Notify when a recording is flagged as restarted.
+    pub notify_restarted: bool,
+    /// Also notify when a streamer is already live at their first check after launch.
+    pub notify_on_launch: bool,
+    /// Notify when a streamer goes live.
+    #[serde(default = "default_true")]
+    pub notify_live: bool,
+    /// Notify when recorder output matches an interrupt pattern.
+    #[serde(default)]
+    pub notify_interrupts: bool,
+    /// Notify when recorder output matches an error pattern.
+    #[serde(default)]
+    pub notify_errors: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Site {
     pub id: SiteId,
@@ -388,29 +422,9 @@ pub struct Site {
     pub warn_errors: bool,
     /// Site colour as `#RRGGBB`; `None` uses the theme's secondary accent.
     pub color: Option<String>,
-    /// Master switch for notifications about this site's streamers.
-    pub notify: bool,
-    /// Show a native desktop notification.
-    pub notify_desktop: bool,
-    /// Send an ntfy notification to `ntfy_topic`.
-    pub notify_ntfy: bool,
-    /// Topic name used for ntfy notifications.
-    pub ntfy_topic: String,
-    /// Minutes before the same notification kind can be sent again for a streamer; blank uses the default.
-    pub notify_cooldown_minutes: Option<u64>,
-    /// Seconds a desktop notification stays up; blank uses the default.
-    pub notify_timeout_secs: Option<u64>,
-    /// Hold the live notification until the recording file is confirmed growing.
-    pub notify_confirmed: bool,
-    /// Notify when a recording is flagged as stalled.
-    pub notify_stalled: bool,
-    /// Notify when a recording is flagged as restarted.
-    pub notify_restarted: bool,
-    /// Also notify when a streamer is already live at their first check after launch.
-    pub notify_on_launch: bool,
-    /// Notify when a streamer goes live.
-    #[serde(default = "default_true")]
-    pub notify_live: bool,
+    /// Stored as keys of the site itself, not as a nested object.
+    #[serde(flatten)]
+    pub alerts: SiteAlerts,
     /// Master switch for showing this site's warning chips.
     #[serde(default = "default_true")]
     pub warnings_enabled: bool,
@@ -426,12 +440,6 @@ pub struct Site {
     /// Tint the Livestreams tab and the streamer's row while the ERROR chip shows.
     #[serde(default = "default_true")]
     pub flash_errors: bool,
-    /// Notify when recorder output matches an interrupt pattern.
-    #[serde(default)]
-    pub notify_interrupts: bool,
-    /// Notify when recorder output matches an error pattern.
-    #[serde(default)]
-    pub notify_errors: bool,
     /// Show the STALLED chip for this site's recordings.
     #[serde(default)]
     pub warn_stalled: bool,
@@ -565,11 +573,11 @@ impl Site {
     }
 
     pub fn notify_cooldown_or_default(&self) -> u64 {
-        self.notify_cooldown_minutes.unwrap_or(DEFAULT_NOTIFY_COOLDOWN_MINUTES)
+        self.alerts.notify_cooldown_minutes.unwrap_or(DEFAULT_NOTIFY_COOLDOWN_MINUTES)
     }
 
     pub fn notify_timeout_or_default(&self) -> u64 {
-        self.notify_timeout_secs.unwrap_or(DEFAULT_NOTIFY_TIMEOUT_SECS)
+        self.alerts.notify_timeout_secs.unwrap_or(DEFAULT_NOTIFY_TIMEOUT_SECS)
     }
 
     /// Part length streamers inherit; `None` when splitting is off or no length is set.
@@ -1075,24 +1083,26 @@ mod tests {
             warn_interrupts: true,
             warn_errors: true,
             color: None,
-            notify: false,
-            notify_desktop: false,
-            notify_ntfy: false,
-            ntfy_topic: String::new(),
-            notify_cooldown_minutes: None,
-            notify_timeout_secs: None,
-            notify_confirmed: false,
-            notify_stalled: false,
-            notify_restarted: false,
-            notify_on_launch: false,
-            notify_live: true,
+            alerts: crate::api::SiteAlerts {
+                notify: false,
+                notify_desktop: false,
+                notify_ntfy: false,
+                ntfy_topic: String::new(),
+                notify_cooldown_minutes: None,
+                notify_timeout_secs: None,
+                notify_confirmed: false,
+                notify_stalled: false,
+                notify_restarted: false,
+                notify_on_launch: false,
+                notify_live: true,
+                notify_interrupts: false,
+                notify_errors: false,
+            },
             warnings_enabled: true,
             flash_stalled: true,
             flash_restarts: true,
             flash_interrupts: true,
             flash_errors: true,
-            notify_interrupts: false,
-            notify_errors: false,
             warn_stalled: true,
             warn_restarts: true,
             split_enabled,
@@ -1169,7 +1179,7 @@ mod tests {
             map.remove(key);
         }
         let site: Site = serde_json::from_value(value).unwrap();
-        assert!(!site.notify_interrupts && !site.notify_errors && !site.warn_stalled && !site.warn_restarts && !site.upgrade_quality);
+        assert!(!site.alerts.notify_interrupts && !site.alerts.notify_errors && !site.warn_stalled && !site.warn_restarts && !site.upgrade_quality);
     }
 
     #[test]
@@ -1215,7 +1225,7 @@ mod tests {
             value.as_object_mut().unwrap().remove(key);
         }
         let site: Site = serde_json::from_value(value).unwrap();
-        assert!(site.notify_live && site.warnings_enabled);
+        assert!(site.alerts.notify_live && site.warnings_enabled);
         assert!(site.flash_stalled && site.flash_restarts && site.flash_interrupts && site.flash_errors);
     }
 

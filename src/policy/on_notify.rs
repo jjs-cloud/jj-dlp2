@@ -11,13 +11,13 @@ impl Policy {
         let st = self.settings.streamers.iter().find(|s| s.id == id)?;
         let site = self.site_of(id)?;
         let kind_on = match kind {
-            Kind::Live => site.notify_live,
-            Kind::Stalled => site.notify_stalled,
-            Kind::Restarted => site.notify_restarted,
-            Kind::Interrupt => site.notify_interrupts,
-            Kind::Error => site.notify_errors,
+            Kind::Live => site.alerts.notify_live,
+            Kind::Stalled => site.alerts.notify_stalled,
+            Kind::Restarted => site.alerts.notify_restarted,
+            Kind::Interrupt => site.alerts.notify_interrupts,
+            Kind::Error => site.alerts.notify_errors,
         };
-        (st.options.notify.unwrap_or(site.notify) && kind_on).then(|| (st.clone(), site.clone()))
+        (st.options.notify.unwrap_or(site.alerts.notify) && kind_on).then(|| (st.clone(), site.clone()))
     }
 
     /// Notifies about a streamer unless it is off or cooling down; a live notification says why it isn't recording, or waits for confirmed growth.
@@ -38,7 +38,7 @@ impl Policy {
                 }
             } else {
                 evicted = self.evicted_by(id);
-                if site.notify_confirmed {
+                if site.alerts.notify_confirmed {
                     self.evicted_notes.insert(id, evicted);
                     self.gate.hold(id);
                     return;
@@ -51,8 +51,8 @@ impl Policy {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn send_notification(&mut self, st: &Streamer, site: &Site, kind: Kind, restarts: u32, live: LiveStatus, evicted: &[String], now: Instant) {
         let targets = Targets {
-            desktop_timeout_secs: site.notify_desktop.then(|| site.notify_timeout_or_default()),
-            ntfy_topic: if site.notify_ntfy { notify::effective_topic(&site.ntfy_topic, &self.settings.notifications.ntfy_topic) } else { None },
+            desktop_timeout_secs: site.alerts.notify_desktop.then(|| site.notify_timeout_or_default()),
+            ntfy_topic: if site.alerts.notify_ntfy { notify::effective_topic(&site.alerts.ntfy_topic, &self.settings.notifications.ntfy_topic) } else { None },
         };
         if targets.is_empty() {
             return;
