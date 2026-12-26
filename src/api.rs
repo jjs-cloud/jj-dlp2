@@ -418,6 +418,17 @@ pub struct SiteHealth {
     pub restart_stalled: bool,
 }
 
+/// How a site splits recordings into parts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SiteSplit {
+    /// Split each recording into parts of `split_minutes`.
+    pub split_enabled: bool,
+    /// Minutes per part while splitting is on; blank until set.
+    pub split_minutes: Option<u64>,
+    /// Name a recording that restarts mid-stream `_partN` and rename the earlier file to match.
+    pub auto_suffix: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Site {
     pub id: SiteId,
@@ -465,12 +476,9 @@ pub struct Site {
     /// Stored as keys of the site itself, not as a nested object.
     #[serde(flatten)]
     pub alerts: SiteAlerts,
-    /// Split each recording into parts of `split_minutes`.
-    pub split_enabled: bool,
-    /// Minutes per part while splitting is on; blank until set.
-    pub split_minutes: Option<u64>,
-    /// Name a recording that restarts mid-stream `_partN` and rename the earlier file to match.
-    pub auto_suffix: bool,
+    /// Stored as keys of the site itself, not as a nested object.
+    #[serde(flatten)]
+    pub split: SiteSplit,
     /// Skip checks for this site's streamers; recordings already running continue.
     pub paused: bool,
     /// Restart a recording once per live span when the stream offers a higher quality than is being recorded.
@@ -598,7 +606,7 @@ impl Site {
 
     /// Part length streamers inherit; `None` when splitting is off or no length is set.
     pub fn inherited_split_minutes(&self) -> Option<u64> {
-        if self.split_enabled { self.split_minutes.filter(|m| *m > 0) } else { None }
+        if self.split.split_enabled { self.split.split_minutes.filter(|m| *m > 0) } else { None }
     }
 }
 
@@ -724,7 +732,7 @@ impl StreamerOptions {
 
     /// Whether a restarted recording of this streamer gets a `_partN` suffix.
     pub fn effective_auto_suffix(&self, site: &Site) -> bool {
-        self.auto_suffix.unwrap_or(site.auto_suffix)
+        self.auto_suffix.unwrap_or(site.split.auto_suffix)
     }
 
     /// Whether this streamer's recording is restarted when the stream offers a higher quality.
@@ -1126,9 +1134,11 @@ mod tests {
                 notify_interrupts: false,
                 notify_errors: false,
             },
-            split_enabled,
-            split_minutes,
-            auto_suffix: true,
+            split: crate::api::SiteSplit {
+                split_enabled,
+                split_minutes,
+                auto_suffix: true,
+            },
             paused: false,
             upgrade_quality: false,
             quick_check: false,

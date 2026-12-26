@@ -124,7 +124,7 @@ impl App {
         let shown_name = if d.name.trim().is_empty() { st.name.as_str() } else { d.name.trim() };
         let path = layout::preview(base, effective_layout, site.map_or("", |x| x.name.as_str()), Some(shown_name));
         let site_notify = site.is_some_and(|x| x.alerts.notify);
-        let site_suffix = site.is_some_and(|x| x.auto_suffix);
+        let site_suffix = site.is_some_and(|x| x.split.auto_suffix);
         let site_upgrade = site.is_some_and(|x| x.upgrade_quality);
         let site_quick = site.is_some_and(|x| x.quick_check);
 
