@@ -400,6 +400,24 @@ pub struct SiteWarnings {
     pub warn_restarts: bool,
 }
 
+/// When a recording counts as stalled, and what restarting it takes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SiteHealth {
+    /// Seconds after the recording file's path is verified before the file must exist.
+    pub file_exists_grace_secs: Option<u64>,
+    /// Seconds after the path is verified before file growth is checked.
+    pub growth_grace_secs: Option<u64>,
+    /// Seconds without file growth after which a recording counts as stalled.
+    pub stall_window_secs: Option<u64>,
+    /// Seconds between checks of the recording file.
+    pub file_check_interval_secs: Option<u64>,
+    /// Restarts needed before the RESTARTED chip shows.
+    pub restart_threshold: Option<u32>,
+    /// Stop and restart a recording that has stalled.
+    #[serde(default = "default_true")]
+    pub restart_stalled: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Site {
     pub id: SiteId,
@@ -434,19 +452,12 @@ pub struct Site {
     pub log_checker_stderr: bool,
     /// Minutes without a live sighting after which a stream counts as ended.
     pub end_after_minutes: Option<u64>,
-    /// Seconds after the recording file's path is verified before the file must exist.
-    pub file_exists_grace_secs: Option<u64>,
-    /// Seconds after the path is verified before file growth is checked.
-    pub growth_grace_secs: Option<u64>,
-    /// Seconds without file growth after which a recording counts as stalled.
-    pub stall_window_secs: Option<u64>,
-    /// Seconds between checks of the recording file.
-    pub file_check_interval_secs: Option<u64>,
+    /// Stored as keys of the site itself, not as a nested object.
+    #[serde(flatten)]
+    pub health: SiteHealth,
     /// Stored as keys of the site itself, not as a nested object.
     #[serde(flatten)]
     pub warnings: SiteWarnings,
-    /// Restarts needed before the RESTARTED chip shows.
-    pub restart_threshold: Option<u32>,
     /// Forward recorder output to the policy layer; off saves the resources that forwarding uses.
     pub forward_output: bool,
     /// Site colour as `#RRGGBB`; `None` uses the theme's secondary accent.
@@ -471,9 +482,6 @@ pub struct Site {
     /// Seconds to wait after a recording ends before the quick check; blank uses the default.
     #[serde(default)]
     pub quick_check_secs: Option<u64>,
-    /// Stop and restart a recording that has stalled.
-    #[serde(default = "default_true")]
-    pub restart_stalled: bool,
     /// What finds live broadcasts: yt-dlp alone, or gallery-dl listing the profile's posts first.
     #[serde(default)]
     pub stream_checker: StreamChecker,
@@ -553,19 +561,19 @@ impl Site {
     }
 
     pub fn exists_grace_or_default(&self) -> u64 {
-        self.file_exists_grace_secs.unwrap_or(DEFAULT_FILE_EXISTS_GRACE_SECS)
+        self.health.file_exists_grace_secs.unwrap_or(DEFAULT_FILE_EXISTS_GRACE_SECS)
     }
 
     pub fn growth_grace_or_default(&self) -> u64 {
-        self.growth_grace_secs.unwrap_or(DEFAULT_GROWTH_GRACE_SECS)
+        self.health.growth_grace_secs.unwrap_or(DEFAULT_GROWTH_GRACE_SECS)
     }
 
     pub fn stall_window_or_default(&self) -> u64 {
-        self.stall_window_secs.unwrap_or(DEFAULT_STALL_WINDOW_SECS)
+        self.health.stall_window_secs.unwrap_or(DEFAULT_STALL_WINDOW_SECS)
     }
 
     pub fn file_check_or_default(&self) -> u64 {
-        self.file_check_interval_secs.unwrap_or(DEFAULT_FILE_CHECK_INTERVAL_SECS)
+        self.health.file_check_interval_secs.unwrap_or(DEFAULT_FILE_CHECK_INTERVAL_SECS)
     }
 
     pub fn quick_check_or_default(&self) -> u64 {
@@ -577,7 +585,7 @@ impl Site {
     }
 
     pub fn restart_threshold_or_default(&self) -> u32 {
-        self.restart_threshold.unwrap_or(DEFAULT_RESTART_THRESHOLD)
+        self.health.restart_threshold.unwrap_or(DEFAULT_RESTART_THRESHOLD)
     }
 
     pub fn notify_cooldown_or_default(&self) -> u64 {
@@ -1079,10 +1087,14 @@ mod tests {
             log_checker_stdout: false,
             log_checker_stderr: false,
             end_after_minutes: None,
-            file_exists_grace_secs: None,
-            growth_grace_secs: None,
-            stall_window_secs: None,
-            file_check_interval_secs: None,
+            health: crate::api::SiteHealth {
+                file_exists_grace_secs: None,
+                growth_grace_secs: None,
+                stall_window_secs: None,
+                file_check_interval_secs: None,
+                restart_threshold: None,
+                restart_stalled: true,
+            },
             warnings: crate::api::SiteWarnings {
                 warning_clear_minutes: None,
                 interrupt_patterns: String::new(),
@@ -1097,7 +1109,6 @@ mod tests {
                 warn_stalled: true,
                 warn_restarts: true,
             },
-            restart_threshold: None,
             forward_output: false,
             color: None,
             alerts: crate::api::SiteAlerts {
@@ -1122,7 +1133,6 @@ mod tests {
             upgrade_quality: false,
             quick_check: false,
             quick_check_secs: None,
-            restart_stalled: true,
             new_priority: CheckPriority::Normal,
             stream_checker: StreamChecker::default(),
             gallery_dl_exe: String::new(),
@@ -1225,7 +1235,7 @@ mod tests {
         let mut value = serde_json::to_value(site_with(false, None)).unwrap();
         value.as_object_mut().unwrap().remove("restart_stalled");
         let site: Site = serde_json::from_value(value).unwrap();
-        assert!(site.restart_stalled);
+        assert!(site.health.restart_stalled);
     }
 
     #[test]

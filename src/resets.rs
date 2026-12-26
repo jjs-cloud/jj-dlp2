@@ -218,17 +218,17 @@ fn reset_site(site: &mut Site, field: LiveField, when: &When) -> Option<String> 
         LiveField::LogCheckerStderr => describe("log_checker_stderr", reset_field(&mut site.log_checker_stderr, false, when)),
         LiveField::EndAfterMinutes => describe("end_after_minutes", reset_field(&mut site.end_after_minutes, None, when)),
         LiveField::FileExistsGraceSecs => {
-            describe("file_exists_grace_secs", reset_field(&mut site.file_exists_grace_secs, None, when))
+            describe("file_exists_grace_secs", reset_field(&mut site.health.file_exists_grace_secs, None, when))
         }
-        LiveField::GrowthGraceSecs => describe("growth_grace_secs", reset_field(&mut site.growth_grace_secs, None, when)),
-        LiveField::StallWindowSecs => describe("stall_window_secs", reset_field(&mut site.stall_window_secs, None, when)),
+        LiveField::GrowthGraceSecs => describe("growth_grace_secs", reset_field(&mut site.health.growth_grace_secs, None, when)),
+        LiveField::StallWindowSecs => describe("stall_window_secs", reset_field(&mut site.health.stall_window_secs, None, when)),
         LiveField::FileCheckIntervalSecs => {
-            describe("file_check_interval_secs", reset_field(&mut site.file_check_interval_secs, None, when))
+            describe("file_check_interval_secs", reset_field(&mut site.health.file_check_interval_secs, None, when))
         }
         LiveField::WarningClearMinutes => {
             describe("warning_clear_minutes", reset_field(&mut site.warnings.warning_clear_minutes, None, when))
         }
-        LiveField::RestartThreshold => describe("restart_threshold", reset_field(&mut site.restart_threshold, None, when)),
+        LiveField::RestartThreshold => describe("restart_threshold", reset_field(&mut site.health.restart_threshold, None, when)),
     }
 }
 

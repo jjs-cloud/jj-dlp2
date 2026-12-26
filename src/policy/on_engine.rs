@@ -260,7 +260,7 @@ impl Policy {
         let span = self.live.span_start(id);
         self.stall_chips.on_stall(id, span);
         self.flush_stalls();
-        if !self.site_of(id).is_some_and(|site| site.restart_stalled) {
+        if !self.site_of(id).is_some_and(|site| site.health.restart_stalled) {
             return;
         }
         let Some(streamer) = self.settings.streamers.iter().find(|s| s.id == id).cloned() else { return };
