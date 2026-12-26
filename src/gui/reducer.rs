@@ -449,48 +449,48 @@ impl App {
                 prefs::save_compact(on);
             }
             Msg::SetRowMin(v) => {
-                self.row_min = v.round().clamp(prefs::ROW_MIN_LIMIT, prefs::ROW_MAX_LIMIT);
-                self.row_max = self.row_max.max(self.row_min);
+                self.appearance.row_min = v.round().clamp(prefs::ROW_MIN_LIMIT, prefs::ROW_MAX_LIMIT);
+                self.appearance.row_max = self.appearance.row_max.max(self.appearance.row_min);
             }
             Msg::SetRowMax(v) => {
-                self.row_max = v.round().clamp(prefs::ROW_MIN_LIMIT, prefs::ROW_MAX_LIMIT);
-                self.row_min = self.row_min.min(self.row_max);
+                self.appearance.row_max = v.round().clamp(prefs::ROW_MIN_LIMIT, prefs::ROW_MAX_LIMIT);
+                self.appearance.row_min = self.appearance.row_min.min(self.appearance.row_max);
             }
-            Msg::SaveRowRange => prefs::save_row_range(self.row_min, self.row_max),
+            Msg::SaveRowRange => prefs::save_row_range(self.appearance.row_min, self.appearance.row_max),
             Msg::SetCompactColWidth(v) => {
-                self.compact_col_w = ((v / 10.0).round() * 10.0).clamp(prefs::COL_W_MIN_LIMIT, prefs::COL_W_MAX_LIMIT);
+                self.appearance.compact_col_w = ((v / 10.0).round() * 10.0).clamp(prefs::COL_W_MIN_LIMIT, prefs::COL_W_MAX_LIMIT);
             }
-            Msg::SaveCompactColWidth => prefs::save_compact_col_width(self.compact_col_w),
+            Msg::SaveCompactColWidth => prefs::save_compact_col_width(self.appearance.compact_col_w),
             Msg::SetFullColWidth(v) => {
-                self.full_col_w = ((v / 10.0).round() * 10.0).clamp(prefs::COL_W_MIN_LIMIT, prefs::COL_W_MAX_LIMIT);
+                self.appearance.full_col_w = ((v / 10.0).round() * 10.0).clamp(prefs::COL_W_MIN_LIMIT, prefs::COL_W_MAX_LIMIT);
             }
-            Msg::SaveFullColWidth => prefs::save_full_col_width(self.full_col_w),
+            Msg::SaveFullColWidth => prefs::save_full_col_width(self.appearance.full_col_w),
             Msg::ResetFullView => {
-                self.full_col_w = prefs::FULL_COL_W_DEFAULT;
-                prefs::save_full_col_width(self.full_col_w);
+                self.appearance.full_col_w = prefs::FULL_COL_W_DEFAULT;
+                prefs::save_full_col_width(self.appearance.full_col_w);
             }
             Msg::SetUiScaleAuto(on) => {
                 let old = self.scale_factor();
-                self.ui_scale_auto = on;
+                self.appearance.ui_scale_auto = on;
                 prefs::save_ui_scale_auto(on);
                 self.rescale(old);
             }
             Msg::SetUiScale(v) => {
-                self.ui_scale_draft = ((v * 20.0).round() / 20.0).clamp(prefs::UI_SCALE_MIN, prefs::UI_SCALE_MAX);
+                self.appearance.ui_scale_draft = ((v * 20.0).round() / 20.0).clamp(prefs::UI_SCALE_MIN, prefs::UI_SCALE_MAX);
             }
             Msg::ApplyUiScale => {
                 let old = self.scale_factor();
-                self.ui_scale = self.ui_scale_draft;
-                prefs::save_ui_scale(self.ui_scale);
+                self.appearance.ui_scale = self.appearance.ui_scale_draft;
+                prefs::save_ui_scale(self.appearance.ui_scale);
                 self.rescale(old);
             }
             Msg::ResetUiScale => {
                 let old = self.scale_factor();
-                self.ui_scale_auto = true;
-                self.ui_scale = prefs::UI_SCALE_DEFAULT;
-                self.ui_scale_draft = prefs::UI_SCALE_DEFAULT;
+                self.appearance.ui_scale_auto = true;
+                self.appearance.ui_scale = prefs::UI_SCALE_DEFAULT;
+                self.appearance.ui_scale_draft = prefs::UI_SCALE_DEFAULT;
                 prefs::save_ui_scale_auto(true);
-                prefs::save_ui_scale(self.ui_scale);
+                prefs::save_ui_scale(self.appearance.ui_scale);
                 self.rescale(old);
             }
             Msg::SetNameClip(v) => {
@@ -529,11 +529,11 @@ impl App {
                 }
             }
             Msg::SetOutlineStreamers(on) => {
-                self.outline_streamers = on;
+                self.appearance.outline_streamers = on;
                 prefs::save_outline_streamers(on);
             }
             Msg::SetOutlinePosts(on) => {
-                self.outline_posts = on;
+                self.appearance.outline_posts = on;
                 prefs::save_outline_posts(on);
             }
             Msg::SetVsync(on) => {
@@ -559,12 +559,12 @@ impl App {
                 return window::latest().and_then(move |id| window::resize(id, Size::new(w, h)));
             }
             Msg::ResetRowRange => {
-                self.row_min = prefs::ROW_MIN_DEFAULT;
-                self.row_max = prefs::ROW_MAX_DEFAULT;
-                self.compact_col_w = prefs::COMPACT_COL_W_DEFAULT;
+                self.appearance.row_min = prefs::ROW_MIN_DEFAULT;
+                self.appearance.row_max = prefs::ROW_MAX_DEFAULT;
+                self.appearance.compact_col_w = prefs::COMPACT_COL_W_DEFAULT;
                 self.name_clip = prefs::NAME_CLIP_DEFAULT;
-                prefs::save_row_range(self.row_min, self.row_max);
-                prefs::save_compact_col_width(self.compact_col_w);
+                prefs::save_row_range(self.appearance.row_min, self.appearance.row_max);
+                prefs::save_compact_col_width(self.appearance.compact_col_w);
                 prefs::save_name_clip(self.name_clip);
             }
             Msg::FitWindow(id, monitor, pos, tries) => {
@@ -579,10 +579,10 @@ impl App {
                 let mon = Size::new(monitor.width * scale, monitor.height * scale);
                 let center = pos.map(|p| Point::new(p.x + self.win_w * scale / 2.0, p.y + self.win_h * scale / 2.0));
                 let target = prefs::auto_scale(mon.width, mon.height);
-                if target != self.auto_scale {
-                    self.auto_scale = target;
+                if target != self.appearance.auto_scale {
+                    self.appearance.auto_scale = target;
                     prefs::save_auto_scale(target);
-                    if self.ui_scale_auto {
+                    if self.appearance.ui_scale_auto {
                         let wait = tokio::time::sleep(Duration::from_millis(150));
                         return Task::perform(wait, move |_| Msg::ApplyFit(id, mon, center));
                     }

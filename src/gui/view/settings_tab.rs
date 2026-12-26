@@ -200,13 +200,13 @@ impl App {
             t(&s, "Column Width Min").size(13).width(150),
             slider(
                 prefs::COL_W_MIN_LIMIT..=prefs::COL_W_MAX_LIMIT,
-                self.compact_col_w,
+                self.appearance.compact_col_w,
                 Msg::SetCompactColWidth
             )
             .step(10.0_f32)
             .on_release(Msg::SaveCompactColWidth)
             .width(Length::Fill),
-            muted(&s, format!("{:.0} px", self.compact_col_w)).width(90),
+            muted(&s, format!("{:.0} px", self.appearance.compact_col_w)).width(90),
         ]
         .spacing(12)
         .align_y(Alignment::Center);
@@ -238,13 +238,13 @@ impl App {
             t(&s, "Column Width Min").size(13).width(150),
             slider(
                 prefs::COL_W_MIN_LIMIT..=prefs::COL_W_MAX_LIMIT,
-                self.full_col_w,
+                self.appearance.full_col_w,
                 Msg::SetFullColWidth
             )
             .step(10.0_f32)
             .on_release(Msg::SaveFullColWidth)
             .width(Length::Fill),
-            muted(&s, format!("{:.0} px", self.full_col_w)).width(90),
+            muted(&s, format!("{:.0} px", self.appearance.full_col_w)).width(90),
         ]
         .spacing(12)
         .align_y(Alignment::Center);
@@ -269,8 +269,8 @@ impl App {
                     .style(skin::btn(s, BtnKind::Ghost)),
             ]
             .align_y(Alignment::Center),
-            row_size("Row Size Max", self.row_max, Msg::SetRowMax),
-            row_size("Row Size Min", self.row_min, Msg::SetRowMin),
+            row_size("Row Size Max", self.appearance.row_max, Msg::SetRowMax),
+            row_size("Row Size Min", self.appearance.row_min, Msg::SetRowMin),
             compact_col,
             name_clip,
         ]
@@ -346,11 +346,11 @@ impl App {
 
         let outline = column![
             self.section_title(s, "CHECKING OUTLINE"),
-            toggler(self.outline_streamers)
+            toggler(self.appearance.outline_streamers)
                 .label("Outline the streamer being checked")
                 .on_toggle(Msg::SetOutlineStreamers)
                 .text_size(12),
-            toggler(self.outline_posts)
+            toggler(self.appearance.outline_posts)
                 .label("Outline the account being checked on Posts")
                 .on_toggle(Msg::SetOutlinePosts)
                 .text_size(12),
@@ -390,16 +390,16 @@ impl App {
         ]
         .spacing(8);
 
-        let ui_scale_row: Element<'_, Msg> = if self.ui_scale_auto {
-            muted(&s, format!("Using {:.0}% for this monitor.", self.auto_scale * 100.0)).into()
+        let ui_scale_row: Element<'_, Msg> = if self.appearance.ui_scale_auto {
+            muted(&s, format!("Using {:.0}% for this monitor.", self.appearance.auto_scale * 100.0)).into()
         } else {
             row![
                 t(&s, "Scale").size(13).width(150),
-                slider(prefs::UI_SCALE_MIN..=prefs::UI_SCALE_MAX, self.ui_scale_draft, Msg::SetUiScale)
+                slider(prefs::UI_SCALE_MIN..=prefs::UI_SCALE_MAX, self.appearance.ui_scale_draft, Msg::SetUiScale)
                     .step(0.05_f32)
                     .on_release(Msg::ApplyUiScale)
                     .width(Length::Fill),
-                muted(&s, format!("{:.0}%", self.ui_scale_draft * 100.0)).width(90),
+                muted(&s, format!("{:.0}%", self.appearance.ui_scale_draft * 100.0)).width(90),
             ]
             .spacing(12)
             .align_y(Alignment::Center)
@@ -415,7 +415,7 @@ impl App {
                     .style(skin::btn(s, BtnKind::Ghost)),
             ]
             .align_y(Alignment::Center),
-            toggler(self.ui_scale_auto)
+            toggler(self.appearance.ui_scale_auto)
                 .label("Automatic UI scale")
                 .on_toggle(Msg::SetUiScaleAuto)
                 .text_size(12),

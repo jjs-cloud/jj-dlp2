@@ -6,10 +6,10 @@ impl App {
     /// Picks one to three columns that are each at least the minimum column width wide; sizes rows to fit.
     pub(super) fn compact_layout(&self, rows: usize, extra_h: f32) -> (usize, f32) {
         let avail = (self.win_h - COMPACT_CHROME_H - COMPACT_SLACK_H - extra_h - 2.0 * COLUMN_FRAME).max(0.0);
-        let cols = ((self.win_w / self.compact_col_w) as usize).clamp(1, 3);
+        let cols = ((self.win_w / self.appearance.compact_col_w) as usize).clamp(1, 3);
         let per_col = rows.div_ceil(cols).max(1);
         let fit = ((avail + ROW_GAP) / per_col as f32 - ROW_GAP).floor();
-        (cols, fit.clamp(self.row_min, self.row_max))
+        (cols, fit.clamp(self.appearance.row_min, self.appearance.row_max))
     }
 
     /// One line per site whose last check reported a problem or failed.
@@ -182,7 +182,7 @@ impl App {
             .width(Length::Fill)
             .padding([0.0, m.pad_h])
             .clip(true)
-            .style(skin::outlined(s, (self.outline_streamers && self.checking.contains(&st.id)).then_some(ph), skin::stripe_tinted(s, shaded, self.row_tint(s, st))))
+            .style(skin::outlined(s, (self.appearance.outline_streamers && self.checking.contains(&st.id)).then_some(ph), skin::stripe_tinted(s, shaded, self.row_tint(s, st))))
             .into()
     }
 }

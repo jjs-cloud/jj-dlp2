@@ -1,5 +1,6 @@
 //! The iced GUI. It only talks to the policy layer through `crate::policy`.
 
+mod appearance;
 mod disk_panel;
 mod update_panel;
 mod web_panel;
@@ -471,14 +472,7 @@ pub struct App {
     group_by_site: bool,
     sort_key: prefs::SortKey,
     sort_asc: bool,
-    row_min: f32,
-    row_max: f32,
-    compact_col_w: f32,
-    full_col_w: f32,
-    ui_scale_auto: bool,
-    ui_scale: f32,
-    ui_scale_draft: f32,
-    auto_scale: f32,
+    appearance: appearance::Appearance,
     name_clip: f32,
     log_lines: f32,
     log_words: prefs::LogWords,
@@ -487,10 +481,6 @@ pub struct App {
     vsync: bool,
     antialiasing: bool,
     animations: bool,
-    /// Outline the streamer being checked on the Livestreams tab.
-    outline_streamers: bool,
-    /// Outline the account being checked on the Posts tab.
-    outline_posts: bool,
     win_w: f32,
     win_h: f32,
     updates: update_panel::UpdatePanel,
@@ -579,14 +569,18 @@ impl App {
             group_by_site: prefs::load_sort().1,
             sort_key: prefs::load_sort().2,
             sort_asc: prefs::load_sort().3,
-            row_min,
-            row_max,
-            compact_col_w: prefs::load_compact_col_width(),
-            full_col_w: prefs::load_full_col_width(),
-            ui_scale_auto,
-            ui_scale,
-            ui_scale_draft: ui_scale,
-            auto_scale,
+            appearance: appearance::Appearance {
+                row_min,
+                row_max,
+                compact_col_w: prefs::load_compact_col_width(),
+                full_col_w: prefs::load_full_col_width(),
+                ui_scale_auto,
+                ui_scale,
+                ui_scale_draft: ui_scale,
+                auto_scale,
+                outline_streamers: prefs::load_outline_streamers(),
+                outline_posts: prefs::load_outline_posts(),
+            },
             name_clip: prefs::load_name_clip(),
             log_lines: prefs::load_log_lines(),
             log_words: log_words.clone(),
@@ -595,8 +589,6 @@ impl App {
             vsync: prefs::load_vsync(),
             antialiasing: prefs::load_antialiasing(),
             animations: prefs::load_animations(),
-            outline_streamers: prefs::load_outline_streamers(),
-            outline_posts: prefs::load_outline_posts(),
             win_w,
             win_h,
             updates: update_panel::UpdatePanel {
@@ -646,7 +638,7 @@ impl App {
 
     /// The UI scale applied to the whole window.
     fn scale_factor(&self) -> f32 {
-        prefs::effective_scale(self.ui_scale_auto, self.ui_scale, self.auto_scale)
+        prefs::effective_scale(self.appearance.ui_scale_auto, self.appearance.ui_scale, self.appearance.auto_scale)
     }
 
     /// Converts the window size to the new scale after a scale change, as the window itself keeps its size.
