@@ -140,7 +140,7 @@ impl App {
 
     /// The "Update available!" banner with its confirm step; `None` when up to date.
     pub(super) fn update_banner(&self, s: Skin) -> Option<Element<'_, Msg>> {
-        let a = self.update.as_ref()?;
+        let a = self.updates.info.as_ref()?;
         let kind = if a.is_rc { " (release candidate)" } else { "" };
         let heading = iced::widget::text(format!(
             "Update available! v{}{kind} (running v{})",
@@ -150,9 +150,9 @@ impl App {
         .font(s.font)
         .size(15)
         .color(s.accent2);
-        let (detail, buttons): (Option<String>, Element<'_, Msg>) = match self.update_stage {
+        let (detail, buttons): (Option<String>, Element<'_, Msg>) = match self.updates.stage {
             UpdateStage::Idle => (
-                self.update_error.as_ref().map(|e| format!("Last attempt failed: {e}")),
+                self.updates.error.as_ref().map(|e| format!("Last attempt failed: {e}")),
                 button(btn_label(&s, "Update").size(13))
                     .on_press(Msg::UpdateClicked)
                     .padding([6.0, 14.0])

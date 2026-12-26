@@ -56,7 +56,7 @@ impl App {
         !self.processes.is_empty()
             || self.statuses.values().any(|s| s.live || s.recording)
             || self.pending_jump.is_some()
-            || self.update.is_some()
+            || self.updates.info.is_some()
             || crate::settings::load_problem().is_some()
             || crate::posts::load_problem().is_some()
             || self.monitor_alert()

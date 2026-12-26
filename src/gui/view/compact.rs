@@ -56,7 +56,7 @@ impl App {
             col = col.push(muted(&s, "No streamers yet. Pick a site and add a username below."));
             return col;
         }
-        let banner_h = if self.update.is_some() { 70.0 } else { 0.0 };
+        let banner_h = if self.updates.info.is_some() { 70.0 } else { 0.0 };
         let extra_h = problems.len() as f32 * 32.0 + banner_h + ADD_BAR_H;
         let (cols, row_h) = self.compact_layout(entries.len(), extra_h);
         let longest_site = entries

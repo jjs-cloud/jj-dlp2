@@ -80,18 +80,18 @@ impl App {
 
     pub(super) fn on_update_event(&mut self, ev: UpdateEvent) {
         match ev {
-            UpdateEvent::Config(cfg) => self.update_cfg = cfg,
-            UpdateEvent::Available { version, is_rc } => self.update = Some(UpdateInfo { version, is_rc }),
+            UpdateEvent::Config(cfg) => self.updates.config = cfg,
+            UpdateEvent::Available { version, is_rc } => self.updates.info = Some(UpdateInfo { version, is_rc }),
             UpdateEvent::NoUpdate => {
-                if self.update_stage != UpdateStage::Installing {
-                    self.update = None;
-                    self.update_stage = UpdateStage::Idle;
+                if self.updates.stage != UpdateStage::Installing {
+                    self.updates.info = None;
+                    self.updates.stage = UpdateStage::Idle;
                 }
             }
-            UpdateEvent::Downloading => self.update_stage = UpdateStage::Installing,
+            UpdateEvent::Downloading => self.updates.stage = UpdateStage::Installing,
             UpdateEvent::Failed(e) => {
-                self.update_error = Some(e);
-                self.update_stage = UpdateStage::Idle;
+                self.updates.error = Some(e);
+                self.updates.stage = UpdateStage::Idle;
             }
             UpdateEvent::Restarting => {}
         }

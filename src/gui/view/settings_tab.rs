@@ -291,11 +291,11 @@ impl App {
             ]
             .spacing(8)
             .align_y(Alignment::Center),
-            toggler(self.update_cfg.enabled)
+            toggler(self.updates.config.enabled)
                 .label("Check for updates automatically")
                 .on_toggle(Msg::SetUpdateChecks)
                 .text_size(12),
-            toggler(self.update_cfg.include_rc)
+            toggler(self.updates.config.include_rc)
                 .label("Include release candidates")
                 .on_toggle(Msg::SetIncludeRc)
                 .text_size(12),

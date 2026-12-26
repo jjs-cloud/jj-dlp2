@@ -362,7 +362,7 @@ impl App {
             .height(Length::Fill)
             .style(skin::app_bg(s))
             .into();
-        let popup: Element<'_, Msg> = if self.changelog_open {
+        let popup: Element<'_, Msg> = if self.updates.changelog_open {
             self.changelog_window(s)
         } else if let Some(id) = self.streamer_settings {
             self.streamer_settings_window(s, id)

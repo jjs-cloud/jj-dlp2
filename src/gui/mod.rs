@@ -1,5 +1,6 @@
 //! The iced GUI. It only talks to the policy layer through `crate::policy`.
 
+mod update_panel;
 mod web_panel;
 mod draft;
 mod drives;
@@ -491,11 +492,7 @@ pub struct App {
     outline_posts: bool,
     win_w: f32,
     win_h: f32,
-    update: Option<UpdateInfo>,
-    update_stage: UpdateStage,
-    update_error: Option<String>,
-    update_cfg: UpdateConfig,
-    changelog_open: bool,
+    updates: update_panel::UpdatePanel,
     files: files::FilesState,
     posts: posts::PostsState,
     priority: priority::PriorityState,
@@ -609,11 +606,13 @@ impl App {
             outline_posts: prefs::load_outline_posts(),
             win_w,
             win_h,
-            update: None,
-            update_stage: UpdateStage::Idle,
-            update_error: None,
-            update_cfg: UpdateConfig::default(),
-            changelog_open: crate::changelog::pending(),
+            updates: update_panel::UpdatePanel {
+                info: None,
+                stage: UpdateStage::Idle,
+                error: None,
+                config: UpdateConfig::default(),
+                changelog_open: crate::changelog::pending(),
+            },
             files: files::FilesState::new(),
             posts: posts::PostsState::new(),
             priority: priority::PriorityState::default(),
