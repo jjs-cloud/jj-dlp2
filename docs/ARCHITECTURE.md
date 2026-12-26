@@ -15,7 +15,7 @@ foundation         api, settings, persist, sites/, prefs, reset_rules, notify, l
 
 ## Crates
 
-`crates/jj-core` holds `delay`, `disks`, `experimental`, `logwords`, `netinfo`, `partname` and `password`. It cannot name the app, so the compiler enforces that direction.
+`crates/jj-core` holds `check_priority`, `checkqueue`, `delay`, `disks`, `experimental`, `logwords`, `netinfo`, `partname` and `password`. It cannot name the app, so the compiler enforces that direction.
 
 ## Rules
 

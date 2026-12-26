@@ -16,7 +16,7 @@ impl App {
         format!(
             "tab={:?}/{:?} posts={} shown={} files_rows={} procs={} log_lines={} streamers={} size={}x{} minimized={}",
             self.tab,
-            self.log_tab,
+            self.log_panel.tab,
             self.posts.posts.len(),
             self.posts.shown,
             self.files.rows.len(),
@@ -68,7 +68,7 @@ impl App {
                 if self.tab == Tab::Files {
                     return Task::batch([posts, self.files_tick()]);
                 }
-                if self.tab == Tab::Log && self.log_tab == LogTab::Output {
+                if self.tab == Tab::Log && self.log_panel.tab == LogTab::Output {
                     return Task::batch([posts, self.logs_tick()]);
                 }
                 return posts;
@@ -95,7 +95,7 @@ impl App {
                 if t == Tab::Files {
                     self.files.on_enter();
                 }
-                if t == Tab::Log && self.log_tab == LogTab::Output {
+                if t == Tab::Log && self.log_panel.tab == LogTab::Output {
                     return Task::batch([self.logs_tick(), self.logs_restore_scroll()]);
                 }
             }
@@ -129,16 +129,16 @@ impl App {
                 let d = StartupDelay { posts: v, ..self.settings.startup_delay };
                 self.client.send(PolicyCommand::SetStartupDelay(d));
             }
-            Msg::GlobalNtfyEdit(v) => self.global_ntfy = v,
-            Msg::GlobalNtfyRandomize => self.global_ntfy = notify::random_topic(),
-            Msg::GlobalNtfyRevert => self.global_ntfy = self.settings.notifications.ntfy_topic.clone(),
+            Msg::GlobalNtfyEdit(v) => self.global_drafts.ntfy = v,
+            Msg::GlobalNtfyRandomize => self.global_drafts.ntfy = notify::random_topic(),
+            Msg::GlobalNtfyRevert => self.global_drafts.ntfy = self.settings.notifications.ntfy_topic.clone(),
             Msg::GlobalNtfySave => {
-                let n = GlobalNotify { ntfy_topic: self.global_ntfy.trim().to_string(), ..self.settings.notifications.clone() };
+                let n = GlobalNotify { ntfy_topic: self.global_drafts.ntfy.trim().to_string(), ..self.settings.notifications.clone() };
                 self.client.send(PolicyCommand::SetGlobalNotify(n));
             }
-            Msg::SetLogFilter(v) => self.log_filter = v,
+            Msg::SetLogFilter(v) => self.log_panel.filter = v,
             Msg::SetLogTab(w) => {
-                self.log_tab = w;
+                self.log_panel.tab = w;
                 if w == LogTab::Output {
                     return Task::batch([self.logs_tick(), self.logs_restore_scroll()]);
                 }
@@ -392,14 +392,14 @@ impl App {
                     self.drafts.insert(id, draft);
                 }
             }
-            Msg::GlobalOutEdit(v) => self.global_out = v,
-            Msg::GlobalVideoPlayerEdit(v) => self.global_video_player = v,
-            Msg::GlobalImagePlayerEdit(v) => self.global_image_player = v,
+            Msg::GlobalOutEdit(v) => self.global_drafts.out = v,
+            Msg::GlobalVideoPlayerEdit(v) => self.global_drafts.video_player = v,
+            Msg::GlobalImagePlayerEdit(v) => self.global_drafts.image_player = v,
             Msg::GlobalPlayersSave => {
-                let players = Players { video: self.global_video_player.trim().to_string(), image: self.global_image_player.trim().to_string() };
+                let players = Players { video: self.global_drafts.video_player.trim().to_string(), image: self.global_drafts.image_player.trim().to_string() };
                 self.client.send(PolicyCommand::SetGlobalPlayers(players));
             }
-            Msg::GlobalOutSave => self.client.send(PolicyCommand::SetGlobalOutputDir(self.global_out.trim().to_string())),
+            Msg::GlobalOutSave => self.client.send(PolicyCommand::SetGlobalOutputDir(self.global_drafts.out.trim().to_string())),
             Msg::BrowseGlobalOut => {
                 let start = PathBuf::from(self.global_out_dir());
                 return Task::perform(
@@ -413,7 +413,7 @@ impl App {
                     Msg::GlobalOutChosen,
                 );
             }
-            Msg::GlobalOutChosen(Some(dir)) => self.global_out = dir.to_string_lossy().into_owned(),
+            Msg::GlobalOutChosen(Some(dir)) => self.global_drafts.out = dir.to_string_lossy().into_owned(),
             Msg::GlobalOutChosen(None) => {}
             Msg::OpenGlobalOut => {
                 let dir = PathBuf::from(self.global_out_dir());
@@ -498,28 +498,28 @@ impl App {
             }
             Msg::SaveNameClip => prefs::save_name_clip(self.name_clip),
             Msg::SetLogLines(v) => {
-                self.log_lines = ((v / 100.0).round() * 100.0).clamp(prefs::LOG_LINES_MIN_LIMIT, prefs::LOG_LINES_MAX_LIMIT);
+                self.log_panel.lines = ((v / 100.0).round() * 100.0).clamp(prefs::LOG_LINES_MIN_LIMIT, prefs::LOG_LINES_MAX_LIMIT);
             }
             Msg::SaveLogLines => {
-                prefs::save_log_lines(self.log_lines);
-                self.log.truncate(self.log_lines as usize);
+                prefs::save_log_lines(self.log_panel.lines);
+                self.log.truncate(self.log_panel.lines as usize);
             }
             Msg::SetLogWords(which, v) => {
                 match which {
-                    logcolor::WordList::Error => self.log_words.error = v,
-                    logcolor::WordList::Warn => self.log_words.warn = v,
-                    logcolor::WordList::Good => self.log_words.good = v,
-                    logcolor::WordList::ErrorNot => self.log_words.error_not = v,
-                    logcolor::WordList::WarnNot => self.log_words.warn_not = v,
-                    logcolor::WordList::GoodNot => self.log_words.good_not = v,
+                    logcolor::WordList::Error => self.log_panel.words.error = v,
+                    logcolor::WordList::Warn => self.log_panel.words.warn = v,
+                    logcolor::WordList::Good => self.log_panel.words.good = v,
+                    logcolor::WordList::ErrorNot => self.log_panel.words.error_not = v,
+                    logcolor::WordList::WarnNot => self.log_panel.words.warn_not = v,
+                    logcolor::WordList::GoodNot => self.log_panel.words.good_not = v,
                 }
-                self.log_match = logcolor::Matcher::new(&self.log_words);
-                prefs::save_log_words(&self.log_words);
+                self.log_panel.matcher = logcolor::Matcher::new(&self.log_panel.words);
+                prefs::save_log_words(&self.log_panel.words);
             }
             Msg::ResetLogWords => {
-                self.log_words = prefs::LogWords::default();
-                self.log_match = logcolor::Matcher::new(&self.log_words);
-                prefs::save_log_words(&self.log_words);
+                self.log_panel.words = prefs::LogWords::default();
+                self.log_panel.matcher = logcolor::Matcher::new(&self.log_panel.words);
+                prefs::save_log_words(&self.log_panel.words);
             }
             Msg::SetRememberSize(on) => {
                 self.display_prefs.remember_size = on;

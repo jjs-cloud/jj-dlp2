@@ -437,7 +437,7 @@ impl App {
 
     fn notify_general(&self, s: Skin) -> Element<'_, Msg> {
         let g = &self.settings.notifications;
-        let typed = self.global_ntfy.trim();
+        let typed = self.global_drafts.ntfy.trim();
         let dirty = typed != g.ntfy_topic;
         let topic_ok = typed.is_empty() || notify::topic_valid(typed);
         let switches = column![
@@ -456,7 +456,7 @@ impl App {
         let topic = column![
             muted(&s, "Global ntfy topic"),
             row![
-                text_input("", &self.global_ntfy)
+                text_input("", &self.global_drafts.ntfy)
                     .on_input(Msg::GlobalNtfyEdit)
                     .on_submit(Msg::GlobalNtfySave)
                     .padding(8)

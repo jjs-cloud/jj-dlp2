@@ -124,7 +124,7 @@ impl App {
             self.section_title(s, "FOLDERS"),
             muted(&s, "Global output folder, used by any site that has no output folder of its own."),
             row![
-                text_input(&self.default_out, &self.global_out)
+                text_input(&self.default_out, &self.global_drafts.out)
                     .on_input(Msg::GlobalOutEdit)
                     .on_submit(Msg::GlobalOutSave)
                     .padding(8)
@@ -139,7 +139,7 @@ impl App {
                     .style(skin::btn(s, BtnKind::Ghost)),
                 button(btn_label(&s, "Save").size(13))
                     .on_press_maybe(
-                        (self.global_out.trim() != self.settings.default_output_dir)
+                        (self.global_drafts.out.trim() != self.settings.default_output_dir)
                             .then_some(Msg::GlobalOutSave)
                     )
                     .padding([8.0, 16.0])
@@ -151,13 +151,13 @@ impl App {
         col = col.push(card_box(s, folders));
         col = col.push(self.drives_card(s));
 
-        let players_dirty = self.global_video_player.trim() != self.settings.players.video
-            || self.global_image_player.trim() != self.settings.players.image;
+        let players_dirty = self.global_drafts.video_player.trim() != self.settings.players.video
+            || self.global_drafts.image_player.trim() != self.settings.players.image;
         let players = column![
             self.section_title(s, "PLAYERS"),
             t(&s, "Video player").size(13),
             muted(&s, crate::gui::VIDEO_PLAYER_NOTE),
-            text_input(&crate::gui::player_hint(""), &self.global_video_player)
+            text_input(&crate::gui::player_hint(""), &self.global_drafts.video_player)
                 .on_input(Msg::GlobalVideoPlayerEdit)
                 .on_submit(Msg::GlobalPlayersSave)
                 .padding(8)
@@ -165,7 +165,7 @@ impl App {
             t(&s, "Image viewer").size(13),
             muted(&s, crate::gui::IMAGE_PLAYER_NOTE),
             row![
-                text_input(&crate::gui::player_hint(""), &self.global_image_player)
+                text_input(&crate::gui::player_hint(""), &self.global_drafts.image_player)
                     .on_input(Msg::GlobalImagePlayerEdit)
                     .on_submit(Msg::GlobalPlayersSave)
                     .padding(8)
@@ -226,11 +226,11 @@ impl App {
         .align_y(Alignment::Center);
         let log_lines = row![
             t(&s, "Buffer Length").size(13).width(150),
-            slider(prefs::LOG_LINES_MIN_LIMIT..=prefs::LOG_LINES_MAX_LIMIT, self.log_lines, Msg::SetLogLines)
+            slider(prefs::LOG_LINES_MIN_LIMIT..=prefs::LOG_LINES_MAX_LIMIT, self.log_panel.lines, Msg::SetLogLines)
                 .step(100.0_f32)
                 .on_release(Msg::SaveLogLines)
                 .width(Length::Fill),
-            muted(&s, format!("{:.0} lines", self.log_lines)).width(90),
+            muted(&s, format!("{:.0} lines", self.log_panel.lines)).width(90),
         ]
         .spacing(12)
         .align_y(Alignment::Center);

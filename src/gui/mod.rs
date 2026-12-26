@@ -1,5 +1,7 @@
 //! The iced GUI. It only talks to the policy layer through `crate::policy`.
 
+mod log_panel;
+mod global_drafts;
 mod display_prefs;
 mod appearance;
 mod disk_panel;
@@ -449,17 +451,9 @@ pub struct App {
     /// The custom site whose "Remove site" is awaiting confirmation.
     confirm_remove_site: Option<SiteId>,
     notify_post_site: Option<crate::posts::SiteId>,
-    global_ntfy: String,
-    /// A random topic has been offered in the global topic box this session.
-    ntfy_seeded: bool,
-    log_tab: LogTab,
-    /// Text the Engine log is filtered by; not saved.
-    log_filter: String,
+    global_drafts: global_drafts::GlobalDrafts,
+    log_panel: log_panel::LogPanel,
     logs: logs::LogsState,
-    global_out: String,
-    /// The global video and image player commands being typed.
-    global_video_player: String,
-    global_image_player: String,
     web_panel: web_panel::WebPanel,
     phase: f32,
     /// True while the window has no visible size, so the pulse animation is paused.
@@ -475,9 +469,6 @@ pub struct App {
     sort_asc: bool,
     appearance: appearance::Appearance,
     name_clip: f32,
-    log_lines: f32,
-    log_words: prefs::LogWords,
-    log_match: logcolor::Matcher,
     display_prefs: display_prefs::DisplayPrefs,
     updates: update_panel::UpdatePanel,
     files: files::FilesState,
@@ -491,7 +482,7 @@ pub struct App {
 impl App {
     /// The folder the global output field points at; the default when blank.
     fn global_out_dir(&self) -> &str {
-        let dir = self.global_out.trim();
+        let dir = self.global_drafts.out.trim();
         if dir.is_empty() { &self.default_out } else { dir }
     }
 
@@ -539,14 +530,21 @@ impl App {
             settings_site: None,
             confirm_remove_site: None,
             notify_post_site: None,
-            global_ntfy: String::new(),
-            ntfy_seeded: false,
-            log_tab: LogTab::Engine,
-            log_filter: String::new(),
+            global_drafts: global_drafts::GlobalDrafts {
+                out: String::new(),
+                video_player: String::new(),
+                image_player: String::new(),
+                ntfy: String::new(),
+                ntfy_seeded: false,
+            },
+            log_panel: log_panel::LogPanel {
+                tab: LogTab::Engine,
+                filter: String::new(),
+                lines: prefs::load_log_lines(),
+                words: log_words.clone(),
+                matcher: logcolor::Matcher::new(&log_words),
+            },
             logs: logs::LogsState::new(),
-            global_out: String::new(),
-            global_video_player: String::new(),
-            global_image_player: String::new(),
             web_panel: web_panel::WebPanel {
                 status: WebStatus::Off,
                 ip: None,
@@ -578,9 +576,6 @@ impl App {
                 outline_posts: prefs::load_outline_posts(),
             },
             name_clip: prefs::load_name_clip(),
-            log_lines: prefs::load_log_lines(),
-            log_words: log_words.clone(),
-            log_match: logcolor::Matcher::new(&log_words),
             display_prefs: display_prefs::DisplayPrefs {
                 remember_size: prefs::load_remember_size(),
                 vsync: prefs::load_vsync(),
@@ -849,7 +844,7 @@ impl App {
     fn push_log(&mut self, line: String) {
         self.log.push_front(format!("{}  {line}", crate::engine::logfile::stamp()));
         self.log_seq = self.log_seq.wrapping_add(1);
-        self.log.truncate(self.log_lines as usize);
+        self.log.truncate(self.log_panel.lines as usize);
     }
 }
 

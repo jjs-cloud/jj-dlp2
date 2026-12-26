@@ -1,6 +1,6 @@
 //! One check at a time per website: live and posts checkers take a turn here before they run.
 
-use crate::api::CheckPriority;
+use crate::check_priority::CheckPriority;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};

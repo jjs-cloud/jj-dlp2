@@ -7,7 +7,7 @@ use iced::widget::column;
 impl App {
     pub(super) fn log_tab(&self, s: Skin) -> Element<'_, Msg> {
         let switch = |label: &'static str, which: LogTab| {
-            let on = self.log_tab == which;
+            let on = self.log_panel.tab == which;
             let kind = if on { BtnKind::TabActive } else { BtnKind::TabIdle };
             button(t(&s, label).size(13).color(if on { s.bg } else { s.muted }))
                 .on_press(Msg::SetLogTab(which))
@@ -25,7 +25,7 @@ impl App {
         ]
         .spacing(8)
         .align_y(Alignment::Center);
-        let body = match self.log_tab {
+        let body = match self.log_panel.tab {
             LogTab::Engine => self.log_view(s),
             LogTab::Output => self.logs_output(s),
         };
@@ -35,12 +35,12 @@ impl App {
     /// One keyword field of the Log card in Settings.
     pub(super) fn log_word_row(&self, s: Skin, label: &'static str, color: Color, which: WordList) -> Element<'_, Msg> {
         let value = match which {
-            WordList::Error => &self.log_words.error,
-            WordList::Warn => &self.log_words.warn,
-            WordList::Good => &self.log_words.good,
-            WordList::ErrorNot => &self.log_words.error_not,
-            WordList::WarnNot => &self.log_words.warn_not,
-            WordList::GoodNot => &self.log_words.good_not,
+            WordList::Error => &self.log_panel.words.error,
+            WordList::Warn => &self.log_panel.words.warn,
+            WordList::Good => &self.log_panel.words.good,
+            WordList::ErrorNot => &self.log_panel.words.error_not,
+            WordList::WarnNot => &self.log_panel.words.warn_not,
+            WordList::GoodNot => &self.log_panel.words.good_not,
         };
         row![
             t(&s, label).size(13).color(color).width(150),
@@ -57,7 +57,7 @@ impl App {
 
     pub(super) fn log_view(&self, s: Skin) -> Element<'_, Msg> {
         // Rows are keyed by line number so a new line does not make every older line re-lay out.
-        let query = self.log_filter.trim().to_lowercase();
+        let query = self.log_panel.filter.trim().to_lowercase();
         // Numbered before filtering, so a line keeps its key while the filter changes.
         let shown: Vec<(usize, &String)> =
             self.log.iter().enumerate().filter(|(_, line)| query.is_empty() || line.to_lowercase().contains(&query)).collect();
@@ -71,7 +71,7 @@ impl App {
                 .into_iter()
                 .map(|(i, line)| {
                     let (stamp, msg) = logcolor::split_stamp(line);
-                    let color = self.log_match.level(msg).color(s);
+                    let color = self.log_panel.matcher.level(msg).color(s);
                     let mut row = Row::new().spacing(14);
                     if !stamp.is_empty() {
                         row = row.push(iced::widget::text(stamp).font(iced::Font::MONOSPACE).size(12).color(s.muted));
@@ -86,7 +86,7 @@ impl App {
             self.section_title(s, "ENGINE LOG"),
             muted(&s, format!("Showing {count} of {} recent lines", self.log.len())),
             Space::new().width(Length::Fill),
-            text_input("Filter log lines…", &self.log_filter)
+            text_input("Filter log lines…", &self.log_panel.filter)
                 .on_input(Msg::SetLogFilter)
                 .padding([5.0, 8.0])
                 .width(260)
@@ -95,7 +95,7 @@ impl App {
         ]
         .spacing(12)
         .align_y(Alignment::Center);
-        if !self.log_filter.is_empty() {
+        if !self.log_panel.filter.is_empty() {
             title = title.push(
                 button(btn_label(&s, "Clear").size(12))
                     .on_press(Msg::SetLogFilter(String::new()))

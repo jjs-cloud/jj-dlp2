@@ -14,7 +14,7 @@ impl App {
             PolicyEvent::Log(line) => self.push_log(line),
             PolicyEvent::LogHistory(lines) => {
                 self.log.extend(lines.into_iter().rev());
-                self.log.truncate(self.log_lines as usize);
+                self.log.truncate(self.log_panel.lines as usize);
             }
             PolicyEvent::Update(ev) => self.on_update_event(ev),
             PolicyEvent::LiveSince(map) => self.live_since = map,
@@ -117,23 +117,23 @@ impl App {
         if self.web_panel.user == self.settings.web.user {
             self.web_panel.user = s.web.user.clone();
         }
-        if self.global_out.is_empty() || self.global_out == self.settings.default_output_dir {
-            self.global_out = s.default_output_dir.clone();
+        if self.global_drafts.out.is_empty() || self.global_drafts.out == self.settings.default_output_dir {
+            self.global_drafts.out = s.default_output_dir.clone();
         }
-        if self.global_video_player == self.settings.players.video {
-            self.global_video_player = s.players.video.clone();
+        if self.global_drafts.video_player == self.settings.players.video {
+            self.global_drafts.video_player = s.players.video.clone();
         }
-        if self.global_image_player == self.settings.players.image {
-            self.global_image_player = s.players.image.clone();
+        if self.global_drafts.image_player == self.settings.players.image {
+            self.global_drafts.image_player = s.players.image.clone();
         }
-        if self.global_ntfy == self.settings.notifications.ntfy_topic {
-            self.global_ntfy = s.notifications.ntfy_topic.clone();
+        if self.global_drafts.ntfy == self.settings.notifications.ntfy_topic {
+            self.global_drafts.ntfy = s.notifications.ntfy_topic.clone();
         }
-        if !self.ntfy_seeded {
-            self.ntfy_seeded = true;
+        if !self.global_drafts.ntfy_seeded {
+            self.global_drafts.ntfy_seeded = true;
             if s.notifications.ntfy_topic.trim().is_empty() {
-                self.global_ntfy = notify::random_topic();
-                let n = GlobalNotify { ntfy_topic: self.global_ntfy.clone(), ..s.notifications.clone() };
+                self.global_drafts.ntfy = notify::random_topic();
+                let n = GlobalNotify { ntfy_topic: self.global_drafts.ntfy.clone(), ..s.notifications.clone() };
                 self.client.send(PolicyCommand::SetGlobalNotify(n));
             }
         }
