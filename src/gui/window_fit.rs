@@ -22,35 +22,11 @@ pub enum WindowMsg {
 impl App {
     pub(super) fn window_update(&mut self, msg: WindowMsg) -> Task<Msg> {
         match msg {
-            WindowMsg::SetRememberSize(on) => {
-                self.display_prefs.remember_size = on;
-                prefs::save_remember_size(on);
-                if on {
-                    prefs::save_window_size(self.display_prefs.win_w, self.display_prefs.win_h);
-                }
-            }
-            WindowMsg::SetVsync(on) => {
-                self.display_prefs.vsync = on;
-                prefs::save_vsync(on);
-            }
-            WindowMsg::SetAntialiasing(on) => {
-                self.display_prefs.antialiasing = on;
-                prefs::save_antialiasing(on);
-            }
-            WindowMsg::SetAnimations(on) => {
-                self.display_prefs.animations = on;
-                prefs::save_animations(on);
-            }
-            WindowMsg::ResetWindowSize => {
-                let (w, h) = (prefs::WIN_DEFAULT_W, prefs::WIN_DEFAULT_H);
-                self.display_prefs.win_w = w;
-                self.display_prefs.win_h = h;
-                *LAST_SIZE.lock().unwrap() = Some((w, h));
-                if self.display_prefs.remember_size {
-                    prefs::save_window_size(w, h);
-                }
-                return window::latest().and_then(move |id| window::resize(id, Size::new(w, h)));
-            }
+            msg @ (WindowMsg::SetRememberSize(_)
+            | WindowMsg::SetVsync(_)
+            | WindowMsg::SetAntialiasing(_)
+            | WindowMsg::SetAnimations(_)
+            | WindowMsg::ResetWindowSize) => return self.display_prefs.update(msg),
             WindowMsg::FitWindow(id, monitor, pos, tries) => {
                 let Some(monitor) = monitor else {
                     if tries >= FIT_MAX_TRIES {
@@ -80,9 +56,7 @@ impl App {
                 if self.minimized {
                     return Task::none();
                 }
-                self.display_prefs.win_w = size.width;
-                self.display_prefs.win_h = size.height;
-                *LAST_SIZE.lock().unwrap() = Some((size.width, size.height));
+                self.display_prefs.set_size(size.width, size.height);
             }
         }
         Task::none()

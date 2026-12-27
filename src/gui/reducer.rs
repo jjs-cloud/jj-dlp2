@@ -66,7 +66,7 @@ impl App {
                     return Task::batch([posts, self.files_tick()]);
                 }
                 if self.tab == Tab::Log && self.log_panel.tab == LogTab::Output {
-                    return Task::batch([posts, self.logs_tick()]);
+                    return Task::batch([posts, self.logs.tick()]);
                 }
                 return posts;
             }
@@ -76,7 +76,9 @@ impl App {
                     self.expanded_procs.clear();
                 }
                 if self.tab == Tab::Posts && t != Tab::Posts {
-                    self.posts_mark_opened_viewed();
+                    if let Some(command) = self.posts.mark_opened_viewed() {
+                        self.client.send(command);
+                    }
                     self.posts.reset_filters();
                 }
                 self.tab = t;
@@ -93,13 +95,16 @@ impl App {
                     self.files.on_enter();
                 }
                 if t == Tab::Log && self.log_panel.tab == LogTab::Output {
-                    return Task::batch([self.logs_tick(), self.logs_restore_scroll()]);
+                    return Task::batch([self.logs.tick(), self.logs.restore_scroll()]);
                 }
             }
             Msg::Files(m) => return self.files_update(m),
             Msg::Logs(m) => return self.logs_update(m),
             Msg::Posts(m) => return self.posts_update(m),
-            Msg::Priority(m) => return self.priority_update(m),
+            Msg::Priority(m) => {
+                let reply = self.priority.update(m, &self.settings, self.display_prefs.win_h);
+                return self.act(reply);
+            }
             Msg::Frequency(m) => return self.frequency_update(m),
             Msg::SetSettingsTab(w) => {
                 self.settings_tab = w;
@@ -114,7 +119,7 @@ impl App {
             Msg::SetLogTab(w) => {
                 self.log_panel.tab = w;
                 if w == LogTab::Output {
-                    return Task::batch([self.logs_tick(), self.logs_restore_scroll()]);
+                    return Task::batch([self.logs.tick(), self.logs.restore_scroll()]);
                 }
             }
             Msg::OpenConfigDir => self.client.send(PolicyCommand::OpenConfigDir),

@@ -92,7 +92,7 @@ impl App {
         }
         self.site_form.sync(&self.settings, &s);
         self.streamer_form.sync(&self.settings, &s);
-        self.priority_on_settings(&s);
+        self.priority.sync(&self.settings, &s);
         self.settings = s;
     }
 }

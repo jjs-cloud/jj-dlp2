@@ -1,5 +1,6 @@
 //! Notifications and the warning, stall and restart chips.
 
+use super::notifier::{live_plan, LivePlan};
 use super::*;
 
 impl Policy {
@@ -24,18 +25,20 @@ impl Policy {
         let mut live = LiveStatus::Unconfirmed;
         let mut evicted = Vec::new();
         if kind == Kind::Live {
-            if let Decision::NotRecording(reason) = self.decision_for(&st) {
-                live = LiveStatus::NotRecording(reason);
-                if reason.defers_notice() {
-                    self.notifier.gate.defer(id);
+            match live_plan(self.decision_for(&st), site.alerts.notify_confirmed) {
+                LivePlan::NotRecording { status, defer } => {
+                    live = status;
+                    if defer {
+                        self.notifier.gate.defer(id);
+                    }
                 }
-            } else {
-                evicted = self.evicted_by(id);
-                if site.alerts.notify_confirmed {
+                LivePlan::AwaitGrowth => {
+                    let evicted = self.evicted_by(id);
                     self.evictions.hold_note(id, evicted);
                     self.notifier.gate.hold(id);
                     return;
                 }
+                LivePlan::Recording => evicted = self.evicted_by(id),
             }
         }
         self.send_notification(&st, &site, kind, restarts, live, &evicted, now);

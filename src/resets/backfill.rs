@@ -1,6 +1,10 @@
 //! Fills in data that older settings files lack. Unlike a default change, this is not tied to a revision.
 
-use super::*;
+use super::failed;
+use crate::api::Site;
+use crate::posts::{self, PostSite};
+use crate::settings;
+use crate::sites::key_for_name;
 
 /// Sets `site_key` on Livestreams sites that have none and are named like a built-in site; returns log lines.
 pub(super) fn backfill_live(sites: &mut [Site]) -> Vec<String> {

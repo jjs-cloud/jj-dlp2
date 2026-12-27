@@ -369,7 +369,10 @@ pub struct App {
 
 impl App {
     /// Sends what a screen component asked for and returns its task.
-    fn act(&self, reply: Reply) -> Task<Msg> {
+    fn act(&mut self, reply: Reply) -> Task<Msg> {
+        for note in reply.notes {
+            self.note(note);
+        }
         for command in reply.commands {
             self.client.send(command);
         }
@@ -503,9 +506,8 @@ impl App {
     fn rescale(&mut self, old: f32) {
         let new = self.scale_factor();
         if new != old {
-            self.display_prefs.win_w *= old / new;
-            self.display_prefs.win_h *= old / new;
-            *LAST_SIZE.lock().unwrap() = Some((self.display_prefs.win_w, self.display_prefs.win_h));
+            let (w, h) = (self.display_prefs.win_w * old / new, self.display_prefs.win_h * old / new);
+            self.display_prefs.set_size(w, h);
         }
     }
 
@@ -517,9 +519,7 @@ impl App {
             return Task::none();
         }
         let (w, h) = (w_px / scale, h_px / scale);
-        self.display_prefs.win_w = w;
-        self.display_prefs.win_h = h;
-        *LAST_SIZE.lock().unwrap() = Some((w, h));
+        self.display_prefs.set_size(w, h);
         let resize = window::resize(id, Size::new(w, h));
         match center {
             Some(c) => Task::batch([resize, window::move_to(id, Point::new(c.x - w_px / 2.0, c.y - h_px / 2.0))]),
@@ -643,19 +643,21 @@ fn parsing_overridden(settings: &Settings) -> bool {
 struct Reply {
     commands: Vec<PolicyCommand>,
     task: Task<Msg>,
+    /// Lines for the Log tab, which only the app can write.
+    notes: Vec<String>,
 }
 
 impl Reply {
     fn none() -> Self {
-        Reply { commands: Vec::new(), task: Task::none() }
+        Reply { commands: Vec::new(), task: Task::none(), notes: Vec::new() }
     }
 
     fn send(command: PolicyCommand) -> Self {
-        Reply { commands: vec![command], task: Task::none() }
+        Reply { commands: vec![command], ..Reply::none() }
     }
 
     fn task(task: Task<Msg>) -> Self {
-        Reply { commands: Vec::new(), task }
+        Reply { task, ..Reply::none() }
     }
 }
 

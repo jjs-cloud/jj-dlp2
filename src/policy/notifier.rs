@@ -1,11 +1,31 @@
 //! Whether a notification is due, where it goes and what it says.
 
-use super::{notify, Gate, Kind, LiveStatus, Message, Site, Streamer, Targets};
+use super::{notify, Decision, Gate, Kind, LiveStatus, Message, Site, Streamer, Targets};
 
 /// Per-streamer notification state.
 #[derive(Default)]
 pub(super) struct Notifier {
     pub(super) gate: Gate,
+}
+
+/// How to handle the notification that a streamer went live.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum LivePlan {
+    /// Say now that it is not being recorded; `defer` means a second notice follows once it is.
+    NotRecording { status: LiveStatus, defer: bool },
+    /// Hold the notification until the recording file is confirmed growing.
+    AwaitGrowth,
+    /// Say now that a recording is starting.
+    Recording,
+}
+
+/// `confirm` is the site's "notify once the recording is confirmed" switch.
+pub(super) fn live_plan(decision: Decision, confirm: bool) -> LivePlan {
+    match decision {
+        Decision::NotRecording(reason) => LivePlan::NotRecording { status: LiveStatus::NotRecording(reason), defer: reason.defers_notice() },
+        Decision::Record if confirm => LivePlan::AwaitGrowth,
+        Decision::Record => LivePlan::Recording,
+    }
 }
 
 /// Whether notifications of `kind` are on for the streamer, going by its own switch and its site's.
@@ -85,6 +105,18 @@ mod tests {
         assert!(!wanted(&streamer(None), &site, Kind::Live));
         assert!(wanted(&streamer(Some(true)), &site, Kind::Live));
         assert!(!wanted(&streamer(Some(true)), &site, Kind::Error));
+    }
+
+    #[test]
+    fn a_live_notice_waits_only_for_a_recording_that_needs_confirming() {
+        use crate::notify::NotRecordingReason;
+        assert_eq!(live_plan(Decision::Record, true), LivePlan::AwaitGrowth);
+        assert_eq!(live_plan(Decision::Record, false), LivePlan::Recording);
+        let reason = NotRecordingReason::LowerPriority;
+        assert_eq!(
+            live_plan(Decision::NotRecording(reason), true),
+            LivePlan::NotRecording { status: LiveStatus::NotRecording(reason), defer: true }
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Posts monitor front end: the library view, filters and site drafts; the monitor itself runs in the policy layer.
 
-use super::{prefs, App, Msg};
-use crate::api::{now_secs, CheckEvery, CheckPriority, SiteKey};
+use super::{prefs, App, Msg, Reply};
+use crate::api::{now_secs, CheckEvery, CheckPriority, Settings, SiteKey};
 use crate::posts::{device_id_ok, new_device_id, parse_checks, Account, PhotoDownloader, Post, PostSite, PostState, PostsCommand, PostsEvent, PostLister, Preset, SiteId, VideoDownloader, MIN_INTERVAL_SECS};
 pub use crate::posts::AccountKey;
 use crate::posts::{PostsBoard, DEFAULT_DOWNLOAD_JITTER_SECS, DEFAULT_DOWNLOAD_WAIT_SECS};
@@ -640,165 +640,158 @@ pub enum PostsMsg {
     OpenOutputDir(SiteId),
 }
 
-impl App {
-    fn posts_out_dir(&self, id: SiteId) -> PathBuf {
-        let global = &self.settings.default_output_dir;
-        self.posts.board.cfg.site(id).map_or_else(|| PathBuf::from(global), |s| s.output_folder(global))
-    }
-
-    fn posts_send(&self, cmd: PostsCommand) {
-        self.client.send(PolicyCommand::Posts(cmd));
-    }
-
-    /// Applies a state change reported by the policy layer.
-    pub(super) fn posts_on_event(&mut self, ev: PostsEvent) {
-        if matches!(ev, PostsEvent::Config(_)) {
-            self.disk_panel.dirty = true;
-        }
-        self.posts.apply(ev);
+impl PostsState {
+    fn out_dir(&self, id: SiteId, global: &str) -> PathBuf {
+        self.board.cfg.site(id).map_or_else(|| PathBuf::from(global), |s| s.output_folder(global))
     }
 
     /// Marks every opened post viewed.
-    pub(super) fn posts_mark_opened_viewed(&self) {
-        let ids: Vec<String> = self.posts.board.posts.iter().filter(|p| p.opened_at.is_some() && !p.viewed).map(|p| p.id.clone()).collect();
-        if !ids.is_empty() {
-            self.posts_send(PostsCommand::SetViewed { ids, viewed: true });
-        }
+    #[must_use]
+    pub(super) fn mark_opened_viewed(&self) -> Option<PolicyCommand> {
+        let ids: Vec<String> = self.board.posts.iter().filter(|p| p.opened_at.is_some() && !p.viewed).map(|p| p.id.clone()).collect();
+        (!ids.is_empty()).then(|| PolicyCommand::Posts(PostsCommand::SetViewed { ids, viewed: true }))
     }
 
-    pub(super) fn posts_update(&mut self, m: PostsMsg) -> Task<Msg> {
+    /// Handles a message of the tab or of Settings > Posts. The reply holds what the monitor is
+    /// asked to do.
+    pub(super) fn update(&mut self, m: PostsMsg, settings: &Settings) -> Reply {
         if matches!(m, PostsMsg::PickSettingsSite(_)) {
-            self.posts.confirm_remove = None;
+            self.confirm_remove = None;
         }
+        let mut commands: Vec<PolicyCommand> = Vec::new();
+        let mut send = |command: PostsCommand| commands.push(PolicyCommand::Posts(command));
         match m {
             PostsMsg::SetSection(s) => {
-                if s != self.posts.section {
-                    self.posts_mark_opened_viewed();
-                }
-                self.posts.section = s;
-                self.posts.reset_view();
+                let marked = if s != self.section { self.mark_opened_viewed() } else { None };
+                self.section = s;
+                self.reset_view();
+                return Reply { commands: marked.into_iter().collect(), ..Reply::none() };
             }
             PostsMsg::SetAccount(a) => {
-                self.posts.account = a;
-                self.posts.reset_view();
+                self.account = a;
+                self.reset_view();
             }
             PostsMsg::FilterFromCard(key) => {
-                self.posts.account = Some(key);
-                self.posts.reset_view();
-                return iced::widget::operation::scroll_to(grid_scroll_id(), AbsoluteOffset { x: 0.0, y: 0.0 });
+                self.account = Some(key);
+                self.reset_view();
+                return Reply::task(iced::widget::operation::scroll_to(grid_scroll_id(), AbsoluteOffset { x: 0.0, y: 0.0 }));
             }
             PostsMsg::Search(q) => {
-                self.posts.search = q;
-                self.posts.reset_view();
+                self.search = q;
+                self.reset_view();
             }
-            PostsMsg::ShowMore => self.posts.shown += PAGE,
-            PostsMsg::CheckNow => self.posts_send(PostsCommand::CheckNow),
+            PostsMsg::ShowMore => self.shown += PAGE,
+            PostsMsg::CheckNow => send(PostsCommand::CheckNow),
             PostsMsg::Paused(v) => {
-                for d in self.posts.drafts.values_mut() {
+                for d in self.drafts.values_mut() {
                     d.paused = v;
                 }
-                self.posts_send(PostsCommand::SetPaused(v));
+                send(PostsCommand::SetPaused(v));
             }
-            PostsMsg::Play(id) => self.posts_send(PostsCommand::Play(id)),
-            PostsMsg::OpenPage(id) => self.posts_send(PostsCommand::OpenPage(id)),
-            PostsMsg::OpenProfile(id) => self.posts_send(PostsCommand::OpenProfile(id)),
+            PostsMsg::Play(id) => send(PostsCommand::Play(id)),
+            PostsMsg::OpenPage(id) => send(PostsCommand::OpenPage(id)),
+            PostsMsg::OpenProfile(id) => send(PostsCommand::OpenProfile(id)),
             PostsMsg::ToggleViewed(id) => {
-                let viewed = self.posts.board.posts.iter().find(|p| p.id == id).is_some_and(|p| p.viewed || p.opened_at.is_some());
-                self.posts_send(PostsCommand::SetViewed { ids: vec![id], viewed: !viewed });
+                let viewed = self.board.posts.iter().find(|p| p.id == id).is_some_and(|p| p.viewed || p.opened_at.is_some());
+                send(PostsCommand::SetViewed { ids: vec![id], viewed: !viewed });
             }
             PostsMsg::ToggleStar(id) => {
-                let starred = self.posts.board.posts.iter().find(|p| p.id == id).is_some_and(|p| p.starred);
-                self.posts_send(PostsCommand::SetStarred { id, starred: !starred });
+                let starred = self.board.posts.iter().find(|p| p.id == id).is_some_and(|p| p.starred);
+                send(PostsCommand::SetStarred { id, starred: !starred });
             }
-            PostsMsg::Download(id) => self.posts_send(PostsCommand::Download(id)),
-            PostsMsg::DownloadHq(id) => self.posts_send(PostsCommand::DownloadHq(id)),
-            PostsMsg::CancelDownload(id) => self.posts_send(PostsCommand::CancelDownload(id)),
-            PostsMsg::Reveal(id) => self.posts_send(PostsCommand::Reveal(id)),
-            PostsMsg::Delete(id) => self.posts_send(PostsCommand::Delete(id)),
-            PostsMsg::Dismiss(id) => self.posts_send(PostsCommand::Dismiss(id)),
-            PostsMsg::RestoreStarred(id) => self.posts_send(PostsCommand::RestoreStarred(id)),
+            PostsMsg::Download(id) => send(PostsCommand::Download(id)),
+            PostsMsg::DownloadHq(id) => send(PostsCommand::DownloadHq(id)),
+            PostsMsg::CancelDownload(id) => send(PostsCommand::CancelDownload(id)),
+            PostsMsg::Reveal(id) => send(PostsCommand::Reveal(id)),
+            PostsMsg::Delete(id) => send(PostsCommand::Delete(id)),
+            PostsMsg::Dismiss(id) => send(PostsCommand::Dismiss(id)),
+            PostsMsg::RestoreStarred(id) => send(PostsCommand::RestoreStarred(id)),
             PostsMsg::MarkAllViewed => {
-                let ids: Vec<String> = self.posts.visible().iter().map(|p| p.id.clone()).collect();
-                self.posts.say(format!("Marked {} as viewed", ids.len()));
-                self.posts_send(PostsCommand::SetViewed { ids, viewed: true });
+                let ids: Vec<String> = self.visible().iter().map(|p| p.id.clone()).collect();
+                self.say(format!("Marked {} as viewed", ids.len()));
+                send(PostsCommand::SetViewed { ids, viewed: true });
             }
             PostsMsg::NewestFirst(v) => {
-                self.posts.newest_first = v;
-                prefs::save_posts(&prefs::PostsPrefs { newest_first: v, card_w: self.posts.card_w });
+                self.newest_first = v;
+                prefs::save_posts(&prefs::PostsPrefs { newest_first: v, card_w: self.card_w });
             }
             PostsMsg::CardWidth(v) => {
-                self.posts.card_w = ((v / 10.0).round() * 10.0).clamp(prefs::CARD_W_MIN, prefs::CARD_W_MAX);
+                self.card_w = ((v / 10.0).round() * 10.0).clamp(prefs::CARD_W_MIN, prefs::CARD_W_MAX);
             }
             PostsMsg::CardWidthSave => {
-                prefs::save_posts(&prefs::PostsPrefs { newest_first: self.posts.newest_first, card_w: self.posts.card_w });
+                prefs::save_posts(&prefs::PostsPrefs { newest_first: self.newest_first, card_w: self.card_w });
             }
             PostsMsg::PickSettingsSite(AddTarget::Template(Preset::Blank)) => {
-                self.posts.drafts.entry(NEW_SITE).or_insert_with(|| SiteDraft::from_site(&PostSite::from_preset(Preset::Blank)));
-                self.posts.settings_site = Some(AddTarget::Template(Preset::Blank));
+                self.drafts.entry(NEW_SITE).or_insert_with(|| SiteDraft::from_site(&PostSite::from_preset(Preset::Blank)));
+                self.settings_site = Some(AddTarget::Template(Preset::Blank));
             }
             PostsMsg::PickSettingsSite(AddTarget::Template(preset)) => {
                 let site = PostSite::from_preset(preset);
-                if let Some(found) = self.posts.board.cfg.sites.iter().find(|s| s.name.trim().eq_ignore_ascii_case(site.name.trim())) {
-                    self.posts.settings_site = Some(AddTarget::Site(found.id));
+                if let Some(found) = self.board.cfg.sites.iter().find(|s| s.name.trim().eq_ignore_ascii_case(site.name.trim())) {
+                    self.settings_site = Some(AddTarget::Site(found.id));
                 } else {
-                    self.posts.settings_site = Some(AddTarget::Template(preset));
-                    self.posts_send(PostsCommand::AddSite(site));
+                    self.settings_site = Some(AddTarget::Template(preset));
+                    send(PostsCommand::AddSite(site));
                 }
             }
-            PostsMsg::PickSettingsSite(target) => self.posts.settings_site = Some(target),
-            PostsMsg::SaveSite(id) => self.posts_save_site(id),
+            PostsMsg::PickSettingsSite(target) => self.settings_site = Some(target),
+            PostsMsg::SaveSite(id) => {
+                if let Some(command) = self.save_site(id, &settings.notifications.ntfy_topic) {
+                    send(command);
+                }
+            }
             PostsMsg::RevertSite(id) => {
-                if let Some(site) = self.posts.board.cfg.site(id) {
+                if let Some(site) = self.board.cfg.site(id) {
                     let draft = SiteDraft::from_site(site);
-                    self.posts.drafts.insert(id, draft);
+                    self.drafts.insert(id, draft);
                 }
             }
             PostsMsg::DefaultsSite(id) => {
-                let name = self.posts.drafts.get(&id).map(|d| d.name.clone()).unwrap_or_default();
-                let device_id = self.posts.drafts.get(&id).map(|d| d.device_id.clone());
+                let name = self.drafts.get(&id).map(|d| d.name.clone()).unwrap_or_default();
+                let device_id = self.drafts.get(&id).map(|d| d.device_id.clone());
                 let mut draft = SiteDraft::from_defaults(&name);
                 if let Some(device_id) = device_id {
                     draft.device_id = device_id;
                 }
-                self.posts.drafts.insert(id, draft);
+                self.drafts.insert(id, draft);
             }
             PostsMsg::DiscardSite => {
-                self.posts.drafts.remove(&NEW_SITE);
-                self.posts.settings_site = None;
+                self.drafts.remove(&NEW_SITE);
+                self.settings_site = None;
             }
-            PostsMsg::AskRemoveSite(id) => self.posts.confirm_remove = id,
+            PostsMsg::AskRemoveSite(id) => self.confirm_remove = id,
             PostsMsg::RemoveSite(id) => {
-                self.posts.confirm_remove = None;
-                self.posts.settings_site = None;
-                if self.posts.add_site == Some(AddTarget::Site(id)) {
-                    self.posts.add_site = None;
+                self.confirm_remove = None;
+                self.settings_site = None;
+                if self.add_site == Some(AddTarget::Site(id)) {
+                    self.add_site = None;
                 }
-                if self.posts.account.as_ref().is_some_and(|(sid, _)| *sid == id) {
-                    self.posts.account = None;
+                if self.account.as_ref().is_some_and(|(sid, _)| *sid == id) {
+                    self.account = None;
                 }
-                self.posts.account_settings = None;
-                self.posts_send(PostsCommand::RemoveSite(id));
+                self.account_settings = None;
+                send(PostsCommand::RemoveSite(id));
             }
-            PostsMsg::Site(id, field) => self.posts_site_field(id, field),
+            PostsMsg::Site(id, field) => self.site_field(id, field),
             PostsMsg::RemoveAccount(id, name) => {
-                if self.posts.account.as_ref() == Some(&(id, name.clone())) {
-                    self.posts.account = None;
+                if self.account.as_ref() == Some(&(id, name.clone())) {
+                    self.account = None;
                 }
-                self.posts.account_settings = None;
-                self.posts_send(PostsCommand::RemoveAccount { site_id: id, name });
+                self.account_settings = None;
+                send(PostsCommand::RemoveAccount { site_id: id, name });
             }
-            PostsMsg::CheckAccount(id, name) => self.posts_send(PostsCommand::CheckAccount { site_id: id, name }),
+            PostsMsg::CheckAccount(id, name) => send(PostsCommand::CheckAccount { site_id: id, name }),
             PostsMsg::AccountSettings(key) => {
                 if let Some((sid, name)) = &key {
-                    let saved = self.posts.board.cfg.site(*sid).and_then(|s| s.accounts.iter().find(|a| a.name == *name)).map(AccountDraft::from_account);
+                    let saved = self.board.cfg.site(*sid).and_then(|s| s.accounts.iter().find(|a| a.name == *name)).map(AccountDraft::from_account);
                     if let Some(draft) = saved {
-                        self.posts.account_drafts.entry((*sid, name.clone())).or_insert(draft);
+                        self.account_drafts.entry((*sid, name.clone())).or_insert(draft);
                     }
                 }
-                self.posts.account_settings = key;
+                self.account_settings = key;
             }
             PostsMsg::AccountEdit(id, name, field) => {
-                if let Some(d) = self.posts.account_drafts.get_mut(&(id, name)) {
+                if let Some(d) = self.account_drafts.get_mut(&(id, name)) {
                     match field {
                         AccountField::Priority(p) => d.priority = p,
                         AccountField::Tikwm(v) => d.tikwm = v,
@@ -806,25 +799,29 @@ impl App {
                 }
             }
             PostsMsg::SaveAccount(id, name) => {
-                if let Some(d) = self.posts.account_drafts.get(&(id, name.clone())).cloned() {
-                    self.posts_send(PostsCommand::SetAccountSettings { site_id: id, name, priority: d.priority, tikwm: d.tikwm });
+                if let Some(d) = self.account_drafts.get(&(id, name.clone())).cloned() {
+                    send(PostsCommand::SetAccountSettings { site_id: id, name, priority: d.priority, tikwm: d.tikwm });
                 }
             }
             PostsMsg::RevertAccount(id, name) => {
-                let saved = self.posts.board.cfg.site(id).and_then(|s| s.accounts.iter().find(|a| a.name == name)).map(AccountDraft::from_account);
+                let saved = self.board.cfg.site(id).and_then(|s| s.accounts.iter().find(|a| a.name == name)).map(AccountDraft::from_account);
                 if let Some(draft) = saved {
-                    self.posts.account_drafts.insert((id, name), draft);
+                    self.account_drafts.insert((id, name), draft);
                 }
             }
             PostsMsg::DefaultsAccount(id, name) => {
-                self.posts.account_drafts.insert((id, name), AccountDraft::defaults());
+                self.account_drafts.insert((id, name), AccountDraft::defaults());
             }
-            PostsMsg::PickAddSite(target) => self.posts.add_site = Some(target),
-            PostsMsg::AddName(v) => self.posts.add_name = v,
-            PostsMsg::AddAccount => self.posts_add_account(),
+            PostsMsg::PickAddSite(target) => self.add_site = Some(target),
+            PostsMsg::AddName(v) => self.add_name = v,
+            PostsMsg::AddAccount => {
+                if let Some(command) = self.add_account() {
+                    send(command);
+                }
+            }
             PostsMsg::BrowseOutput(id) => {
-                let start = self.posts_out_dir(id);
-                return Task::perform(
+                let start = self.out_dir(id, &settings.default_output_dir);
+                return Reply::task(Task::perform(
                     async move {
                         let mut dlg = rfd::AsyncFileDialog::new().set_title("Posts download folder");
                         if start.is_dir() {
@@ -833,27 +830,27 @@ impl App {
                         dlg.pick_folder().await.map(|h| h.path().to_path_buf())
                     },
                     move |p| Msg::Posts(PostsMsg::OutputChosen(id, p)),
-                );
+                ));
             }
             PostsMsg::OutputChosen(id, Some(dir)) => {
-                if let Some(d) = self.posts.drafts.get_mut(&id) {
+                if let Some(d) = self.drafts.get_mut(&id) {
                     d.output_dir = dir.to_string_lossy().into_owned();
                 }
             }
             PostsMsg::OutputChosen(_, None) => {}
-            PostsMsg::OpenOutputDir(id) => self.posts_send(PostsCommand::OpenOutputDir(id)),
+            PostsMsg::OpenOutputDir(id) => send(PostsCommand::OpenOutputDir(id)),
         }
-        Task::none()
+        Reply { commands, ..Reply::none() }
     }
 
     /// Applies one edit to a site's unsaved draft.
-    fn posts_site_field(&mut self, id: SiteId, field: SiteField) {
+    fn site_field(&mut self, id: SiteId, field: SiteField) {
         match field {
-            SiteField::Checker(a) => return self.posts.edit_args(id, a, true),
-            SiteField::Download(a) => return self.posts.edit_args(id, a, false),
+            SiteField::Checker(a) => return self.edit_args(id, a, true),
+            SiteField::Download(a) => return self.edit_args(id, a, false),
             _ => {}
         }
-        let Some(d) = self.posts.drafts.get_mut(&id) else { return };
+        let Some(d) = self.drafts.get_mut(&id) else { return };
         match field {
             SiteField::Name(v) => d.name = v,
             SiteField::CheckEvery(p, v) => d.check_every[p.rank()] = v,
@@ -909,41 +906,60 @@ impl App {
         }
     }
 
-    /// Sends a site's draft to the policy layer: adds the unsaved blank site, or updates an existing one.
-    fn posts_save_site(&mut self, id: SiteId) {
-        let saved = self.posts.board.cfg.site(id).cloned().unwrap_or_default();
-        let topic = self.settings.notifications.ntfy_topic.as_str();
-        let Some(site) = self.posts.drafts.get(&id).filter(|d| d.ntfy_ok(topic)).and_then(|d| d.build(&saved)) else { return };
-        if self.posts.board.cfg.sites.iter().any(|s| s.id != id && s.name.trim().eq_ignore_ascii_case(&site.name)) {
-            self.posts.say(format!("A site named {} already exists", site.name));
-            return;
+    /// The command that saves a site's draft: adds the unsaved blank site, or updates an existing one.
+    /// `None` while the draft is invalid or its name is taken.
+    fn save_site(&mut self, id: SiteId, topic: &str) -> Option<PostsCommand> {
+        let saved = self.board.cfg.site(id).cloned().unwrap_or_default();
+        let site = self.drafts.get(&id).filter(|d| d.ntfy_ok(topic)).and_then(|d| d.build(&saved))?;
+        if self.board.cfg.sites.iter().any(|s| s.id != id && s.name.trim().eq_ignore_ascii_case(&site.name)) {
+            self.say(format!("A site named {} already exists", site.name));
+            return None;
         }
-        let cmd = if id == NEW_SITE { PostsCommand::AddSite(site) } else { PostsCommand::UpdateSite(site) };
-        self.posts_send(cmd);
+        Some(if id == NEW_SITE { PostsCommand::AddSite(site) } else { PostsCommand::UpdateSite(site) })
     }
 
-    /// Sends the typed username or profile URL for the site chosen under the posts grid.
-    fn posts_add_account(&mut self) {
-        let Some(choice) = self.posts.add_choice() else { return };
-        let add_name = &self.posts.add_name;
+    /// The command that adds the typed username or profile URL to the site chosen under the posts
+    /// grid; `None` when the site does not accept it.
+    fn add_account(&mut self) -> Option<PostsCommand> {
+        let choice = self.add_choice()?;
+        let add_name = &self.add_name;
         let rejected = match choice.target {
-            AddTarget::Site(id) => self.posts.board.cfg.site(id).filter(|s| s.account_from_input(add_name).is_none()).map(|s| s.input_error(add_name)),
+            AddTarget::Site(id) => self.board.cfg.site(id).filter(|s| s.account_from_input(add_name).is_none()).map(|s| s.input_error(add_name)),
             AddTarget::Template(preset) => {
                 let site = PostSite::from_preset(preset);
                 site.account_from_input(add_name).is_none().then(|| site.input_error(add_name))
             }
         };
         if let Some(msg) = rejected {
-            self.posts.say(msg);
-            return;
+            self.say(msg);
+            return None;
         }
-        let input = std::mem::take(&mut self.posts.add_name);
-        self.posts.add_site = Some(choice.target);
-        self.setup_dismissed = false;
-        self.posts_send(match choice.target {
+        let input = std::mem::take(&mut self.add_name);
+        self.add_site = Some(choice.target);
+        Some(match choice.target {
             AddTarget::Site(site_id) => PostsCommand::AddAccount { site_id, input },
             AddTarget::Template(preset) => PostsCommand::AddAccountToPreset { preset, input },
-        });
+        })
+    }
+}
+
+impl App {
+    /// Applies a state change reported by the policy layer.
+    pub(super) fn posts_on_event(&mut self, ev: PostsEvent) {
+        if matches!(ev, PostsEvent::Config(_)) {
+            self.disk_panel.dirty = true;
+        }
+        self.posts.apply(ev);
+    }
+
+    pub(super) fn posts_update(&mut self, m: PostsMsg) -> Task<Msg> {
+        let adding = matches!(m, PostsMsg::AddAccount);
+        let reply = self.posts.update(m, &self.settings);
+        // The setup popup comes back for an account added after it was closed.
+        if adding && !reply.commands.is_empty() {
+            self.setup_dismissed = false;
+        }
+        self.act(reply)
     }
 
     /// Label of the Posts tab, with the unviewed count.
@@ -1002,5 +1018,22 @@ mod tests {
         assert!(st.board.posts[0].starred);
         st.apply(PostsEvent::Removed(vec!["a".into()]));
         assert_eq!(st.board.posts.len(), 1);
+    }
+
+    #[test]
+    fn an_account_the_site_rejects_is_not_sent() {
+        let settings = crate::settings::default_settings();
+        let mut st = PostsState::new();
+        let reply = st.update(PostsMsg::AddAccount, &settings);
+        assert!(reply.commands.is_empty());
+    }
+
+    #[test]
+    fn marking_all_viewed_asks_the_monitor() {
+        let settings = crate::settings::default_settings();
+        let mut st = PostsState::new();
+        st.apply(PostsEvent::Library(vec![Post { id: "a".into(), ..Default::default() }]));
+        let reply = st.update(PostsMsg::MarkAllViewed, &settings);
+        assert!(matches!(reply.commands.as_slice(), [PolicyCommand::Posts(PostsCommand::SetViewed { viewed: true, .. })]));
     }
 }

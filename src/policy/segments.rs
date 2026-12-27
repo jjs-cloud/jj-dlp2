@@ -1,6 +1,6 @@
 //! Recording parts: the timer that decides when a recording splits into its next part.
 
-use crate::api::{RecorderId, StreamerId};
+use crate::api::{RecorderId, Site, Streamer, StreamerId};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -156,6 +156,15 @@ pub fn split_after(intro: Option<u64>, regular: Option<u64>, part: u32) -> Optio
         Some(minutes) => (part == 1).then_some(minutes),
         None => regular,
     }
+}
+
+/// The split timer's plan for a streamer writing `part` of the live span `span`; `None` when its
+/// settings do not split that part.
+pub fn plan(streamer: &Streamer, site: &Site, part: u32, span: u64, check_interval: Duration) -> Option<Plan> {
+    let intro = streamer.options.intro_split_minutes();
+    let regular = streamer.options.effective_split_minutes(site);
+    let minutes = split_after(intro, regular, part)?;
+    Some(Plan { span, minutes, next_part: part + 1, timeout: verify_timeout(check_interval) })
 }
 
 #[cfg(test)]

@@ -3,7 +3,9 @@
 mod auth;
 mod files;
 mod hls;
+mod http;
 mod live;
+mod posts_api;
 mod server;
 mod state;
 

@@ -40,6 +40,11 @@ impl LogPanel {
         }
     }
 
+    /// The most lines the Engine log keeps, rounded to hundreds and kept within its limits.
+    pub(super) fn set_lines(&mut self, dragged: f32) {
+        self.lines = ((dragged / 100.0).round() * 100.0).clamp(prefs::LOG_LINES_MIN_LIMIT, prefs::LOG_LINES_MAX_LIMIT);
+    }
+
     fn words_changed(&mut self) {
         self.matcher = logcolor::Matcher::new(&self.words);
         prefs::save_log_words(&self.words);

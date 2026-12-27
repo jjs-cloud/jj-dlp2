@@ -1,6 +1,6 @@
 //! The Livestreams status JSON and actions for the Svelte Web UI.
 
-use super::server::{bad, parse_priority, streamer_action, ActionError, Ctx};
+use super::server::{bad, parse_priority, ActionError, Ctx};
 use super::state::{Shared, SiteInfo, Snapshot, StreamerInfo};
 use crate::api::{now_secs, CheckPriority, StreamerOptions};
 use crate::policy::PolicyCommand;
@@ -175,4 +175,78 @@ pub(super) fn live_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String
     };
     ctx.client.send(PolicyCommand::WebLog(format!("[WebUI {ip}] {message}")));
     Ok(message)
+}
+
+const MAX_USERNAME: usize = 100;
+
+/// Only letters, digits and `_ - . @`, so the name cannot alter the stream URL.
+fn valid_username(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= MAX_USERNAME
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '@'))
+}
+
+/// Checks an add, enable, disable or remove request and sends it to the policy layer.
+fn streamer_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionError> {
+    let action = payload.get("action").and_then(Value::as_str).unwrap_or("");
+    let message = match action {
+        "add" => {
+            let username = payload.get("username").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            if !valid_username(&username) {
+                return Err(bad(400, "invalid username"));
+            }
+            let site_id = payload.get("site_id").and_then(Value::as_u64).ok_or_else(|| bad(400, "missing site"))?;
+            {
+                let snap = ctx.shared.lock();
+                let site = snap.sites.iter().find(|s| s.id == site_id).ok_or_else(|| bad(404, "unknown site"))?;
+                if site.url_template.trim().is_empty() {
+                    return Err(bad(400, format!("set a URL template for {} in the app first", site.name)));
+                }
+                let url = crate::sites::build_url(&site.url_template, &username.to_lowercase());
+                if let Some(existing) = snap.streamers.iter().find(|s| s.site_id == site_id && s.url == url) {
+                    let hint = if existing.enabled { "" } else { " (disabled; use Enable)" };
+                    return Err(bad(409, format!("{} is already in the list{hint}", existing.name)));
+                }
+            }
+            ctx.client.send(PolicyCommand::AddStreamer { site_id, name: String::new(), username: username.clone() });
+            format!("Added {username}")
+        }
+        "enable" | "disable" | "remove" => {
+            let id = payload.get("streamer_id").and_then(Value::as_u64).ok_or_else(|| bad(400, "missing streamer"))?;
+            let name = ctx
+                .shared
+                .lock()
+                .streamers
+                .iter()
+                .find(|s| s.id == id)
+                .map(|s| s.name.clone())
+                .ok_or_else(|| bad(404, "unknown streamer"))?;
+            let (cmd, done) = match action {
+                "enable" => (PolicyCommand::SetStreamerEnabled { id, enabled: true }, "Enabled"),
+                "disable" => (PolicyCommand::SetStreamerEnabled { id, enabled: false }, "Disabled"),
+                _ => (PolicyCommand::RemoveStreamer(id), "Removed"),
+            };
+            ctx.client.send(cmd);
+            format!("{done} {name}")
+        }
+        _ => return Err(bad(400, "action must be one of: add, enable, disable, remove")),
+    };
+    ctx.client.send(PolicyCommand::WebLog(format!("[WebUI {ip}] {message}")));
+    Ok(message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn username_rules() {
+        assert!(valid_username("some_one-1.x"));
+        assert!(valid_username("@name"));
+        assert!(!valid_username(""));
+        assert!(!valid_username("a/b"));
+        assert!(!valid_username("a b"));
+        assert!(!valid_username("a?b=c"));
+        assert!(!valid_username(&"a".repeat(101)));
+    }
 }

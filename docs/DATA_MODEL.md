@@ -19,5 +19,7 @@ JSON files in the config folder.
 ## Changing stored data
 
 - A new field takes `#[serde(default)]`.
-- Changing a stored value once, for existing users, is an entry in `resets::RESETS` with a higher `CONFIG_REV`.
+- Changing a stored value once, for existing users, is an entry in `resets/table.rs` (`RESETS`) with a higher `CONFIG_REV`. `resets/appliers.rs` applies the entries and `resets.rs` runs them.
+- Filling in data that older files lack, at every launch, is `resets/backfill.rs`.
+- A reset the user asks for belongs to the screen that offers it.
 - Anything else that converts stored data is migration code. It needs no approval, but the reply that hands over the change must mention it.

@@ -1,6 +1,6 @@
 //! State, messages and logic of the Log tab's Output sub-tab.
 
-use super::{App, Msg, prefs};
+use super::{App, Msg, Reply, prefs};
 use crate::api::{SiteId, StreamerId};
 use crate::engine::logfile;
 use crate::filemgr::ops;
@@ -216,21 +216,21 @@ impl LogsState {
     }
 }
 
-impl App {
+impl LogsState {
     /// Puts the file list back at its remembered scroll offset.
-    pub(super) fn logs_restore_scroll(&mut self) -> Task<Msg> {
-        if self.logs.list_y <= 0.0 {
+    pub(super) fn restore_scroll(&mut self) -> Task<Msg> {
+        if self.list_y <= 0.0 {
             return Task::none();
         }
-        self.logs.restoring = true;
-        iced::widget::operation::scroll_to(list_scroll_id(), AbsoluteOffset { x: 0.0, y: self.logs.list_y })
+        self.restoring = true;
+        iced::widget::operation::scroll_to(list_scroll_id(), AbsoluteOffset { x: 0.0, y: self.list_y })
     }
 
     /// Refreshes the file list and the viewed file while the Output sub-tab is shown.
-    pub(super) fn logs_tick(&mut self) -> Task<Msg> {
-        let mut tasks = vec![self.logs_poll()];
-        if !self.logs.listing {
-            self.logs.listing = true;
+    pub(super) fn tick(&mut self) -> Task<Msg> {
+        let mut tasks = vec![self.poll()];
+        if !self.listing {
+            self.listing = true;
             tasks.push(Task::perform(
                 async { tokio::task::spawn_blocking(logtail::existing).await.unwrap_or_default() },
                 |files| Msg::Logs(LogsMsg::Listed(files)),
@@ -239,13 +239,13 @@ impl App {
         Task::batch(tasks)
     }
 
-    fn logs_poll(&mut self) -> Task<Msg> {
-        let Some((path, _)) = self.logs.open.clone() else { return Task::none() };
-        if self.logs.polling {
+    fn poll(&mut self) -> Task<Msg> {
+        let Some((path, _)) = self.open.clone() else { return Task::none() };
+        if self.polling {
             return Task::none();
         }
-        self.logs.polling = true;
-        let (generation, offset) = (self.logs.generation, self.logs.offset);
+        self.polling = true;
+        let (generation, offset) = (self.generation, self.offset);
         Task::perform(
             async move {
                 tokio::task::spawn_blocking(move || logtail::read(&path, offset, TAIL_LINES)).await.unwrap_or(Err(ErrorKind::Other))
@@ -254,58 +254,77 @@ impl App {
         )
     }
 
-    pub(super) fn logs_update(&mut self, m: LogsMsg) -> Task<Msg> {
+    /// Handles the file viewer's messages. The log switches change other screens' drafts, so
+    /// `App::logs_update` handles those.
+    pub(super) fn update(&mut self, m: LogsMsg) -> Reply {
         match m {
             LogsMsg::Open(path, label) => {
-                self.logs.start(path, label);
-                return self.logs_poll();
+                self.start(path, label);
+                return Reply::task(self.poll());
             }
             LogsMsg::Listed(files) => {
-                self.logs.listing = false;
-                self.logs.existing = files;
+                self.listing = false;
+                self.existing = files;
             }
             LogsMsg::Polled(generation, result) => {
-                if generation != self.logs.generation {
-                    return Task::none();
+                if generation != self.generation {
+                    return Reply::none();
                 }
-                self.logs.polling = false;
+                self.polling = false;
                 match result {
-                    Ok(chunk) => self.logs.apply(chunk),
+                    Ok(chunk) => self.apply(chunk),
                     Err(ErrorKind::NotFound) => {
-                        self.logs.missing = true;
-                        self.logs.offset = None;
+                        self.missing = true;
+                        self.offset = None;
                     }
                     Err(_) => {}
                 }
             }
-            LogsMsg::Action(action) => self.logs.act(action),
-            LogsMsg::SetFollow(on) => self.logs.set_follow(on),
+            LogsMsg::Action(action) => self.act(action),
+            LogsMsg::SetFollow(on) => self.set_follow(on),
             LogsMsg::SetWrap(on) => {
-                self.logs.wrap = on;
+                self.wrap = on;
                 prefs::save_wrap_logs(on);
             }
             LogsMsg::Copy => {
-                let text = self.logs.content.selection().unwrap_or_else(|| self.logs.content.text());
-                return iced::clipboard::write(text);
+                let text = self.content.selection().unwrap_or_else(|| self.content.text());
+                return Reply::task(iced::clipboard::write(text));
             }
             LogsMsg::RevealFolder => {
                 let dir = logfile::logs_dir();
                 let _ = std::fs::create_dir_all(&dir);
-                let result = match &self.logs.open {
+                let result = match &self.open {
                     Some((file, _)) => ops::reveal(file),
                     None => open::that_detached(&dir).map_err(|e| e.to_string()),
                 };
                 if let Err(e) = result {
-                    self.note(format!("could not open {}: {e}", dir.display()));
+                    return Reply { notes: vec![format!("could not open {}: {e}", dir.display())], ..Reply::none() };
                 }
             }
             LogsMsg::OpenUiLog => ops::open_detached(crate::uilog::path()),
-            LogsMsg::ListScrolled(y) => self.logs.note_list_scroll(y),
+            LogsMsg::ListScrolled(y) => self.note_list_scroll(y),
+            LogsMsg::SetLogNew(_)
+            | LogsMsg::ToggleStreamer(..)
+            | LogsMsg::ToggleChecker(..)
+            | LogsMsg::TogglePostChecker(..)
+            | LogsMsg::TogglePostDownloader(..) => {}
+        }
+        Reply::none()
+    }
+}
+
+impl App {
+    pub(super) fn logs_update(&mut self, m: LogsMsg) -> Task<Msg> {
+        match m {
             LogsMsg::SetLogNew(on) => self.client.send(PolicyCommand::SetLogNew(on)),
             LogsMsg::ToggleStreamer(id, kind, on) => self.toggle_streamer_log(id, kind, on),
             LogsMsg::ToggleChecker(id, kind, on) => self.toggle_checker_log(id, kind, on),
             LogsMsg::TogglePostChecker(site_id, name, kind, on) => self.set_post_log(site_id, LogTarget::Checker(name), kind, on),
             LogsMsg::TogglePostDownloader(site_id, kind, on) => self.set_post_log(site_id, LogTarget::Downloader, kind, on),
+            m => {
+                let reply = self.logs.update(m);
+                return self.act(reply);
+            }
         }
         Task::none()
     }

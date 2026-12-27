@@ -1,6 +1,6 @@
 //! Priority tab state: an unsaved copy of the priority order, always-record flags and recording limit.
 
-use super::{App, Msg};
+use super::{Msg, Reply};
 use crate::api::{Settings, StreamerId};
 use crate::policy::PolicyCommand;
 use iced::Task;
@@ -94,44 +94,42 @@ pub enum PriorityMsg {
     Scrolled(Viewport),
 }
 
-impl App {
-    pub(super) fn priority_update(&mut self, m: PriorityMsg) -> Task<Msg> {
-        let st = &mut self.priority;
+impl PriorityState {
+    /// Handles an edit or a button. `saved` is the settings as stored; `window_h` estimates the
+    /// height of the list until it has reported its own.
+    pub(super) fn update(&mut self, m: PriorityMsg, saved: &Settings, window_h: f32) -> Reply {
         match m {
-            PriorityMsg::Select(id) => st.selected = Some(id),
-            PriorityMsg::MoveUp => {
-                if let Some(id) = st.selected {
-                    st.draft.move_by(id, -1);
-                }
-                return self.priority_reveal();
-            }
-            PriorityMsg::MoveDown => {
-                if let Some(id) = st.selected {
-                    st.draft.move_by(id, 1);
-                }
-                return self.priority_reveal();
-            }
-            PriorityMsg::ToggleAlways(id, on) => st.draft.set_always(id, on),
-            PriorityMsg::MaxEdit(v) => st.draft.max = v.chars().filter(char::is_ascii_digit).collect(),
+            PriorityMsg::Select(id) => self.selected = Some(id),
+            PriorityMsg::MoveUp => return Reply::task(self.move_selected(-1, window_h)),
+            PriorityMsg::MoveDown => return Reply::task(self.move_selected(1, window_h)),
+            PriorityMsg::ToggleAlways(id, on) => self.draft.set_always(id, on),
+            PriorityMsg::MaxEdit(v) => self.draft.max = v.chars().filter(char::is_ascii_digit).collect(),
             PriorityMsg::Save => {
-                let d = &st.draft;
-                self.client.send(PolicyCommand::SetPriority { order: d.order.clone(), always: d.always.clone(), max: d.max_value() });
+                let d = &self.draft;
+                return Reply::send(PolicyCommand::SetPriority { order: d.order.clone(), always: d.always.clone(), max: d.max_value() });
             }
-            PriorityMsg::Revert => st.draft = PriorityDraft::from_settings(&self.settings),
+            PriorityMsg::Revert => self.draft = PriorityDraft::from_settings(saved),
             PriorityMsg::Scrolled(v) => {
-                st.scroll_y = v.absolute_offset().y;
-                st.view_h = v.bounds().height;
+                self.scroll_y = v.absolute_offset().y;
+                self.view_h = v.bounds().height;
             }
         }
-        Task::none()
+        Reply::none()
+    }
+
+    /// Moves the selected row and scrolls so it stays visible.
+    fn move_selected(&mut self, delta: isize, window_h: f32) -> Task<Msg> {
+        if let Some(id) = self.selected {
+            self.draft.move_by(id, delta);
+        }
+        self.reveal(window_h)
     }
 
     /// Scrolls the list so the selected row is inside the visible part.
-    fn priority_reveal(&mut self) -> Task<Msg> {
-        let st = &mut self.priority;
-        let Some(i) = st.selected.and_then(|id| st.draft.order.iter().position(|x| *x == id)) else { return Task::none() };
-        let h = if st.view_h > 0.0 { st.view_h } else { (self.display_prefs.win_h - 420.0).max(ROW_H * 4.0) };
-        let (top, off) = (i as f32 * (ROW_H + ROW_GAP), st.scroll_y);
+    fn reveal(&mut self, window_h: f32) -> Task<Msg> {
+        let Some(i) = self.selected.and_then(|id| self.draft.order.iter().position(|x| *x == id)) else { return Task::none() };
+        let h = if self.view_h > 0.0 { self.view_h } else { (window_h - 420.0).max(ROW_H * 4.0) };
+        let (top, off) = (i as f32 * (ROW_H + ROW_GAP), self.scroll_y);
         let y = if top < off {
             top
         } else if top + ROW_H > off + h {
@@ -139,16 +137,45 @@ impl App {
         } else {
             return Task::none();
         };
-        st.scroll_y = y;
+        self.scroll_y = y;
         iced::widget::operation::scroll_to(scroll_id(), AbsoluteOffset { x: 0.0, y })
     }
 
-    /// Refreshes the draft for `new` settings, keeping unsaved edits; call before `self.settings` is replaced.
-    pub(super) fn priority_on_settings(&mut self, new: &Settings) {
-        let st = &mut self.priority;
-        st.draft = if st.draft.dirty(&self.settings) { st.draft.merged(new) } else { PriorityDraft::from_settings(new) };
-        if st.selected.is_some_and(|id| !st.draft.order.contains(&id)) {
-            st.selected = None;
+    /// Refreshes the draft for `new` settings, keeping unsaved edits to the `old` ones.
+    pub(super) fn sync(&mut self, old: &Settings, new: &Settings) {
+        self.draft = if self.draft.dirty(old) { self.draft.merged(new) } else { PriorityDraft::from_settings(new) };
+        if self.selected.is_some_and(|id| !self.draft.order.contains(&id)) {
+            self.selected = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn state(order: &[StreamerId]) -> PriorityState {
+        PriorityState { draft: PriorityDraft { order: order.to_vec(), ..Default::default() }, ..Default::default() }
+    }
+
+    #[test]
+    fn the_selected_row_moves_and_stops_at_the_ends() {
+        let saved = crate::settings::default_settings();
+        let mut s = state(&[1, 2, 3]);
+        let _ = s.update(PriorityMsg::Select(3), &saved, 700.0);
+        let _ = s.update(PriorityMsg::MoveUp, &saved, 700.0);
+        assert_eq!(s.draft.order, vec![1, 3, 2]);
+        let _ = s.update(PriorityMsg::MoveUp, &saved, 700.0);
+        let _ = s.update(PriorityMsg::MoveUp, &saved, 700.0);
+        assert_eq!(s.draft.order, vec![3, 1, 2]);
+    }
+
+    #[test]
+    fn saving_sends_the_draft() {
+        let saved = crate::settings::default_settings();
+        let mut s = state(&[2, 1]);
+        let _ = s.update(PriorityMsg::MaxEdit("3x".into()), &saved, 700.0);
+        let reply = s.update(PriorityMsg::Save, &saved, 700.0);
+        assert!(matches!(reply.commands.as_slice(), [PolicyCommand::SetPriority { order, max: Some(3), .. }] if *order == vec![2, 1]));
     }
 }

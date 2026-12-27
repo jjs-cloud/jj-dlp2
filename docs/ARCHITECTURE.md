@@ -70,13 +70,18 @@ New state goes into the struct that owns the subject, not directly onto `Policy`
 | `Web` | `web_panel.rs` | `WebPanel::update` |
 | `LogPanel` | `log_panel.rs` | `LogPanel::update` |
 | `Updater` | `update_panel.rs` | `UpdatePanel::update` |
-| `Look` | `look.rs` | `App::look_update` |
-| `Window` | `window_fit.rs` | `App::window_update` |
 | `General` | `global_drafts.rs` | `GlobalDrafts::update` |
 | `Site` | `site_form.rs` | `SiteForm::update` |
 | `Streamer` | `streamer_form.rs` | `StreamerForm::update` |
+| `Files` | `files.rs` | `FilesState::update`, given a `FilesContext` |
+| `Posts` | `posts.rs` | `PostsState::update` |
+| `Priority` | `priority.rs` | `PriorityState::update` |
+| `Logs` | `logs.rs` | `LogsState::update`; `App::logs_update` for the log switches, which change other screens' drafts |
+| `Frequency` | `frequency.rs` | `App::frequency_update`, as every row belongs to another screen |
+| `Look` | `look.rs` | `App::look_update` for the theme and log length, else `Appearance::update` |
+| `Window` | `window_fit.rs` | `DisplayPrefs::update` for the switches; `App::window_update` fits the window to the monitor |
 
-A handler on a screen component changes only that component. When `App` has to act, the component's `update` returns what is needed: a `PolicyCommand`, or for the Livestreams and global settings screens a `Reply` holding commands and a task, which `App::act` carries out. A component follows a settings change in its own `sync`. What two components must agree on is handled in `reducer.rs`.
+A handler on a screen component changes only that component. When `App` has to act, the component's `update` returns what is needed: a `PolicyCommand`, or a `Reply` holding commands, a task and lines for the Log tab, which `App::act` carries out. What a component reads from elsewhere is passed in. A component follows a settings change in its own `sync`. What two components must agree on is handled in `reducer.rs` or in the `App` method that calls the component.
 
 ## Test modules
 
@@ -119,14 +124,28 @@ Decisions are kept apart from the code that acts on them, so they can be tested 
 - `policy/admission.rs`: who may record under the priority order and limit, and whether that starts or stops a recording.
 - `policy/schedule.rs` `take_due`: which schedules have come due.
 - `policy/parts_state.rs` `next_part`: which part number a starting recorder writes.
+- `policy/segments.rs` `plan`: when a recording splits into its next part.
+- `policy/check_rules.rs`: what a check result closes off, when a new live span is announced and what a restart does to the quick check.
+- `policy/notifier.rs` `live_plan`: whether a live notification goes out now or waits for the file to grow.
 
-`on_recording.rs` and `on_parts.rs` call them and then act.
+The `on_*.rs` handlers call them and then act.
 
 ## Settings edits
 
 `policy/catalog.rs` changes sites, streamers and their order. They are plain functions on `Settings`; `on_commands.rs` calls them, then saves and applies.
 
 Inside `policy`, `mod.rs` holds the state and event loop; `on_commands`, `on_engine`, `on_recording`, `on_parts`, `on_notify` and `on_background` hold the handlers.
+
+## Web server
+
+| File in `web/` | Holds |
+|---|---|
+| `server.rs` | The listener, authentication, the same-origin check and routing |
+| `http.rs` | Responses, request bodies, media with byte ranges and the static export |
+| `posts_api.rs` | The Posts status and actions |
+| `live.rs` | The Livestreams status and streamer actions |
+| `files.rs` | The file list and file actions |
+| `hls.rs` | Stream playlists and segments |
 
 ## What is passed in
 

@@ -1,5 +1,6 @@
 //! Reacts to what the engine and the file, probe and recorder workers report.
 
+use super::check_rules::{announces_live, closed_by, quick_step, reached, QuickStep};
 use super::*;
 
 impl Policy {
@@ -30,20 +31,21 @@ impl Policy {
                     if started {
                         self.notifier.gate.take_deferred(*id);
                     }
-                    if started && (!first || on_launch) {
+                    if announces_live(started, first, on_launch) {
                         self.notify_event(*id, Kind::Live, 0);
                     }
                 }
                 if !status.live && self.live.skipping(*id) && self.live.span_start(*id).is_none() {
                     self.resume_skipped(*id);
                 }
-                if status.recording || !status.live {
+                let closed = closed_by(status);
+                if closed.pending_part {
                     self.parts.pending.remove(id);
                 }
-                if !status.recording {
+                if closed.recording {
                     self.evictions.recording_ended(*id);
                 }
-                if !status.live && !status.recording {
+                if closed.span {
                     self.notifier.gate.take_held(*id);
                     self.chips.warnings.end_span(*id);
                     self.quality.end_span(*id);
@@ -92,15 +94,14 @@ impl Policy {
             self.live.stamp_live(id, now_secs());
             self.flush_live();
         }
-        match change {
-            Change::Started => self.quick.cancel(id),
-            Change::Ended { unexpected: true } => self.schedule_quick_check(id),
-            Change::Ended { unexpected: false } => self.quick.cancel(id),
-            Change::None => {}
+        match quick_step(change) {
+            QuickStep::Cancel => self.quick.cancel(id),
+            QuickStep::Schedule => self.schedule_quick_check(id),
+            QuickStep::Keep => {}
         }
         let after = self.chips.restarts.count(id);
         let threshold = self.site_of(id).map_or(1, |s| s.restart_threshold_or_default());
-        if before < threshold && after >= threshold {
+        if reached(before, after, threshold) {
             self.notify_event(id, Kind::Restarted, after);
         }
         self.flush_restarts();
