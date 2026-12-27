@@ -75,7 +75,8 @@ impl App {
     pub(super) fn streamer_settings_panel<'a>(&'a self, s: Skin, st: &'a Streamer) -> Element<'a, Msg> {
         let id = st.id;
         let d = self
-            .streamer_drafts
+            .streamer_form
+            .drafts
             .get(&id)
             .cloned()
             .unwrap_or_else(|| StreamerDraft::from_streamer(st));
@@ -298,7 +299,7 @@ impl App {
 
         let dirty = d.differs_from(st);
         let valid = !d.invalid();
-        let can_skip = self.statuses.get(&id).is_some_and(|x| x.live) && !self.skipping.contains(&id);
+        let can_skip = self.board.statuses.get(&id).is_some_and(|x| x.live) && !self.board.skipping.contains(&id);
         let mut actions: Row<'a, Msg> = row![
             toggle("Pause checking", d.pause_checking, StreamerField::PauseChecking),
             button(btn_label(&s, "Skip this stream").size(13))
@@ -352,7 +353,7 @@ impl App {
         let sc = &d.schedule;
         let issue = d.schedule_issue();
         let incomplete = issue == Some(ScheduleIssue::Incomplete);
-        let is_open = |t: PickerTarget| self.schedule_picker == Some((id, t));
+        let is_open = |t: PickerTarget| self.streamer_form.schedule_picker == Some((id, t));
         let field_btn = |label: String, target: PickerTarget, bad: bool| {
             button(btn_label(&s, label).size(13))
                 .on_press(Msg::Streamer(StreamerMsg::OpenSchedulePicker(id, target)))

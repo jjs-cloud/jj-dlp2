@@ -645,7 +645,7 @@ mod tests {
     #[test]
     fn live_plugin_is_judged_from_its_marker() {
         use crate::sites::{new_site, Preset};
-        let mut tiktok = new_site(Preset::Tiktok).into_site(1);
+        let mut tiktok = new_site(Preset::Tiktok).with_id(1);
         tiktok.site_key = crate::api::SiteKey::Tiktok.slug().into();
         let marker = vec![r#"[jj-tiktoklive] {"plugin":1}"#.to_string()];
         let clean = report_of(Vec::new(), &[], true, Some(0), None);
@@ -653,7 +653,7 @@ mod tests {
         assert_eq!(live_plugin_seen(&tiktok, &[], &clean), plugins::Seen::Absent);
         let failed = report_of(Vec::new(), &["ERROR: boom".to_string()], false, Some(1), None);
         assert_eq!(live_plugin_seen(&tiktok, &[], &failed), plugins::Seen::Unknown);
-        let kick = new_site(Preset::Kick).into_site(2);
+        let kick = new_site(Preset::Kick).with_id(2);
         assert_eq!(live_plugin_seen(&kick, &[], &clean), plugins::Seen::Unknown);
     }
 

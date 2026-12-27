@@ -225,10 +225,10 @@ impl App {
     /// How long ago a streamer was last live, such as `3d ago`, or `live`; `None` for accounts and streamers never seen live.
     fn frequency_last_live(&self, key: &FrequencyKey) -> Option<(String, bool)> {
         let FrequencyKey::Streamer(id) = key else { return None };
-        if self.statuses.get(id).is_some_and(|x| x.live) {
+        if self.board.statuses.get(id).is_some_and(|x| x.live) {
             return Some(("live".to_string(), true));
         }
-        let ago = fmt_ago(self.now.saturating_sub(*self.last_live.get(id)?));
+        let ago = fmt_ago(self.now.saturating_sub(*self.board.last_live.get(id)?));
         Some((ago, false))
     }
 

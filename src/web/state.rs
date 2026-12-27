@@ -1,9 +1,9 @@
 //! The live view of settings, statuses, posts and log lines that the web endpoints read.
 
-use crate::api::{CheckPriority, Event, Quality, Settings, SiteId, StreamerId, StreamerOptions, StreamerStatus};
+use crate::api::{CheckPriority, Event, Settings, SiteId, StreamerId, StreamerOptions};
 use crate::filemgr::scan::Root;
 use crate::posts::{Post, PostsConfig, PostsEvent, SiteId as PostSiteId};
-use crate::policy::{PolicyEvent, Warnings};
+use crate::policy::{Board, PolicyEvent};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Mutex, MutexGuard};
 
@@ -39,29 +39,12 @@ pub struct StreamerInfo {
     pub options: StreamerOptions,
 }
 
-/// The latest check of a site.
-pub struct SiteCheck {
-    pub at: u64,
-    pub ok: bool,
-    pub problem: Option<String>,
-}
-
 #[derive(Default)]
 pub struct Snapshot {
     pub sites: Vec<SiteInfo>,
     pub streamers: Vec<StreamerInfo>,
-    pub statuses: HashMap<StreamerId, StreamerStatus>,
-    pub live_since: HashMap<StreamerId, u64>,
-    pub last_live: HashMap<StreamerId, u64>,
-    pub skipping: HashSet<StreamerId>,
-    pub resolutions: HashMap<StreamerId, Quality>,
-    pub restarts: HashMap<StreamerId, u32>,
-    pub stalls: HashMap<StreamerId, u32>,
-    pub warnings: HashMap<StreamerId, Warnings>,
-    pub checks: HashMap<SiteId, SiteCheck>,
-    pub issues: HashMap<StreamerId, String>,
-    pub checking: HashSet<StreamerId>,
-    pub waiting: HashMap<(SiteId, CheckPriority), String>,
+    /// Live state of the streamers and sites above.
+    pub board: Board,
     pub disable_warnings: bool,
     pub files_roots: Vec<Root>,
     pub files_known: Vec<(String, String)>,
@@ -197,9 +180,10 @@ impl Shared {
     /// Applies one policy event to the snapshot.
     pub fn observe(&self, ev: &PolicyEvent) {
         match ev {
-            PolicyEvent::Settings(s) => self.lock().set_settings(s),
-            PolicyEvent::Engine(Event::StreamerStatus { id, status }) => {
-                self.lock().statuses.insert(*id, *status);
+            PolicyEvent::Settings(s) => {
+                let mut g = self.lock();
+                g.set_settings(s);
+                g.board.apply(ev);
             }
             PolicyEvent::Engine(Event::Log(line)) | PolicyEvent::Log(line) => self.lock().push_log(line, true),
             PolicyEvent::LogHistory(lines) => {
@@ -208,43 +192,10 @@ impl Shared {
                     g.push_log(line, false);
                 }
             }
-            PolicyEvent::Engine(Event::SiteChecked { id, at, ok, problem }) => {
-                self.lock().checks.insert(*id, SiteCheck { at: *at, ok: *ok, problem: problem.clone() });
-            }
-            PolicyEvent::Engine(Event::StreamerIssue { id, issue }) => {
-                let mut g = self.lock();
-                match issue {
-                    Some(text) => {
-                        g.issues.insert(*id, text.clone());
-                    }
-                    None => {
-                        g.issues.remove(id);
-                    }
-                }
-            }
-            PolicyEvent::Engine(Event::Checking(ids)) => self.lock().checking = ids.iter().copied().collect(),
-            PolicyEvent::Engine(Event::Waiting(groups)) => {
-                self.lock().waiting = groups.iter().map(|g| ((g.site_id, g.priority), g.holder.clone())).collect();
-            }
-            PolicyEvent::LiveSince(map) => self.lock().live_since = map.clone(),
-            PolicyEvent::LastLive(map) => self.lock().last_live = map.clone(),
-            PolicyEvent::Skipping(set) => self.lock().skipping = set.clone(),
-            PolicyEvent::Resolution(id, size) => {
-                let mut g = self.lock();
-                match size {
-                    Some(q) => {
-                        g.resolutions.insert(*id, *q);
-                    }
-                    None => {
-                        g.resolutions.remove(id);
-                    }
-                }
-            }
-            PolicyEvent::Restarts(map) => self.lock().restarts = map.clone(),
-            PolicyEvent::Stalls(map) => self.lock().stalls = map.clone(),
-            PolicyEvent::Warnings(map) => self.lock().warnings = map.clone(),
             PolicyEvent::Posts(pev) => self.lock().apply_posts_event(pev),
-            _ => {}
+            // Frequent and not shown here, so the lock is not taken for it.
+            PolicyEvent::Output(_) => {}
+            _ => self.lock().board.apply(ev),
         }
     }
 }

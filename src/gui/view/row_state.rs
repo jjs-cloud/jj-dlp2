@@ -24,7 +24,7 @@ impl App {
         if !self.warn_shown(id, |x| x.warnings.warn_stalled) {
             return 0;
         }
-        self.stalls.get(&id).copied().unwrap_or(0)
+        self.board.stalls.get(&id).copied().unwrap_or(0)
     }
 
     pub(super) fn recording_openable(&self, id: RecorderId) -> bool {
@@ -36,14 +36,14 @@ impl App {
         if !self.warn_shown(st.id, |x| x.warnings.warn_restarts) {
             return 0;
         }
-        let count = self.restarts.get(&st.id).copied().unwrap_or(0);
+        let count = self.board.restarts.get(&st.id).copied().unwrap_or(0);
         let threshold = self.settings.sites.iter().find(|x| x.id == st.site_id).map_or(1, |x| x.restart_threshold_or_default());
         if count >= threshold { count } else { 0 }
     }
 
     /// The streamer's INTERRUPT and ERROR counts.
     pub(super) fn warns(&self, id: StreamerId) -> Warnings {
-        let w = self.warnings.get(&id).copied().unwrap_or_default();
+        let w = self.board.warnings.get(&id).copied().unwrap_or_default();
         Warnings {
             interrupts: if self.warn_shown(id, |x| x.warnings.warn_interrupts) { w.interrupts } else { 0 },
             errors: if self.warn_shown(id, |x| x.warnings.warn_errors) { w.errors } else { 0 },
@@ -54,15 +54,15 @@ impl App {
     pub(in crate::gui) fn animating(&self) -> bool {
         let p = &self.posts;
         !self.processes.is_empty()
-            || self.statuses.values().any(|s| s.live || s.recording)
-            || self.pending_jump.is_some()
+            || self.board.statuses.values().any(|s| s.live || s.recording)
+            || self.site_form.pending_jump.is_some()
             || self.updates.info.is_some()
             || crate::settings::load_problem().is_some()
             || crate::posts::load_problem().is_some()
             || self.monitor_alert()
             || (self.appearance.outline_posts && self.tab == Tab::Posts && !p.checking_accounts.is_empty())
-            || (self.appearance.outline_streamers && self.tab == Tab::Livestreams && !self.checking.is_empty())
-            || (self.tab == Tab::Livestreams && !self.waiting.is_empty())
+            || (self.appearance.outline_streamers && self.tab == Tab::Livestreams && !self.board.checking.is_empty())
+            || (self.tab == Tab::Livestreams && !self.board.waiting.is_empty())
             || (self.tab == Tab::Posts && !p.waiting.is_empty())
             || (p.add_choice().is_some() && p.cfg.sites.iter().all(|x| x.accounts.is_empty()))
             || (self.tab == Tab::Livestreams && self.settings.streamers.is_empty())
@@ -135,15 +135,15 @@ impl App {
         if !status.live {
             return None;
         }
-        self.live_since.get(&id).map(|t| self.now.saturating_sub(*t))
+        self.board.live_since.get(&id).map(|t| self.now.saturating_sub(*t))
     }
 
     /// The skip notice for a streamer: skipping while live, then a countdown to re-enabling once offline.
     pub(super) fn skip_message(&self, st: &Streamer, status: StreamerStatus) -> Option<String> {
-        if !self.skipping.contains(&st.id) {
+        if !self.board.skipping.contains(&st.id) {
             return None;
         }
-        let ends_at = self.last_live.get(&st.id).copied().zip(self.settings.sites.iter().find(|x| x.id == st.site_id));
+        let ends_at = self.board.last_live.get(&st.id).copied().zip(self.settings.sites.iter().find(|x| x.id == st.site_id));
         match ends_at {
             Some((last, site)) if !status.live => {
                 let left = (last + site.end_after_or_default().saturating_mul(60)).saturating_sub(self.now);
@@ -158,6 +158,6 @@ impl App {
         if status.live {
             return None;
         }
-        self.last_live.get(&id).map(|t| self.now.saturating_sub(*t))
+        self.board.last_live.get(&id).map(|t| self.now.saturating_sub(*t))
     }
 }

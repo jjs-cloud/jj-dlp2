@@ -80,10 +80,10 @@ impl App {
                     self.posts.reset_filters();
                 }
                 self.tab = t;
-                self.streamer_settings = None;
-                self.priority_menu = None;
+                self.streamer_form.streamer_settings = None;
+                self.streamer_form.priority_menu = None;
                 if t == Tab::Livestreams {
-                    self.schedule_picker = None;
+                    self.streamer_form.schedule_picker = None;
                     return iced::widget::operation::scroll_to(
                         livestreams_scroll_id(),
                         iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: 0.0 },
@@ -184,9 +184,30 @@ impl App {
             Msg::Disk(m) => self.disk_panel.update(m),
             Msg::Look(m) => return self.look_update(m),
             Msg::Window(m) => return self.window_update(m),
-            Msg::General(m) => return self.general_update(m),
-            Msg::Site(m) => return self.site_update(m),
-            Msg::Streamer(m) => return self.streamer_update(m),
+            Msg::General(m) => {
+                let reply = self.global_drafts.update(m, &self.settings, &self.default_out);
+                return self.act(reply);
+            }
+            Msg::Site(m) => {
+                // The add-streamer dropdown must not keep pointing at a removed site.
+                if let SiteMsg::RemoveSite(id) = m {
+                    if self.streamer_form.add_site == Some(SiteTarget::Site(id)) {
+                        self.streamer_form.add_site = None;
+                    }
+                }
+                let reply = self.site_form.update(m, &self.settings);
+                return self.act(reply);
+            }
+            Msg::Streamer(m) => {
+                let adding = matches!(m, StreamerMsg::AddStreamer);
+                let choice = if adding { self.add_choice() } else { None };
+                let reply = self.streamer_form.update(m, &self.settings, choice);
+                // The setup popup comes back for a streamer added after it was closed.
+                if adding && !reply.commands.is_empty() {
+                    self.setup_dismissed = false;
+                }
+                return self.act(reply);
+            }
         }
         Task::none()
     }

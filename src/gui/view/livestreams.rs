@@ -13,11 +13,11 @@ impl App {
 
     /// The group that has the website's turn while the streamer's priority check group waits for it; `None` for a live streamer.
     pub(super) fn waiting_on(&self, st: &Streamer) -> Option<&str> {
-        let live = self.statuses.get(&st.id).is_some_and(|x| x.live);
+        let live = self.board.statuses.get(&st.id).is_some_and(|x| x.live);
         if live || st.options.pause_checking {
             return None;
         }
-        self.waiting.get(&(st.site_id, st.options.priority)).map(String::as_str)
+        self.board.waiting.get(&(st.site_id, st.options.priority)).map(String::as_str)
     }
 
     pub(super) fn monitor(&self, s: Skin) -> Element<'_, Msg> {
@@ -118,10 +118,10 @@ impl App {
 
     /// Last-live sort value: live streamers rank newest and tie, so polling times don't reorder them.
     pub(super) fn last_live_rank(&self, id: StreamerId) -> Option<u64> {
-        if self.statuses.get(&id).is_some_and(|x| x.live) {
+        if self.board.statuses.get(&id).is_some_and(|x| x.live) {
             return Some(u64::MAX);
         }
-        self.last_live.get(&id).copied()
+        self.board.last_live.get(&id).copied()
     }
 
     /// Splits the sorted streamers into the currently live ones (only with Live first on) and the rest.
@@ -130,7 +130,7 @@ impl App {
         if !self.live_first {
             return (Vec::new(), sorted);
         }
-        sorted.into_iter().partition(|st| self.statuses.get(&st.id).is_some_and(|x| x.live))
+        sorted.into_iter().partition(|st| self.board.statuses.get(&st.id).is_some_and(|x| x.live))
     }
 
     /// The "Live" panel shown above the site panels.
@@ -176,7 +176,7 @@ impl App {
         let (calm, glow) = (skin::input(s), skin::input_pulse(s, self.pulse()));
         row![
             pick_list(choices, selected, |o: SiteOption| Msg::Streamer(StreamerMsg::PickStreamerSite(o.target))).placeholder("Site").padding(8).text_size(13).width(150),
-            text_input("Streamer username", &self.new_streamer)
+            text_input("Streamer username", &self.streamer_form.new_streamer)
                 .id(crate::gui::username_input_id())
                 .on_input(|v| Msg::Streamer(StreamerMsg::NewStreamerUsername(v)))
                 .on_submit(Msg::Streamer(StreamerMsg::AddStreamer))
@@ -199,7 +199,7 @@ impl App {
         if site.paused {
             return "paused".to_string();
         }
-        let checking = self.settings.streamers.iter().any(|x| x.site_id == site.id && self.checking.contains(&x.id));
+        let checking = self.settings.streamers.iter().any(|x| x.site_id == site.id && self.board.checking.contains(&x.id));
         let shortest = self.settings.streamers.iter().filter(|x| x.site_id == site.id && !x.options.pause_checking).map(|x| site.interval_for(x.options.priority)).min();
         let left = (last_at + shortest.unwrap_or_else(|| site.interval_for(CheckPriority::Normal))).saturating_sub(self.now);
         if checking || left == 0 {
@@ -216,7 +216,7 @@ impl App {
         up: Option<SiteId>,
         down: Option<SiteId>,
     ) -> Element<'a, Msg> {
-        let check = match self.checks.get(&site.id) {
+        let check = match self.board.checks.get(&site.id) {
             Some(c) => {
                 let color = if c.ok { s.live } else { s.danger };
                 row![
@@ -261,7 +261,7 @@ impl App {
     }
 
     pub(super) fn streamer_row<'a>(&'a self, s: Skin, st: &'a Streamer) -> Element<'a, Msg> {
-        let status = self.statuses.get(&st.id).copied().unwrap_or_default();
+        let status = self.board.statuses.get(&st.id).copied().unwrap_or_default();
         let ph = self.pulse();
         let color = if status.live && !st.enabled {
             s.muted
@@ -322,7 +322,7 @@ impl App {
                             .size(15)
                             .color(if st.enabled { s.text } else { s.muted }),
                     );
-                    if let Some(q) = self.resolutions.get(&id) {
+                    if let Some(q) = self.board.resolutions.get(&id) {
                         let fps = q.fps_rounded().map(|f| format!(" · {f} fps")).unwrap_or_default();
                         name = name.push(muted(&s, format!("{} x {}{fps}", q.width, q.height)));
                     }
@@ -404,13 +404,13 @@ impl App {
         .spacing(12)
         .align_y(Alignment::Center);
         let mut body = Column::new().spacing(10).push(line);
-        if let Some(msg) = self.issues.get(&id) {
+        if let Some(msg) = self.board.issues.get(&id) {
             body = body.push(self.warning_line(s, msg));
         }
         container(body)
             .padding([8.0, 12.0])
             .width(Length::Fill)
-            .style(skin::outlined(s, (self.appearance.outline_streamers && self.checking.contains(&st.id)).then_some(ph), skin::inset_tinted(s, self.row_tint(s, st))))
+            .style(skin::outlined(s, (self.appearance.outline_streamers && self.board.checking.contains(&st.id)).then_some(ph), skin::inset_tinted(s, self.row_tint(s, st))))
             .into()
     }
 }

@@ -54,7 +54,7 @@ impl App {
 
     pub(super) fn settings_sites(&self, s: Skin) -> Element<'_, Msg> {
         let options = self.settings_site_options();
-        let selected = self.settings_site_choice(&options);
+        let selected = self.site_form.choice(&options);
         let target = selected.as_ref().map(|o| o.target);
         let picker = pick_list(options, selected, |o: SiteSelOption| Msg::Site(SiteMsg::PickSettingsSite(o.target)))
             .placeholder("Site")
@@ -68,12 +68,12 @@ impl App {
         col = col.push(picker);
         match target {
             Some(SiteSel::New) => {
-                if let Some(d) = self.drafts.get(&NEW_SITE_ID) {
+                if let Some(d) = self.site_form.drafts.get(&NEW_SITE_ID) {
                     col = col.push(self.site_editor(s, NEW_SITE_ID, None, d));
                 }
             }
             Some(SiteSel::Site(id)) => {
-                if let (Some(site), Some(d)) = (self.settings.sites.iter().find(|x| x.id == id), self.drafts.get(&id)) {
+                if let (Some(site), Some(d)) = (self.settings.sites.iter().find(|x| x.id == id), self.site_form.drafts.get(&id)) {
                     col = col.push(self.site_editor(s, id, Some(site), d));
                 }
             }

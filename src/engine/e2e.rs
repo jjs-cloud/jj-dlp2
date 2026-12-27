@@ -200,7 +200,7 @@ fn managed_engine_records_only_when_told() {
 #[test]
 fn only_site_or_priority_changes_wake_a_worker() {
     use crate::sites::{new_site, Preset};
-    let site = new_site(Preset::Tiktok).into_site(1);
+    let site = new_site(Preset::Tiktok).with_id(1);
     let snap = |urls: &[&str]| SiteSnapshot { site: site.clone(), urls: urls.iter().map(|u| u.to_string()).collect(), priority: CheckPriority::Normal, live: false };
     assert!(!needs_wake(&snap(&["a", "b"]), &snap(&["a", "b", "c"])));
     assert!(!needs_wake(&snap(&["a", "b"]), &snap(&["a"])));
@@ -216,7 +216,7 @@ fn only_site_or_priority_changes_wake_a_worker() {
 #[test]
 fn live_snapshot_uses_the_live_interval_only_when_the_site_has_one() {
     use crate::sites::{new_site, Preset};
-    let mut site = new_site(Preset::TwitterX).into_site(1);
+    let mut site = new_site(Preset::TwitterX).with_id(1);
     let mut snap = SiteSnapshot { site: site.clone(), urls: Vec::new(), priority: CheckPriority::High, live: true };
     assert_eq!((snap.interval_secs(), snap.slot()), (900, Slot::Live));
     snap.live = false;

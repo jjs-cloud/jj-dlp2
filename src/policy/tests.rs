@@ -102,9 +102,3 @@ fn output_dir_prefers_site_then_global() {
     s.default_output_dir = "/other".into();
     assert_eq!(output_dir(&s, 2), "/other");
 }
-
-#[test]
-fn derive_name_uses_last_segment() {
-    assert_eq!(derive_name("https://www.youtube.com/@someone/live"), "someone");
-    assert_eq!(derive_name("https://www.twitch.tv/name/"), "name");
-}

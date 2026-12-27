@@ -17,7 +17,7 @@ impl App {
     pub(super) fn check_problems(&self) -> Vec<String> {
         let mut problems: Vec<String> = Vec::new();
         for site in &self.settings.sites {
-            if let Some(c) = self.checks.get(&site.id) {
+            if let Some(c) = self.board.checks.get(&site.id) {
                 if let Some(p) = &c.problem {
                     problems.push(format!("{}: {p}", site.name));
                 } else if !c.ok {
@@ -96,7 +96,7 @@ impl App {
         st: &'a Streamer,
         shaded: bool,
     ) -> Element<'a, Msg> {
-        let status = self.statuses.get(&st.id).copied().unwrap_or_default();
+        let status = self.board.statuses.get(&st.id).copied().unwrap_or_default();
         let ph = self.pulse();
         let color = if status.live && !st.enabled {
             s.muted
@@ -157,7 +157,7 @@ impl App {
             name_el,
             {
                 let mut times = Row::new().spacing(4).align_y(Alignment::Center);
-                if let Some(q) = self.resolutions.get(&id) {
+                if let Some(q) = self.board.resolutions.get(&id) {
                     let fps = q.fps_rounded().map(|f| f.to_string()).unwrap_or_default();
                     times = times.push(iced::widget::text(format!("{}p{fps} ", q.width.min(q.height))).font(s.font).size(m.info).color(s.muted).wrapping(Wrapping::None));
                 }
@@ -183,7 +183,7 @@ impl App {
             .width(Length::Fill)
             .padding([0.0, m.pad_h])
             .clip(true)
-            .style(skin::outlined(s, (self.appearance.outline_streamers && self.checking.contains(&st.id)).then_some(ph), skin::stripe_tinted(s, shaded, self.row_tint(s, st))))
+            .style(skin::outlined(s, (self.appearance.outline_streamers && self.board.checking.contains(&st.id)).then_some(ph), skin::stripe_tinted(s, shaded, self.row_tint(s, st))))
             .into()
     }
 }

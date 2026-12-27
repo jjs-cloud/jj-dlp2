@@ -3,7 +3,7 @@ use super::backfill::{backfill_live, backfill_posts};
 use crate::api::CheckEvery;
 
 fn site(name: &str) -> Site {
-    let mut s = new_site(Preset::Blank).into_site(1);
+    let mut s = new_site(Preset::Blank).with_id(1);
     s.name = name.into();
     s.site_key = key_for_name(name);
     s
@@ -56,7 +56,7 @@ fn preset_reset_reapplies_preset_and_skips_custom_sites() {
     let mut s = settings_with(vec![twitch, mine]);
     let r = Reset::always(2, Key::Live(LiveField::CheckerArgs));
     let log = reset_settings(&mut s, &[&r]);
-    assert_eq!(s.sites[0].tools.checker_args, new_site(Preset::Twitch).checker_args);
+    assert_eq!(s.sites[0].tools.checker_args, new_site(Preset::Twitch).tools.checker_args);
     assert_eq!(s.sites[1].tools.checker_args, "custom");
     assert_eq!(log.len(), 1);
 }
@@ -171,8 +171,8 @@ fn rev_22_sets_the_tiktok_live_arguments_only() {
     assert_eq!(rs.len(), 2);
     reset_settings(&mut s, &rs);
     let want = new_site(Preset::Tiktok);
-    assert_eq!((s.sites[0].tools.checker_args.as_str(), s.sites[0].tools.recorder_args.as_str()), (want.checker_args.as_str(), want.recorder_args.as_str()));
-    assert!(want.checker_args.contains("{yt_dlp_dir}/yt-dlp-custom") && want.recorder_args.contains("{yt_dlp_dir}/yt-dlp-custom"));
+    assert_eq!((s.sites[0].tools.checker_args.as_str(), s.sites[0].tools.recorder_args.as_str()), (want.tools.checker_args.as_str(), want.tools.recorder_args.as_str()));
+    assert!(want.tools.checker_args.contains("{yt_dlp_dir}/yt-dlp-custom") && want.tools.recorder_args.contains("{yt_dlp_dir}/yt-dlp-custom"));
     assert_eq!(s.sites[1].tools.checker_args, "--mine {urls}");
 }
 

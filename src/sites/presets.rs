@@ -1,7 +1,6 @@
 //! Presets for new sites; only site-specific fields are pre-filled, the rest fall back at run time.
 
-use super::NewSite;
-use crate::api::{CheckEvery, CheckPriority, FolderLayout, SiteKey, StreamChecker};
+use crate::api::{CheckEvery, CheckPriority, FolderLayout, Site, SiteAlerts, SiteHealth, SiteKey, SitePlayers, SiteSplit, SiteTools, SiteWarnings, StreamChecker};
 
 /// Colour given to new blank sites.
 pub const DEFAULT_SITE_COLOR: &str = "#7AA2F7";
@@ -72,8 +71,8 @@ pub fn key_for_name(name: &str) -> String {
     preset_for_name(name).site_key().map(|k| k.slug().to_string()).unwrap_or_default()
 }
 
-/// A new site for `preset`: name, URL template, checker/recorder arguments and colour (Twitter/X also sets the interval and gallery-dl checker); the rest is blank.
-pub fn new_site(preset: Preset) -> NewSite {
+/// A new site for `preset`, with id 0 until the policy layer gives it one: name, URL template, checker/recorder arguments and colour (Twitter/X also sets the interval and gallery-dl checker); the rest is blank.
+pub fn new_site(preset: Preset) -> Site {
     let (name, url_template, checker, recorder, color) = match preset {
         Preset::Twitch => (
             "Twitch",
@@ -119,13 +118,20 @@ pub fn new_site(preset: Preset) -> NewSite {
         ),
         Preset::Blank => ("", "", "", "", DEFAULT_SITE_COLOR),
     };
-    NewSite {
+    let twitch = matches!(preset, Preset::Twitch);
+    let twitter_x = matches!(preset, Preset::TwitterX);
+    Site {
+        id: 0,
         name: name.into(),
-        exe_path: String::new(),
-        check_every: CheckEvery::default(),
-        check_every_live: matches!(preset, Preset::TwitterX | Preset::Youtube).then_some(LIVE_CHECK_SECS),
-        checker_args: checker.into(),
-        recorder_args: recorder.into(),
+        site_key: String::new(),
+        tools: SiteTools {
+            exe_path: String::new(),
+            check_every: CheckEvery::default(),
+            check_every_live: matches!(preset, Preset::TwitterX | Preset::Youtube).then_some(LIVE_CHECK_SECS),
+            checker_args: checker.into(),
+            recorder_args: recorder.into(),
+            stream_checker: if twitter_x { StreamChecker::GalleryDl } else { StreamChecker::YtDlp },
+        },
         url_template: url_template.into(),
         new_priority: CheckPriority::Normal,
         output_dir: String::new(),
@@ -133,51 +139,53 @@ pub fn new_site(preset: Preset) -> NewSite {
         log_checker_stdout: false,
         log_checker_stderr: false,
         end_after_minutes: None,
-        file_exists_grace_secs: None,
-        growth_grace_secs: None,
-        stall_window_secs: None,
-        file_check_interval_secs: None,
-        warning_clear_minutes: None,
-        restart_threshold: None,
+        health: SiteHealth {
+            file_exists_grace_secs: None,
+            growth_grace_secs: None,
+            stall_window_secs: None,
+            file_check_interval_secs: None,
+            restart_threshold: None,
+            restart_stalled: true,
+        },
+        warnings: SiteWarnings {
+            warning_clear_minutes: None,
+            interrupt_patterns: if twitch { TWITCH_INTERRUPT_PATTERNS.into() } else { String::new() },
+            error_patterns: DEFAULT_ERROR_PATTERNS.into(),
+            warn_interrupts: twitch,
+            warn_errors: true,
+            warnings_enabled: true,
+            flash_stalled: !twitter_x,
+            flash_restarts: true,
+            flash_interrupts: true,
+            flash_errors: !twitter_x,
+            warn_stalled: !twitter_x,
+            warn_restarts: false,
+        },
         forward_output: true,
-        interrupt_patterns: if matches!(preset, Preset::Twitch) { TWITCH_INTERRUPT_PATTERNS.into() } else { String::new() },
-        error_patterns: DEFAULT_ERROR_PATTERNS.into(),
-        warn_interrupts: matches!(preset, Preset::Twitch),
-        warn_errors: true,
         color: Some(color.into()),
-        notify: true,
-        notify_desktop: true,
-        notify_ntfy: false,
-        ntfy_topic: String::new(),
-        notify_cooldown_minutes: None,
-        notify_timeout_secs: None,
-        notify_confirmed: true,
-        notify_stalled: false,
-        notify_restarted: false,
-        notify_on_launch: true,
-        notify_live: true,
-        warnings_enabled: true,
-        flash_stalled: !matches!(preset, Preset::TwitterX),
-        flash_restarts: true,
-        flash_interrupts: true,
-        flash_errors: !matches!(preset, Preset::TwitterX),
-        notify_interrupts: false,
-        notify_errors: false,
-        warn_stalled: !matches!(preset, Preset::TwitterX),
-        warn_restarts: false,
-        split_enabled: false,
-        split_minutes: None,
-        auto_suffix: true,
+        alerts: SiteAlerts {
+            notify: true,
+            notify_desktop: true,
+            notify_ntfy: false,
+            ntfy_topic: String::new(),
+            notify_cooldown_minutes: None,
+            notify_timeout_secs: None,
+            notify_confirmed: true,
+            notify_stalled: false,
+            notify_restarted: false,
+            notify_on_launch: true,
+            notify_live: true,
+            notify_interrupts: false,
+            notify_errors: false,
+        },
+        split: SiteSplit { split_enabled: false, split_minutes: None, auto_suffix: true },
         paused: false,
         upgrade_quality: !matches!(preset, Preset::Tiktok),
         quick_check: true,
         quick_check_secs: None,
-        restart_stalled: true,
-        stream_checker: if matches!(preset, Preset::TwitterX) { StreamChecker::GalleryDl } else { StreamChecker::YtDlp },
         gallery_dl_exe: String::new(),
-        gallery_dl_args: if matches!(preset, Preset::TwitterX) { TWITTER_X_GALLERY_DL_ARGS.into() } else { String::new() },
-        video_player: String::new(),
-        image_player: String::new(),
+        gallery_dl_args: if twitter_x { TWITTER_X_GALLERY_DL_ARGS.into() } else { String::new() },
+        players: SitePlayers::default(),
     }
 }
 
@@ -188,7 +196,7 @@ mod tests {
 
     #[test]
     fn blank_site_has_no_values_and_falls_back() {
-        let site = new_site(Preset::Blank).into_site(1);
+        let site = new_site(Preset::Blank);
         assert!(site.name.is_empty() && site.url_template.is_empty());
         assert_eq!(site.interval_for(CheckPriority::Normal), LIVE_INTERVAL_DEFAULTS[2]);
         assert_eq!(site.checker_or_default(), DEFAULT_CHECKER_ARGS);
@@ -198,24 +206,24 @@ mod tests {
     #[test]
     fn tiktok_preset_loads_the_live_plugin() {
         let site = new_site(Preset::Tiktok);
-        assert!(site.checker_args.contains(r#"--plugin-dirs "{yt_dlp_dir}/yt-dlp-custom""#));
-        assert!(site.recorder_args.contains(r#"--plugin-dirs "{yt_dlp_dir}/yt-dlp-custom""#));
-        assert!(!new_site(Preset::Kick).checker_args.contains("--plugin-dirs"));
+        assert!(site.tools.checker_args.contains(r#"--plugin-dirs "{yt_dlp_dir}/yt-dlp-custom""#));
+        assert!(site.tools.recorder_args.contains(r#"--plugin-dirs "{yt_dlp_dir}/yt-dlp-custom""#));
+        assert!(!new_site(Preset::Kick).tools.checker_args.contains("--plugin-dirs"));
     }
 
     #[test]
     fn warning_patterns_default_on_per_preset() {
-        assert!(new_site(Preset::Twitch).interrupt_patterns.contains("twitch-stitched-ad"));
-        assert!(new_site(Preset::Kick).interrupt_patterns.is_empty());
-        assert!(new_site(Preset::Blank).error_patterns.contains("Packet corrupt"));
+        assert!(new_site(Preset::Twitch).warnings.interrupt_patterns.contains("twitch-stitched-ad"));
+        assert!(new_site(Preset::Kick).warnings.interrupt_patterns.is_empty());
+        assert!(new_site(Preset::Blank).warnings.error_patterns.contains("Packet corrupt"));
     }
 
     #[test]
     fn interrupt_warnings_default_on_only_with_patterns() {
         for preset in [Preset::Twitch, Preset::Tiktok, Preset::Chaturbate, Preset::Kick, Preset::Youtube, Preset::Blank] {
             let site = new_site(preset);
-            assert_eq!(site.warn_interrupts, !site.interrupt_patterns.is_empty());
-            assert!(!site.notify_interrupts);
+            assert_eq!(site.warnings.warn_interrupts, !site.warnings.interrupt_patterns.is_empty());
+            assert!(!site.alerts.notify_interrupts);
         }
     }
 
@@ -236,39 +244,39 @@ mod tests {
 
     #[test]
     fn live_check_interval_is_set_for_twitter_x_and_youtube_only() {
-        assert_eq!(new_site(Preset::TwitterX).check_every_live, Some(900));
-        assert_eq!(new_site(Preset::Youtube).check_every_live, Some(900));
+        assert_eq!(new_site(Preset::TwitterX).tools.check_every_live, Some(900));
+        assert_eq!(new_site(Preset::Youtube).tools.check_every_live, Some(900));
         for preset in [Preset::Twitch, Preset::Tiktok, Preset::Chaturbate, Preset::Kick, Preset::Blank] {
-            assert_eq!(new_site(preset).check_every_live, None);
+            assert_eq!(new_site(preset).tools.check_every_live, None);
         }
     }
 
     #[test]
     fn twitter_x_preset_lists_with_gallery_dl() {
         let x = new_site(Preset::TwitterX);
-        assert_eq!((x.stream_checker, x.check_every), (StreamChecker::GalleryDl, CheckEvery::default()));
+        assert_eq!((x.tools.stream_checker, x.tools.check_every), (StreamChecker::GalleryDl, CheckEvery::default()));
         assert!(x.gallery_dl_args.contains("cards=ytdl") && x.gallery_dl_args.contains("--post-range 1-3") && x.gallery_dl_args.ends_with("{url}/tweets"));
         assert!(x.gallery_dl_exe.is_empty());
         assert!(matches!(preset_for_name("twitter/x"), Preset::TwitterX));
         for preset in [Preset::Twitch, Preset::Tiktok, Preset::Chaturbate, Preset::Kick, Preset::Youtube, Preset::Blank] {
             let site = new_site(preset);
-            assert_eq!(site.stream_checker, StreamChecker::YtDlp);
-            assert!(site.gallery_dl_args.is_empty() && site.check_every == CheckEvery::default());
+            assert_eq!(site.tools.stream_checker, StreamChecker::YtDlp);
+            assert!(site.gallery_dl_args.is_empty() && site.tools.check_every == CheckEvery::default());
         }
     }
 
     #[test]
     fn error_flash_defaults_off_for_twitter_x_only() {
-        assert!(!new_site(Preset::TwitterX).flash_errors);
+        assert!(!new_site(Preset::TwitterX).warnings.flash_errors);
         for preset in [Preset::Twitch, Preset::Tiktok, Preset::Chaturbate, Preset::Kick, Preset::Youtube, Preset::Blank] {
-            assert!(new_site(preset).flash_errors);
+            assert!(new_site(preset).warnings.flash_errors);
         }
     }
 
     #[test]
     fn restart_stalled_defaults_on_for_every_preset() {
         for preset in [Preset::Twitch, Preset::Tiktok, Preset::Chaturbate, Preset::Kick, Preset::Youtube, Preset::Blank] {
-            assert!(new_site(preset).restart_stalled);
+            assert!(new_site(preset).health.restart_stalled);
         }
     }
 
@@ -283,17 +291,17 @@ mod tests {
     #[test]
     fn stalled_warn_and_flash_default_off_for_twitter_x() {
         let site = new_site(Preset::TwitterX);
-        assert!(!site.warn_stalled && !site.flash_stalled);
+        assert!(!site.warnings.warn_stalled && !site.warnings.flash_stalled);
     }
 
     #[test]
     fn stalled_warn_and_flash_default_on_for_every_preset_and_kick_uses_cookies() {
         for preset in [Preset::Twitch, Preset::Tiktok, Preset::Chaturbate, Preset::Kick, Preset::Youtube, Preset::Blank] {
             let site = new_site(preset);
-            assert!(site.warn_stalled && site.flash_stalled);
-            assert!(!site.warn_restarts);
+            assert!(site.warnings.warn_stalled && site.warnings.flash_stalled);
+            assert!(!site.warnings.warn_restarts);
         }
-        assert!(new_site(Preset::Kick).recorder_args.contains("--cookies-from-browser firefox"));
+        assert!(new_site(Preset::Kick).tools.recorder_args.contains("--cookies-from-browser firefox"));
     }
 
     #[test]

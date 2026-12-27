@@ -189,7 +189,7 @@ fn reset_preset<T: Resettable + PartialEq + Debug>(cur: &mut T, to: Option<T>, f
 }
 
 /// The Livestreams template the site's key belongs to, if any.
-fn preset_for(site: &Site) -> Option<crate::sites::NewSite> {
+fn preset_for(site: &Site) -> Option<Site> {
     let preset = Preset::from_key(site.key()?);
     (!matches!(preset, Preset::Blank)).then(|| new_site(preset))
 }
@@ -198,20 +198,20 @@ fn reset_site(site: &mut Site, field: LiveField, when: &When) -> Option<String> 
     let p = preset_for(site);
     match field {
         LiveField::ExePath => describe("exe_path", reset_field(&mut site.tools.exe_path, String::new(), when)),
-        LiveField::CheckerArgs => reset_preset(&mut site.tools.checker_args, p.map(|p| p.checker_args), "checker_args", when),
+        LiveField::CheckerArgs => reset_preset(&mut site.tools.checker_args, p.map(|p| p.tools.checker_args), "checker_args", when),
         LiveField::RecorderArgs => {
-            reset_preset(&mut site.tools.recorder_args, p.map(|p| p.recorder_args), "recorder_args", when)
+            reset_preset(&mut site.tools.recorder_args, p.map(|p| p.tools.recorder_args), "recorder_args", when)
         }
         LiveField::GalleryDlArgs => reset_preset(&mut site.gallery_dl_args, p.map(|p| p.gallery_dl_args), "gallery_dl_args", when),
         LiveField::CheckEveryLive => {
-            reset_preset(&mut site.tools.check_every_live, p.map(|p| p.check_every_live), "check_every_live", when)
+            reset_preset(&mut site.tools.check_every_live, p.map(|p| p.tools.check_every_live), "check_every_live", when)
         }
         LiveField::QuickCheck => describe("quick_check", reset_field(&mut site.quick_check, true, when)),
         LiveField::UrlTemplate => reset_preset(&mut site.url_template, p.map(|p| p.url_template), "url_template", when),
         LiveField::Color => reset_preset(&mut site.color, p.map(|p| p.color), "color", when),
-        LiveField::FlashErrors => reset_preset(&mut site.warnings.flash_errors, p.map(|p| p.flash_errors), "flash_errors", when),
-        LiveField::WarnStalled => reset_preset(&mut site.warnings.warn_stalled, p.map(|p| p.warn_stalled), "warn_stalled", when),
-        LiveField::FlashStalled => reset_preset(&mut site.warnings.flash_stalled, p.map(|p| p.flash_stalled), "flash_stalled", when),
+        LiveField::FlashErrors => reset_preset(&mut site.warnings.flash_errors, p.map(|p| p.warnings.flash_errors), "flash_errors", when),
+        LiveField::WarnStalled => reset_preset(&mut site.warnings.warn_stalled, p.map(|p| p.warnings.warn_stalled), "warn_stalled", when),
+        LiveField::FlashStalled => reset_preset(&mut site.warnings.flash_stalled, p.map(|p| p.warnings.flash_stalled), "flash_stalled", when),
         LiveField::OutputDir => describe("output_dir", reset_field(&mut site.output_dir, String::new(), when)),
         LiveField::FolderLayout => {
             describe("folder_layout", reset_field(&mut site.folder_layout, FolderLayout::default(), when))

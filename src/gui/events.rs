@@ -4,6 +4,8 @@ use super::*;
 
 impl App {
     pub(super) fn on_event(&mut self, ev: PolicyEvent) {
+        // The board takes the live state; what follows is what only this window does with an event.
+        self.board.apply(&ev);
         match ev {
             PolicyEvent::Settings(s) => self.on_settings(s),
             PolicyEvent::Web(status) => {
@@ -17,21 +19,7 @@ impl App {
                 self.log.truncate(self.log_panel.lines as usize);
             }
             PolicyEvent::Update(ev) => self.on_update_event(ev),
-            PolicyEvent::LiveSince(map) => self.live_since = map,
-            PolicyEvent::Skipping(set) => self.skipping = set,
-            PolicyEvent::LastLive(map) => self.last_live = map,
             PolicyEvent::RecordingFiles(map) => self.recording_files = map,
-            PolicyEvent::Resolution(id, size) => match size {
-                Some(v) => {
-                    self.resolutions.insert(id, v);
-                }
-                None => {
-                    self.resolutions.remove(&id);
-                }
-            },
-            PolicyEvent::Restarts(map) => self.restarts = map,
-            PolicyEvent::Stalls(map) => self.stalls = map,
-            PolicyEvent::Warnings(map) => self.warnings = map,
             PolicyEvent::Output(batch) => {
                 for (id, lines) in batch {
                     let log = self.output.entry(id).or_default();
@@ -41,20 +29,6 @@ impl App {
                 }
             }
             PolicyEvent::Engine(ev) => match ev {
-                Event::StreamerStatus { id, status } => {
-                    self.statuses.insert(id, status);
-                }
-                Event::SiteChecked { id, at, ok, problem } => {
-                    self.checks.insert(id, CheckInfo { at, ok, problem });
-                }
-                Event::StreamerIssue { id, issue } => match issue {
-                    Some(text) => {
-                        self.issues.insert(id, text);
-                    }
-                    None => {
-                        self.issues.remove(&id);
-                    }
-                },
                 Event::Preflight(notices) => {
                     if notices.iter().any(|n| !self.notices.contains(n)) {
                         self.setup_dismissed = false;
@@ -70,11 +44,22 @@ impl App {
                     self.expanded_procs.remove(&id);
                     self.output.remove(&id);
                 }
-                Event::Output { .. } | Event::LiveProbe { .. } => {}
-                Event::Checking(ids) => self.checking = ids.into_iter().collect(),
-                Event::Waiting(groups) => self.waiting = groups.into_iter().map(|g| ((g.site_id, g.priority), g.holder)).collect(),
                 Event::Log(line) => self.push_log(line),
+                Event::StreamerStatus { .. }
+                | Event::SiteChecked { .. }
+                | Event::StreamerIssue { .. }
+                | Event::Checking(_)
+                | Event::Waiting(_)
+                | Event::Output { .. }
+                | Event::LiveProbe { .. } => {}
             },
+            PolicyEvent::LiveSince(_)
+            | PolicyEvent::Skipping(_)
+            | PolicyEvent::LastLive(_)
+            | PolicyEvent::Resolution(..)
+            | PolicyEvent::Restarts(_)
+            | PolicyEvent::Stalls(_)
+            | PolicyEvent::Warnings(_) => {}
         }
     }
 
@@ -102,59 +87,11 @@ impl App {
         if self.web_panel.user == self.settings.web.user {
             self.web_panel.user = s.web.user.clone();
         }
-        if self.global_drafts.out.is_empty() || self.global_drafts.out == self.settings.default_output_dir {
-            self.global_drafts.out = s.default_output_dir.clone();
+        if let Some(command) = self.global_drafts.sync(&self.settings, &s) {
+            self.client.send(command);
         }
-        if self.global_drafts.video_player == self.settings.players.video {
-            self.global_drafts.video_player = s.players.video.clone();
-        }
-        if self.global_drafts.image_player == self.settings.players.image {
-            self.global_drafts.image_player = s.players.image.clone();
-        }
-        if self.global_drafts.ntfy == self.settings.notifications.ntfy_topic {
-            self.global_drafts.ntfy = s.notifications.ntfy_topic.clone();
-        }
-        if !self.global_drafts.ntfy_seeded {
-            self.global_drafts.ntfy_seeded = true;
-            if s.notifications.ntfy_topic.trim().is_empty() {
-                self.global_drafts.ntfy = notify::random_topic();
-                let n = GlobalNotify { ntfy_topic: self.global_drafts.ntfy.clone(), ..s.notifications.clone() };
-                self.client.send(PolicyCommand::SetGlobalNotify(n));
-            }
-        }
-        self.drafts.retain(|id, _| *id == NEW_SITE_ID || s.sites.iter().any(|x| x.id == *id));
-        for site in &s.sites {
-            let old = self.settings.sites.iter().find(|o| o.id == site.id);
-            let editing = match (self.drafts.get(&site.id), old) {
-                (Some(d), Some(old)) => *d != SiteDraft::from_site(old),
-                _ => false,
-            };
-            if !editing {
-                self.drafts.insert(site.id, SiteDraft::from_site(site));
-            }
-        }
-        self.streamer_drafts.retain(|id, _| s.streamers.iter().any(|x| x.id == *id));
-        for st in &s.streamers {
-            let old = self.settings.streamers.iter().find(|o| o.id == st.id);
-            let editing = match (self.streamer_drafts.get(&st.id), old) {
-                (Some(d), Some(old)) => d.differs_from(old),
-                _ => false,
-            };
-            if !editing {
-                self.streamer_drafts.insert(st.id, StreamerDraft::from_streamer(st));
-            }
-        }
-        self.statuses.retain(|id, _| s.streamers.iter().any(|x| x.id == *id));
-        self.checking.retain(|id| s.streamers.iter().any(|x| x.id == *id));
-        self.waiting.retain(|(site_id, _), _| s.sites.iter().any(|x| x.id == *site_id));
-        if self.streamer_settings.is_some_and(|id| !s.streamers.iter().any(|x| x.id == id)) {
-            self.streamer_settings = None;
-        }
-        if self.priority_menu.is_some_and(|id| !s.streamers.iter().any(|x| x.id == id)) {
-            self.priority_menu = None;
-        }
-        self.checks.retain(|id, _| s.sites.iter().any(|x| x.id == *id));
-        self.issues.retain(|id, _| s.streamers.iter().any(|x| x.id == *id));
+        self.site_form.sync(&self.settings, &s);
+        self.streamer_form.sync(&self.settings, &s);
         self.priority_on_settings(&s);
         self.settings = s;
     }

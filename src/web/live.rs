@@ -18,18 +18,18 @@ fn checking_paused(st: &StreamerInfo, site: Option<&SiteInfo>) -> bool {
 
 fn streamer_json(snap: &Snapshot, st: &StreamerInfo) -> Value {
     let site = snap.sites.iter().find(|x| x.id == st.site_id);
-    let status = snap.statuses.get(&st.id).copied().unwrap_or_default();
-    let last_live = snap.last_live.get(&st.id).copied();
-    let stalls = if warn_shown(snap, site, |x| x.warn_stalled) { snap.stalls.get(&st.id).copied().unwrap_or(0) } else { 0 };
+    let status = snap.board.statuses.get(&st.id).copied().unwrap_or_default();
+    let last_live = snap.board.last_live.get(&st.id).copied();
+    let stalls = if warn_shown(snap, site, |x| x.warn_stalled) { snap.board.stalls.get(&st.id).copied().unwrap_or(0) } else { 0 };
     let restarts = {
-        let count = snap.restarts.get(&st.id).copied().unwrap_or(0);
+        let count = snap.board.restarts.get(&st.id).copied().unwrap_or(0);
         let threshold = site.map_or(1, |x| x.restart_threshold);
         if warn_shown(snap, site, |x| x.warn_restarts) && count >= threshold { count } else { 0 }
     };
-    let warns = snap.warnings.get(&st.id).copied().unwrap_or_default();
+    let warns = snap.board.warnings.get(&st.id).copied().unwrap_or_default();
     let interrupts = if warn_shown(snap, site, |x| x.warn_interrupts) { warns.interrupts } else { 0 };
     let errors = if warn_shown(snap, site, |x| x.warn_errors) { warns.errors } else { 0 };
-    let skipping = snap.skipping.contains(&st.id);
+    let skipping = snap.board.skipping.contains(&st.id);
     let skip_ends_at = match (last_live, site) {
         (Some(last), Some(site)) if skipping && !status.live => Some(last + site.end_after_minutes.saturating_mul(60)),
         _ => None,
@@ -37,9 +37,9 @@ fn streamer_json(snap: &Snapshot, st: &StreamerInfo) -> Value {
     let waiting_on = if status.live || st.options.pause_checking {
         None
     } else {
-        snap.waiting.get(&(st.site_id, st.options.priority)).cloned()
+        snap.board.waiting.get(&(st.site_id, st.options.priority)).cloned()
     };
-    let resolution = snap.resolutions.get(&st.id).map(|q| match q.fps_rounded() {
+    let resolution = snap.board.resolutions.get(&st.id).map(|q| match q.fps_rounded() {
         Some(fps) => format!("{} x {} \u{b7} {fps} fps", q.width, q.height),
         None => format!("{} x {}", q.width, q.height),
     });
@@ -56,13 +56,13 @@ fn streamer_json(snap: &Snapshot, st: &StreamerInfo) -> Value {
         "logging": st.options.log_stdout || st.options.log_stderr,
         "priority": st.options.priority.to_string(),
         "pause_checking": st.options.pause_checking,
-        "live_since": snap.live_since.get(&st.id).filter(|_| status.live).copied(),
+        "live_since": snap.board.live_since.get(&st.id).filter(|_| status.live).copied(),
         "last_live": last_live.filter(|_| !status.live),
         "resolution": resolution,
         "skipping": skipping,
         "skip_ends_at": skip_ends_at,
         "waiting_on": waiting_on,
-        "issue": snap.issues.get(&st.id),
+        "issue": snap.board.issues.get(&st.id),
         "stalls": stalls,
         "restarts": restarts,
         "interrupts": interrupts,
@@ -73,7 +73,7 @@ fn streamer_json(snap: &Snapshot, st: &StreamerInfo) -> Value {
 fn site_json(snap: &Snapshot, site: &SiteInfo) -> Value {
     let site_id = site.id;
     let members = || snap.streamers.iter().filter(move |s| s.site_id == site_id);
-    let check = snap.checks.get(&site.id).map(|c| {
+    let check = snap.board.checks.get(&site.id).map(|c| {
         let shortest = members()
             .filter(|s| !s.options.pause_checking)
             .map(|s| site.intervals[s.options.priority.rank()])
@@ -84,7 +84,7 @@ fn site_json(snap: &Snapshot, site: &SiteInfo) -> Value {
             "problem": c.problem,
             "at": c.at,
             "next_at": c.at + shortest,
-            "checking": members().any(|s| snap.checking.contains(&s.id)),
+            "checking": members().any(|s| snap.board.checking.contains(&s.id)),
         })
     });
     let intervals: serde_json::Map<String, Value> =
@@ -113,7 +113,7 @@ pub(super) fn live_status_json(shared: &Shared) -> Value {
         .sites
         .iter()
         .filter_map(|site| {
-            let c = snap.checks.get(&site.id)?;
+            let c = snap.board.checks.get(&site.id)?;
             match &c.problem {
                 Some(p) => Some(format!("{}: {p}", site.name)),
                 None if !c.ok => Some(format!("{}: last check failed", site.name)),

@@ -242,6 +242,11 @@ fn or_default<'a>(text: &'a str, fallback: &'a str) -> &'a str {
 }
 
 impl Site {
+    /// The same site under `id`; a site being created has id 0 until one is given to it.
+    pub fn with_id(self, id: SiteId) -> Site {
+        Site { id, ..self }
+    }
+
     /// The built-in site this is, if any.
     pub fn key(&self) -> Option<SiteKey> {
         SiteKey::from_slug(&self.site_key)

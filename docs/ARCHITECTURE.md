@@ -40,19 +40,22 @@ New state goes into the struct that owns the subject, not directly onto `Policy`
 |---|---|---|
 | `parts` | `parts_state.rs` | Splitting recordings into parts |
 | `recorders` | `recorder_state.rs` | Recorder processes and their output |
+| `updater` | `updater.rs` | App updates: what is available and the background checks and downloads |
 | `chips` | `chips.rs` | Restart, warning and stall chips, and stall restarts |
 | `notifier` | `notifier.rs` | Whether a notification is due, its targets and text |
 | `evictions` | `evictions.rs` | Recordings stopped for a higher priority |
-| `updater` | `updater_state.rs` | App updates |
 | `web_server` | `web_server.rs` | The web front end and its status |
 | `jobs` | `job_channels.rs` | Channels to background tasks |
 
 | `App` field | File in `gui/` | Holds |
 |---|---|---|
+| `board` | `policy/board.rs` | Live state of streamers and sites |
+| `site_form` | `site_form.rs` | The Livestreams site settings screen |
+| `streamer_form` | `streamer_form.rs` | Adding streamers and their settings popups |
 | `appearance` | `appearance.rs` | Sizes, scale, outlines, name length |
 | `display_prefs` | `display_prefs.rs` | Window size and rendering |
 | `disk_panel` | `disk_panel.rs` | Drives and low-space limits |
-| `global_drafts` | `global_drafts.rs` | Global settings being edited |
+| `global_drafts` | `global_drafts.rs` | Settings for every site, while being edited |
 | `log_panel` | `log_panel.rs` | Log tab |
 | `updates` | `update_panel.rs` | Updater |
 | `web_panel` | `web_panel.rs` | Web UI settings |
@@ -69,11 +72,11 @@ New state goes into the struct that owns the subject, not directly onto `Policy`
 | `Updater` | `update_panel.rs` | `UpdatePanel::update` |
 | `Look` | `look.rs` | `App::look_update` |
 | `Window` | `window_fit.rs` | `App::window_update` |
-| `General` | `general_actions.rs` | `App::general_update` |
-| `Site` | `site_actions.rs` | `App::site_update` |
-| `Streamer` | `streamer_actions.rs` | `App::streamer_update` |
+| `General` | `global_drafts.rs` | `GlobalDrafts::update` |
+| `Site` | `site_form.rs` | `SiteForm::update` |
+| `Streamer` | `streamer_form.rs` | `StreamerForm::update` |
 
-A handler on a panel changes only that panel. When `App` has to act (send a command, save shared settings), the panel's `update` returns what is needed. A handler on `App` is used where the state is still shared; moving that state into a panel is the next step.
+A handler on a screen component changes only that component. When `App` has to act, the component's `update` returns what is needed: a `PolicyCommand`, or for the Livestreams and global settings screens a `Reply` holding commands and a task, which `App::act` carries out. A component follows a settings change in its own `sync`. What two components must agree on is handled in `reducer.rs`.
 
 ## Test modules
 
@@ -101,9 +104,17 @@ The test looks at `crate::` paths outside test modules. It cannot see `super::` 
 | `policy` | Settings edits, when to record, priority, schedules, splits, warnings, notifications, updates. |
 | `posts` | Post discovery, the download queue, the library and `posts.json`. |
 | `filemgr` | Scanning, sorting, file operations and ffmpeg jobs. |
-| `sites` | The new-site model, built-in Livestreams presets and stream URL rules. |
+| `sites` | Built-in Livestreams presets and stream URL rules. |
 | `prefs` | `gui.json`, read by both front ends. |
 | `gui`, `web` | Presentation. They send `PolicyCommand`s and show `PolicyEvent`s. |
+
+## Read model
+
+`policy::Board` holds what the policy layer reports about streamers and sites (status, checks, chips, live times). Both front ends keep one and pass it every `PolicyEvent`. A new kind of live state goes there, not into `App` or the web `Snapshot`.
+
+## Settings edits
+
+`policy/catalog.rs` changes sites, streamers and their order. They are plain functions on `Settings`; `on_commands.rs` calls them, then saves and applies.
 
 Inside `policy`, `mod.rs` holds the state and event loop; `on_commands`, `on_engine`, `on_recording`, `on_parts`, `on_notify` and `on_background` hold the handlers.
 

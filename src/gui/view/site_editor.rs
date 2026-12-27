@@ -46,7 +46,7 @@ impl App {
         };
         let cell = |e: Element<'a, Msg>, w: Length| -> Element<'a, Msg> { container(e).width(w).into() };
         let dirty = saved.is_none_or(|site| *d != SiteDraft::from_site(site));
-        let valid = d.to_new_site(&self.settings.notifications.ntfy_topic, self.parsing_overridden()).is_some();
+        let valid = d.to_site(&self.settings.notifications.ntfy_topic, self.parsing_overridden()).is_some();
 
         // Labelled with the intervals as typed, so the dropdown follows the fields below it.
         let new_choices = priority_choices(|p| d.check_every[p.rank()].trim().parse().unwrap_or(LIVE_INTERVAL_DEFAULTS[p.rank()]).max(MIN_LIVE_INTERVAL_SECS));
@@ -400,7 +400,7 @@ impl App {
             .push(actions);
         let form = match saved.filter(|site| site.key().is_none()) {
             Some(_) => {
-                let confirming = self.confirm_remove_site == Some(id);
+                let confirming = self.site_form.confirm_remove_site == Some(id);
                 let mut remove: Row<'a, Msg> = row![Space::new().width(Length::Fill)].spacing(10).align_y(Alignment::Center);
                 if confirming {
                     let noun = if count == 1 { "streamer" } else { "streamers" };

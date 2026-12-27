@@ -314,7 +314,7 @@ impl App {
     fn toggle_streamer_log(&mut self, id: StreamerId, kind: LogKind, on: bool) {
         let Some(streamer) = self.settings.streamers.iter().find(|s| s.id == id) else { return };
         let mut options = streamer.options.clone();
-        let draft = self.streamer_drafts.get_mut(&id);
+        let draft = self.streamer_form.drafts.get_mut(&id);
         match kind {
             LogKind::Stdout => {
                 options.log_stdout = on;
@@ -336,7 +336,7 @@ impl App {
     fn toggle_checker_log(&mut self, id: SiteId, kind: LogKind, on: bool) {
         let Some(found) = self.settings.sites.iter().find(|s| s.id == id) else { return };
         let mut site = found.clone();
-        let draft = self.drafts.get_mut(&id);
+        let draft = self.site_form.drafts.get_mut(&id);
         match kind {
             LogKind::Stdout => {
                 site.log_checker_stdout = on;

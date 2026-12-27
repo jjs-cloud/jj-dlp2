@@ -2,6 +2,7 @@
 
 mod log_panel;
 mod global_drafts;
+use global_drafts::GeneralMsg;
 mod display_prefs;
 mod appearance;
 mod disk_panel;
@@ -13,12 +14,10 @@ mod look;
 use look::LookMsg;
 mod window_fit;
 use window_fit::WindowMsg;
-mod general_actions;
-use general_actions::GeneralMsg;
-mod site_actions;
-use site_actions::SiteMsg;
-mod streamer_actions;
-use streamer_actions::StreamerMsg;
+mod site_form;
+use site_form::SiteMsg;
+mod streamer_form;
+use streamer_form::StreamerMsg;
 mod draft;
 mod drives;
 mod events;
@@ -52,8 +51,8 @@ use chrono::{Local, NaiveDate, NaiveDateTime, NaiveTime};
 use crate::disks;
 use crate::notify::{self, Targets};
 use crate::policy::update::UpdateConfig;
-use crate::policy::{PolicyClient, PolicyCommand, PolicyEvent, RecordingFile, UpdateEvent, WarningChip, Warnings};
-use crate::sites::{new_site, preset_for_name, NewSite, Preset, DEFAULT_SITE_COLOR};
+use crate::policy::{Board, PolicyClient, PolicyCommand, PolicyEvent, RecordingFile, UpdateEvent, WarningChip};
+use crate::sites::{new_site, preset_for_name, Preset, DEFAULT_SITE_COLOR};
 use iced::futures::{SinkExt, Stream};
 use iced::{window, Point, Size, Subscription, Task, Theme};
 use skin::{Skin, ThemeKind};
@@ -256,13 +255,6 @@ impl OutputLog {
     }
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct CheckInfo {
-    pub at: u64,
-    pub ok: bool,
-    pub problem: Option<String>,
-}
-
 /// Widget id of the "Streamer username" input.
 pub(crate) fn username_input_id() -> iced::widget::Id {
     iced::widget::Id::new("streamer-username")
@@ -325,25 +317,12 @@ pub(crate) fn sites_scroll_id() -> iced::widget::Id {
 }
 
 pub struct App {
-    pending_jump: Option<String>,
     client: PolicyClient,
     settings: Settings,
     kind: ThemeKind,
     tab: Tab,
-    statuses: HashMap<StreamerId, StreamerStatus>,
-    /// Streamers a checker is on right now.
-    checking: HashSet<StreamerId>,
-    /// The group that has the website's turn, for each priority check group that is waiting for it.
-    waiting: HashMap<(SiteId, CheckPriority), String>,
-    restarts: HashMap<StreamerId, u32>,
-    stalls: HashMap<StreamerId, u32>,
-    warnings: HashMap<StreamerId, Warnings>,
-    live_since: HashMap<StreamerId, u64>,
-    skipping: HashSet<StreamerId>,
-    last_live: HashMap<StreamerId, u64>,
-    resolutions: HashMap<StreamerId, Quality>,
-    checks: HashMap<SiteId, CheckInfo>,
-    issues: HashMap<StreamerId, String>,
+    /// Live state of streamers and sites, as the policy layer reports it.
+    board: Board,
     notices: Vec<Notice>,
     /// True once the setup popup is closed; a new notice or an added streamer or account reopens it.
     setup_dismissed: bool,
@@ -352,20 +331,14 @@ pub struct App {
     log: VecDeque<String>,
     /// Number of lines ever pushed to `log`; gives each line a stable key in the Log tab.
     log_seq: u64,
-    drafts: HashMap<SiteId, SiteDraft>,
-    new_streamer: String,
-    add_site: Option<SiteTarget>,
-    streamer_settings: Option<StreamerId>,
-    priority_menu: Option<StreamerId>,
+    /// The Livestreams site settings screen.
+    site_form: site_form::SiteForm,
+    /// Adding streamers and their settings popups.
+    streamer_form: streamer_form::StreamerForm,
     hovered_url: Option<StreamerId>,
-    schedule_picker: Option<(StreamerId, PickerTarget)>,
-    streamer_drafts: HashMap<StreamerId, StreamerDraft>,
     settings_tab: SettingsTab,
     notify_tab: NotifyTab,
     notify_site: Option<SiteId>,
-    settings_site: Option<SiteSel>,
-    /// The custom site whose "Remove site" is awaiting confirmation.
-    confirm_remove_site: Option<SiteId>,
     notify_post_site: Option<crate::posts::SiteId>,
     global_drafts: global_drafts::GlobalDrafts,
     log_panel: log_panel::LogPanel,
@@ -395,10 +368,12 @@ pub struct App {
 }
 
 impl App {
-    /// The folder the global output field points at; the default when blank.
-    fn global_out_dir(&self) -> &str {
-        let dir = self.global_drafts.out.trim();
-        if dir.is_empty() { &self.default_out } else { dir }
+    /// Sends what a screen component asked for and returns its task.
+    fn act(&self, reply: Reply) -> Task<Msg> {
+        for command in reply.commands {
+            self.client.send(command);
+        }
+        reply.task
     }
 
     fn new(client: PolicyClient) -> (App, Task<Msg>) {
@@ -412,46 +387,21 @@ impl App {
             settings: crate::settings::default_settings(),
             kind: ThemeKind::from_name(&prefs::load_theme_name()),
             tab: Tab::Livestreams,
-            statuses: HashMap::new(),
-            checking: HashSet::new(),
-            waiting: HashMap::new(),
-            restarts: HashMap::new(),
-            stalls: HashMap::new(),
-            warnings: HashMap::new(),
-            live_since: HashMap::new(),
-            skipping: HashSet::new(),
-            last_live: HashMap::new(),
-            resolutions: HashMap::new(),
-            checks: HashMap::new(),
-            issues: HashMap::new(),
+            board: Board::default(),
             notices: Vec::new(),
             setup_dismissed: false,
             processes: BTreeMap::new(),
             recording_files: HashMap::new(),
             log: VecDeque::new(),
             log_seq: 0,
-            drafts: HashMap::new(),
-            new_streamer: String::new(),
-            add_site: None,
-            pending_jump: None,
-            streamer_settings: None,
-            priority_menu: None,
+            site_form: site_form::SiteForm::default(),
+            streamer_form: streamer_form::StreamerForm::default(),
             hovered_url: None,
-            schedule_picker: None,
-            streamer_drafts: HashMap::new(),
             settings_tab: SettingsTab::Sites,
             notify_tab: NotifyTab::Livestreams,
             notify_site: None,
-            settings_site: None,
-            confirm_remove_site: None,
             notify_post_site: None,
-            global_drafts: global_drafts::GlobalDrafts {
-                out: String::new(),
-                video_player: String::new(),
-                image_player: String::new(),
-                ntfy: String::new(),
-                ntfy_seeded: false,
-            },
+            global_drafts: global_drafts::GlobalDrafts::default(),
             log_panel: log_panel::LogPanel {
                 tab: LogTab::Engine,
                 filter: String::new(),
@@ -596,10 +546,9 @@ impl App {
 
     /// Selects a newly added site in the Settings > Livestreams dropdown once it exists.
     fn try_jump(&mut self) -> Option<Task<Msg>> {
-        let name = self.pending_jump.clone()?;
-        let id = self.settings.sites.iter().find(|s| s.name.eq_ignore_ascii_case(&name))?.id;
-        self.pending_jump = None;
-        self.settings_site = Some(SiteSel::Site(id));
+        if !self.site_form.try_jump(&self.settings) {
+            return None;
+        }
         self.now = now_secs();
         Some(Task::none())
     }
@@ -609,77 +558,11 @@ impl App {
         self.settings.sites.iter().find(|s| s.id == st.site_id).and_then(Site::inherited_split_minutes)
     }
 
-    /// Applies one edit to a streamer's draft.
-    fn edit_streamer(&mut self, id: StreamerId, field: StreamerField) {
-        let Some(st) = self.settings.streamers.iter().find(|s| s.id == id) else { return };
-        let d = self.streamer_drafts.entry(id).or_insert_with(|| StreamerDraft::from_streamer(st));
-        let digits = |v: &str| v.len() <= 6 && v.chars().all(|c| c.is_ascii_digit());
-        match field {
-            StreamerField::Name(v) => d.name = v,
-            StreamerField::FolderLayout(v) => d.folder_layout = v,
-            StreamerField::Notify(v) => d.notify = v,
-            StreamerField::AutoSuffix(v) => d.auto_suffix = v,
-            StreamerField::UpgradeQuality(v) => d.upgrade_quality = v,
-            StreamerField::QuickCheck(v) => d.quick_check = v,
-            StreamerField::Split(v) => {
-                d.split = v;
-                if v != Some(true) {
-                    d.split_minutes.clear();
-                }
-            }
-            StreamerField::SplitMinutes(v) if digits(&v) => {
-                d.split = if v.is_empty() { None } else { Some(true) };
-                d.split_minutes = v;
-            }
-            StreamerField::IntroEnabled(v) => d.intro_enabled = v,
-            StreamerField::IntroSplit(v) => d.intro_split = v,
-            StreamerField::IntroMinutes(v) if digits(&v) => {
-                if !v.is_empty() {
-                    d.intro_enabled = true;
-                }
-                d.intro_minutes = v;
-            }
-            StreamerField::Priority(v) => d.priority = v,
-            StreamerField::PauseChecking(v) => d.pause_checking = v,
-            StreamerField::RecorderArgs(v) => d.recorder_args = v,
-            StreamerField::SplitMinutes(_) | StreamerField::IntroMinutes(_) => {}
-            StreamerField::ScheduleEnabled(v) => d.schedule.enabled = v,
-            StreamerField::ScheduleMode(v) => d.schedule.mode = v,
-            StreamerField::ScheduleDay(i, v) => {
-                if let Some(day) = d.schedule.days.get_mut(i) {
-                    *day = v;
-                }
-            }
-            StreamerField::OneOffStartDate(v) => d.schedule.one_off_start = Some(with_date(d.schedule.one_off_start, v)),
-            StreamerField::OneOffStartTime(v) => d.schedule.one_off_start = Some(with_time(d.schedule.one_off_start, v)),
-            StreamerField::OneOffEndDate(v) => d.schedule.one_off_end = Some(with_date(d.schedule.one_off_end, v)),
-            StreamerField::OneOffEndTime(v) => d.schedule.one_off_end = Some(with_time(d.schedule.one_off_end, v)),
-            StreamerField::RecurringStart(v) => d.schedule.start_time = Some(v),
-            StreamerField::RecurringEnd(v) => d.schedule.end_time = Some(v),
-        }
-    }
-
-    /// Sends a streamer's draft to the policy layer unless it is invalid.
-    fn save_streamer(&self, id: StreamerId) {
-        let Some(d) = self.streamer_drafts.get(&id) else { return };
-        if d.invalid() {
-            return;
-        }
-        if self.settings.streamers.iter().find(|s| s.id == id).is_some_and(|s| s.name != d.name.trim()) {
-            self.client.send(PolicyCommand::SetStreamerName { id, name: d.name.clone() });
-        }
-        self.client.send(PolicyCommand::SetStreamerOptions { id, options: d.to_options() });
-    }
-
-    /// Closes the priority popup and saves the streamer's new check priority, leaving its other options as saved.
+    /// Closes the priority popup and saves the streamer's new check priority.
     fn set_streamer_priority(&mut self, id: StreamerId, priority: CheckPriority) {
-        self.priority_menu = None;
-        if let Some(d) = self.streamer_drafts.get_mut(&id) {
-            d.priority = priority;
+        if let Some(command) = self.streamer_form.set_priority(id, priority, &self.settings) {
+            self.client.send(command);
         }
-        let Some(st) = self.settings.streamers.iter().find(|s| s.id == id) else { return };
-        let options = StreamerOptions { priority, ..st.options.clone() };
-        self.client.send(PolicyCommand::SetStreamerOptions { id, options });
     }
 
     /// The add-streamer dropdown entries: each named preset (its site once created), then custom sites.
@@ -704,7 +587,7 @@ impl App {
     /// The dropdown entry streamers are added to: the picked one, else the first.
     pub(crate) fn add_choice(&self) -> Option<SiteOption> {
         let opts = self.site_options();
-        let picked = self.add_site.and_then(|t| match t {
+        let picked = self.streamer_form.add_site.and_then(|t| match t {
             SiteTarget::Site(_) => opts.iter().find(|o| o.target == t),
             SiteTarget::Template(p) => {
                 let name = new_site(p).name;
@@ -715,10 +598,8 @@ impl App {
         choice
     }
 
-    /// True while both global disable switches are on, which turns command output parsing off at run time.
     pub(crate) fn parsing_overridden(&self) -> bool {
-        let g = &self.settings.notifications;
-        g.disable_notifications && g.disable_warnings
+        parsing_overridden(&self.settings)
     }
 
     /// The Settings > Livestreams dropdown entries: each named preset (its site once created), then custom sites, then New site.
@@ -738,18 +619,6 @@ impl App {
         out
     }
 
-    /// The dropdown entry shown in Settings > Livestreams: the picked one, else the first.
-    pub(crate) fn settings_site_choice(&self, opts: &[SiteSelOption]) -> Option<SiteSelOption> {
-        let picked = self.settings_site.and_then(|t| match t {
-            SiteSel::Template(p) => {
-                let name = new_site(p).name;
-                opts.iter().find(|o| o.target == t || o.name.eq_ignore_ascii_case(&name))
-            }
-            _ => opts.iter().find(|o| o.target == t),
-        });
-        picked.or_else(|| opts.iter().find(|o| matches!(o.target, SiteSel::Site(_)))).cloned()
-    }
-
     /// Shows a GUI-originated line in the Log tab and saves it to ui.log.txt.
     fn note(&mut self, line: String) {
         crate::uilog::append(&line);
@@ -760,6 +629,33 @@ impl App {
         self.log.push_front(format!("{}  {line}", crate::engine::logfile::stamp()));
         self.log_seq = self.log_seq.wrapping_add(1);
         self.log.truncate(self.log_panel.lines as usize);
+    }
+}
+
+/// True while both global disable switches are on, which turns command output parsing off at run time.
+fn parsing_overridden(settings: &Settings) -> bool {
+    let g = &settings.notifications;
+    g.disable_notifications && g.disable_warnings
+}
+
+/// What a screen component asks the app to do after a message.
+#[must_use]
+struct Reply {
+    commands: Vec<PolicyCommand>,
+    task: Task<Msg>,
+}
+
+impl Reply {
+    fn none() -> Self {
+        Reply { commands: Vec::new(), task: Task::none() }
+    }
+
+    fn send(command: PolicyCommand) -> Self {
+        Reply { commands: vec![command], task: Task::none() }
+    }
+
+    fn task(task: Task<Msg>) -> Self {
+        Reply { commands: Vec::new(), task }
     }
 }
 
@@ -892,14 +788,14 @@ mod tests {
     fn gallery_checker_needs_arguments_and_yt_dlp_keeps_its_fields_blank() {
         let mut d = SiteDraft::from_defaults("Mine", Preset::Blank);
         d.url_template = "https://x.com/{username}".into();
-        assert!(!d.gallery_on() && d.to_new_site("", false).is_some());
+        assert!(!d.gallery_on() && d.to_site("", false).is_some());
         d.stream_checker = StreamChecker::GalleryDl;
-        assert!(d.gallery_args_missing() && d.to_new_site("", false).is_none());
+        assert!(d.gallery_args_missing() && d.to_site("", false).is_none());
         d.gallery_args = " --dump-json {url} ".into();
-        let site = d.to_new_site("", false).unwrap();
-        assert_eq!((site.stream_checker, site.gallery_dl_args.as_str()), (StreamChecker::GalleryDl, "--dump-json {url}"));
+        let site = d.to_site("", false).unwrap();
+        assert_eq!((site.tools.stream_checker, site.gallery_dl_args.as_str()), (StreamChecker::GalleryDl, "--dump-json {url}"));
         d.stream_checker = StreamChecker::YtDlp;
-        let site = d.to_new_site("", false).unwrap();
+        let site = d.to_site("", false).unwrap();
         assert!(site.gallery_dl_args.is_empty() && site.gallery_dl_exe.is_empty());
     }
 

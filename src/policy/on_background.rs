@@ -1,4 +1,4 @@
-//! Live history, the history backfill and update messages.
+//! Live history, the history backfill and update reports.
 
 use super::*;
 
@@ -106,30 +106,20 @@ impl Policy {
     }
 
     pub(super) fn on_update_msg(&mut self, msg: UpdateMsg) {
-        match msg {
-            UpdateMsg::Checked { result: Err(e), .. } => self.log(e),
-            UpdateMsg::Checked { result: Ok(Some(a)), .. } => {
-                self.emit(PolicyEvent::Update(UpdateEvent::Available { version: a.version.clone(), is_rc: a.is_rc }));
-                self.updater.available = Some(a);
-            }
-            UpdateMsg::Checked { manual, result: Ok(None) } => {
-                if manual {
-                    self.log(format!("jj-dlp v{} is up to date", update::CURRENT));
-                }
-                self.updater.available = None;
-                self.emit(PolicyEvent::Update(UpdateEvent::NoUpdate));
-            }
-            UpdateMsg::Staged(Ok(staged)) => {
-                self.log(format!("update v{} ready; restarting", staged.version));
-                update::set_pending(staged);
-                self.emit(PolicyEvent::Update(UpdateEvent::Restarting));
-                self.begin_shutdown();
-            }
-            UpdateMsg::Staged(Err(e)) => {
-                self.updater.installing = false;
-                self.log(format!("update failed: {e}"));
-                self.emit(PolicyEvent::Update(UpdateEvent::Failed(e)));
-            }
+        let outcome = self.updater.on_msg(msg);
+        self.apply_update(outcome);
+    }
+
+    /// Reports what the updater asks for.
+    pub(super) fn apply_update(&mut self, outcome: updater::Outcome) {
+        if let Some(line) = outcome.log {
+            self.log(line);
+        }
+        if let Some(event) = outcome.event {
+            self.emit(PolicyEvent::Update(event));
+        }
+        if outcome.shut_down {
+            self.begin_shutdown();
         }
     }
 }

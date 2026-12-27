@@ -1,6 +1,17 @@
-//! Choosing, editing, saving and removing Livestreams sites.
+//! The Livestreams site settings screen: which site is shown, the edits not yet saved and removal.
 
 use super::*;
+
+#[derive(Default)]
+pub(super) struct SiteForm {
+    pub(super) drafts: HashMap<SiteId, SiteDraft>,
+    /// The entry picked in the site dropdown.
+    pub(super) settings_site: Option<SiteSel>,
+    /// The custom site whose "Remove site" is awaiting confirmation.
+    pub(super) confirm_remove_site: Option<SiteId>,
+    /// The name of a site just added, to be picked once the policy layer reports it.
+    pub(super) pending_jump: Option<String>,
+}
 
 /// Choosing, editing, saving and removing Livestreams sites.
 #[derive(Debug, Clone)]
@@ -22,8 +33,9 @@ pub enum SiteMsg {
     TestNotify(SiteId),
 }
 
-impl App {
-    pub(super) fn site_update(&mut self, msg: SiteMsg) -> Task<Msg> {
+impl SiteForm {
+    /// Handles a message of this screen. `settings` is the settings as stored.
+    pub(super) fn update(&mut self, msg: SiteMsg, settings: &Settings) -> Reply {
         if matches!(msg, SiteMsg::PickSettingsSite(_)) {
             self.confirm_remove_site = None;
         }
@@ -37,12 +49,12 @@ impl App {
                 SiteSel::Template(preset) => {
                     let site = new_site(preset);
                     // Named presets are added once.
-                    if let Some(found) = self.settings.sites.iter().find(|s| s.name.eq_ignore_ascii_case(&site.name)) {
+                    if let Some(found) = settings.sites.iter().find(|s| s.name.eq_ignore_ascii_case(&site.name)) {
                         self.settings_site = Some(SiteSel::Site(found.id));
                     } else {
                         self.settings_site = Some(SiteSel::Template(preset));
                         self.pending_jump = Some(site.name.clone());
-                        self.client.send(PolicyCommand::AddSite(site));
+                        return Reply::send(PolicyCommand::AddSite(site));
                     }
                 }
             },
@@ -50,20 +62,16 @@ impl App {
             SiteMsg::RemoveSite(id) => {
                 self.confirm_remove_site = None;
                 self.settings_site = None;
-                if self.add_site == Some(SiteTarget::Site(id)) {
-                    self.add_site = None;
-                }
-                self.client.send(PolicyCommand::RemoveSite(id));
+                return Reply::send(PolicyCommand::RemoveSite(id));
             }
-            SiteMsg::SwapSites(a, b) => self.client.send(PolicyCommand::SwapSites(a, b)),
+            SiteMsg::SwapSites(a, b) => return Reply::send(PolicyCommand::SwapSites(a, b)),
             SiteMsg::DiscardSite => {
                 self.drafts.remove(&NEW_SITE_ID);
                 self.settings_site = None;
             }
             SiteMsg::BrowseSiteOutput(id) => {
-                let global = &self.settings.default_output_dir;
-                let start = std::path::PathBuf::from(self.drafts.get(&id).map_or(global.trim(), |d| crate::layout::base_dir(&d.output, global)));
-                return Task::perform(
+                let start = self.output_folder(id, &settings.default_output_dir);
+                return Reply::task(Task::perform(
                     async move {
                         let mut dlg = rfd::AsyncFileDialog::new().set_title("Output folder");
                         if start.is_dir() {
@@ -72,7 +80,7 @@ impl App {
                         dlg.pick_folder().await.map(|h| h.path().to_path_buf())
                     },
                     move |p| Msg::Site(SiteMsg::SiteOutputChosen(id, p)),
-                );
+                ));
             }
             SiteMsg::SiteOutputChosen(id, Some(dir)) => {
                 if let Some(d) = self.drafts.get_mut(&id) {
@@ -81,8 +89,7 @@ impl App {
             }
             SiteMsg::SiteOutputChosen(_, None) => {}
             SiteMsg::OpenSiteOutput(id) => {
-                let global = &self.settings.default_output_dir;
-                let dir = std::path::PathBuf::from(self.drafts.get(&id).map_or(global.trim(), |d| crate::layout::base_dir(&d.output, global)));
+                let dir = self.output_folder(id, &settings.default_output_dir);
                 let _ = std::fs::create_dir_all(&dir);
                 crate::filemgr::ops::open_detached(dir);
             }
@@ -170,31 +177,30 @@ impl App {
                 }
             }
             SiteMsg::SaveSite(id) => {
-                let topic = self.settings.notifications.ntfy_topic.as_str();
-                let parsing_off = self.parsing_overridden();
-                if let Some(site) = self.drafts.get(&id).and_then(|d| d.to_new_site(topic, parsing_off)) {
+                let topic = settings.notifications.ntfy_topic.as_str();
+                let parsing_off = parsing_overridden(settings);
+                if let Some(site) = self.drafts.get(&id).and_then(|d| d.to_site(topic, parsing_off)) {
                     if id == NEW_SITE_ID {
                         self.drafts.remove(&NEW_SITE_ID);
                         self.pending_jump = Some(site.name.clone());
-                        self.client.send(PolicyCommand::AddSite(site));
-                    } else {
-                        self.client.send(PolicyCommand::UpdateSite(site.into_site(id)));
+                        return Reply::send(PolicyCommand::AddSite(site));
                     }
+                    return Reply::send(PolicyCommand::UpdateSite(site.with_id(id)));
                 }
             }
             SiteMsg::RevertSite(id) => {
-                if let Some(site) = self.settings.sites.iter().find(|s| s.id == id) {
+                if let Some(site) = settings.sites.iter().find(|s| s.id == id) {
                     self.drafts.insert(id, SiteDraft::from_site(site));
                 }
             }
             SiteMsg::TestNotify(id) => {
                 if let Some(d) = self.drafts.get(&id) {
-                    let topic = self.settings.notifications.ntfy_topic.as_str();
+                    let topic = settings.notifications.ntfy_topic.as_str();
                     let targets = d.test_targets(topic);
                     if d.ntfy_ok(topic) && !targets.is_empty() {
                         let site_name = if d.name.trim().is_empty() { "Site".to_string() } else { d.name.trim().to_string() };
-                        let folder = PathBuf::from(crate::layout::base_dir(&d.output, &self.settings.default_output_dir));
-                        self.client.send(PolicyCommand::TestNotification { site_name, targets, folder });
+                        let folder = PathBuf::from(crate::layout::base_dir(&d.output, &settings.default_output_dir));
+                        return Reply::send(PolicyCommand::TestNotification { site_name, targets, folder });
                     }
                 }
             }
@@ -205,12 +211,82 @@ impl App {
                 }
             }
             SiteMsg::DefaultsSite(id) => {
-                if let Some(site) = self.settings.sites.iter().find(|s| s.id == id) {
+                if let Some(site) = settings.sites.iter().find(|s| s.id == id) {
                     let draft = SiteDraft::from_defaults(&site.name, preset_for_name(&site.name));
                     self.drafts.insert(id, draft);
                 }
             }
         }
-        Task::none()
+        Reply::none()
+    }
+
+    /// The folder a site's output field points at.
+    fn output_folder(&self, id: SiteId, global: &str) -> PathBuf {
+        PathBuf::from(self.drafts.get(&id).map_or(global.trim(), |d| crate::layout::base_dir(&d.output, global)))
+    }
+
+    /// The dropdown entry shown: the picked one, else the first site.
+    pub(super) fn choice(&self, opts: &[SiteSelOption]) -> Option<SiteSelOption> {
+        let picked = self.settings_site.and_then(|t| match t {
+            SiteSel::Template(p) => {
+                let name = new_site(p).name;
+                opts.iter().find(|o| o.target == t || o.name.eq_ignore_ascii_case(&name))
+            }
+            _ => opts.iter().find(|o| o.target == t),
+        });
+        picked.or_else(|| opts.iter().find(|o| matches!(o.target, SiteSel::Site(_)))).cloned()
+    }
+
+    /// Picks a newly added site once it exists; true when it did.
+    pub(super) fn try_jump(&mut self, settings: &Settings) -> bool {
+        let Some(name) = self.pending_jump.as_deref() else { return false };
+        let Some(id) = settings.sites.iter().find(|s| s.name.eq_ignore_ascii_case(name)).map(|s| s.id) else {
+            return false;
+        };
+        self.pending_jump = None;
+        self.settings_site = Some(SiteSel::Site(id));
+        true
+    }
+
+    /// Follows a change of the stored settings, keeping drafts that have unsaved edits.
+    pub(super) fn sync(&mut self, old: &Settings, new: &Settings) {
+        self.drafts.retain(|id, _| *id == NEW_SITE_ID || new.sites.iter().any(|x| x.id == *id));
+        for site in &new.sites {
+            let before = old.sites.iter().find(|o| o.id == site.id);
+            let editing = match (self.drafts.get(&site.id), before) {
+                (Some(d), Some(before)) => *d != SiteDraft::from_site(before),
+                _ => false,
+            };
+            if !editing {
+                self.drafts.insert(site.id, SiteDraft::from_site(site));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picking_a_missing_preset_adds_it_and_picks_it_once_saved() {
+        let mut settings = crate::settings::default_settings();
+        settings.sites.clear();
+        let mut form = SiteForm::default();
+        let reply = form.update(SiteMsg::PickSettingsSite(SiteSel::Template(Preset::Twitch)), &settings);
+        assert_eq!(reply.commands.len(), 1);
+        assert!(!form.try_jump(&settings));
+        settings.sites.push(new_site(Preset::Twitch).with_id(5));
+        assert!(form.try_jump(&settings));
+        assert_eq!(form.settings_site, Some(SiteSel::Site(5)));
+    }
+
+    #[test]
+    fn saving_the_new_blank_site_needs_a_name() {
+        let settings = crate::settings::default_settings();
+        let mut form = SiteForm::default();
+        assert!(form.update(SiteMsg::PickSettingsSite(SiteSel::New), &settings).commands.is_empty());
+        assert!(form.update(SiteMsg::SaveSite(NEW_SITE_ID), &settings).commands.is_empty());
+        assert!(form.drafts.contains_key(&NEW_SITE_ID));
     }
 }

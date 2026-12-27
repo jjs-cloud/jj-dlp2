@@ -5,47 +5,23 @@ use super::*;
 impl Policy {
     /// Re-reads update.json (so hand edits apply) and checks for a release.
     pub(super) fn check_now(&mut self) {
-        let cfg = update::load_config();
-        if cfg != self.updater.config {
-            self.updater.config = cfg;
+        if self.updater.set_config(update::load_config()) {
             self.emit_update_config();
         }
         self.run_check(false);
     }
 
-    /// Starts a background release check; `manual` checks run even when automatic ones are off.
+    /// Starts a release check; `manual` checks run even when automatic ones are off.
     pub(super) fn run_check(&mut self, manual: bool) {
-        if self.updater.installing || cfg!(test) {
-            return;
+        if let Some(event) = self.updater.check(manual) {
+            self.emit(PolicyEvent::Update(event));
         }
-        if !self.updater.config.enabled && !manual {
-            if self.updater.available.take().is_some() {
-                self.emit(PolicyEvent::Update(UpdateEvent::NoUpdate));
-            }
-            return;
-        }
-        let include_rc = self.updater.config.include_rc;
-        let tx = self.updater.tx.clone();
-        tokio::task::spawn_blocking(move || {
-            let _ = tx.send(UpdateMsg::Checked { manual, result: update::check(include_rc) });
-        });
     }
 
-    /// Starts downloading the available update in the background.
     pub(super) fn install_update(&mut self) {
-        let Some(a) = self.updater.available.clone() else {
-            return;
-        };
-        if self.updater.installing {
-            return;
+        if let Some(outcome) = self.updater.install() {
+            self.apply_update(outcome);
         }
-        self.updater.installing = true;
-        self.emit(PolicyEvent::Update(UpdateEvent::Downloading));
-        self.log(format!("downloading update v{}", a.version));
-        let tx = self.updater.tx.clone();
-        tokio::task::spawn_blocking(move || {
-            let _ = tx.send(UpdateMsg::Staged(update::download(&a)));
-        });
     }
 
     /// Writes an enabled/disabled marker to a streamer's log files for each toggled stream with a running recorder.
@@ -61,12 +37,6 @@ impl Policy {
                 logfile::line(&path, &text);
             }
         }
-    }
-
-    pub(super) fn alloc_id(&mut self) -> u64 {
-        let id = self.settings.next_id;
-        self.settings.next_id += 1;
-        id
     }
 
     /// Writes the config files; returns false (and logs) if the write failed.
@@ -107,38 +77,20 @@ impl Policy {
 
     /// Adds a streamer to a site and commits; false when nothing was added.
     pub(super) fn add_streamer(&mut self, site_id: SiteId, name: String, username: String) -> bool {
-        let username = username.to_lowercase();
-        let Some(site) = self.settings.sites.iter().find(|s| s.id == site_id) else {
-            return false;
-        };
-        if username.trim().trim_start_matches('@').is_empty() {
-            return false;
+        match catalog::add_streamer(&mut self.settings, site_id, &name, &username) {
+            Ok(name) => {
+                self.log(format!("Added streamer {name}"));
+                self.commit();
+                true
+            }
+            Err(why) => {
+                let line = why.to_string();
+                if !line.is_empty() {
+                    self.log(line);
+                }
+                false
+            }
         }
-        if site.url_template.trim().is_empty() {
-            self.log(format!("Set a URL template for {} before adding streamers", site.name));
-            return false;
-        }
-        let url = build_url(&site.url_template, &username);
-        // Read before `alloc_id` borrows `self` mutably.
-        let priority = site.new_priority;
-        if self.settings.streamers.iter().any(|s| s.site_id == site_id && s.url == url) {
-            self.log(format!("{url} is already monitored"));
-            return false;
-        }
-        let name = if name.trim().is_empty() { derive_name(&url) } else { name.trim().to_string() };
-        let id = self.alloc_id();
-        self.log(format!("Added streamer {name}"));
-        self.settings.streamers.push(Streamer {
-            id,
-            site_id,
-            name,
-            url,
-            enabled: true,
-            options: StreamerOptions { priority, log_stdout: self.settings.log_new, log_stderr: self.settings.log_new, ..StreamerOptions::default() },
-            schedule_runs: Default::default(),
-        });
-        self.commit();
-        true
     }
 
     pub(super) fn handle(&mut self, cmd: PolicyCommand) {
@@ -152,38 +104,27 @@ impl Policy {
                 self.emit_last_live();
                 self.emit_chips();
                 self.emit(PolicyEvent::Web(self.web_server.status.clone()));
-                if let Some(a) = &self.updater.available {
-                    self.emit(PolicyEvent::Update(UpdateEvent::Available { version: a.version.clone(), is_rc: a.is_rc }));
+                if let Some(event) = self.updater.available_event() {
+                    self.emit(PolicyEvent::Update(event));
                 }
             }
-            PolicyCommand::AddSite(n) => {
-                let id = self.alloc_id();
-                let mut site = n.into_site(id);
-                site.site_key = key_for_name(&site.name);
-                self.settings.sites.push(site);
+            PolicyCommand::AddSite(site) => {
+                catalog::add_site(&mut self.settings, site);
                 self.commit();
             }
             PolicyCommand::UpdateSite(site) => {
-                if let Some(slot) = self.settings.sites.iter_mut().find(|s| s.id == site.id) {
-                    let site_key = if slot.site_key.is_empty() { key_for_name(&site.name) } else { slot.site_key.clone() };
-                    let old_template = slot.url_template.clone();
-                    *slot = Site { site_key, ..site };
-                    retarget_streamers(&mut self.settings.streamers, slot, &old_template);
+                if catalog::update_site(&mut self.settings, site) {
                     self.commit();
                 }
             }
             PolicyCommand::RemoveSite(id) => {
-                if self.settings.sites.iter().any(|s| s.id == id && s.key().is_none()) {
-                    self.settings.streamers.retain(|s| s.site_id != id);
-                    self.settings.sites.retain(|s| s.id != id);
+                if catalog::remove_site(&mut self.settings, id) {
                     self.commit();
                     self.prune_live();
                 }
             }
             PolicyCommand::SwapSites(a, b) => {
-                let sites = &mut self.settings.sites;
-                if let (Some(i), Some(j)) = (sites.iter().position(|s| s.id == a), sites.iter().position(|s| s.id == b)) {
-                    sites.swap(i, j);
+                if catalog::swap_sites(&mut self.settings, a, b) {
                     self.commit();
                 }
             }
@@ -194,27 +135,15 @@ impl Policy {
                 if preset.is_disabled() || username.trim().trim_start_matches('@').is_empty() {
                     return;
                 }
-                let template = new_site(preset);
-                let key = preset.site_key().map(|k| k.slug()).unwrap_or_default();
-                let existing = self.settings.sites.iter().find(|s| !key.is_empty() && s.site_key == key).map(|s| s.id);
-                let (site_id, created) = match existing {
-                    Some(id) => (id, false),
-                    None => {
-                        let id = self.alloc_id();
-                        self.settings.sites.push(Site { site_key: key.to_string(), ..template.into_site(id) });
-                        (id, true)
-                    }
-                };
+                let (site_id, created) = catalog::preset_site(&mut self.settings, preset);
                 if !self.add_streamer(site_id, name, username) && created {
                     self.commit();
                 }
             }
             PolicyCommand::RemoveStreamer(id) => {
-                if self.settings.streamers.iter().any(|s| s.id == id) {
-                    let name = self.streamer_name(id);
+                if let Some(name) = catalog::remove_streamer(&mut self.settings, id) {
                     self.log(format!("Removed streamer {name}"));
                 }
-                self.settings.streamers.retain(|s| s.id != id);
                 self.commit();
                 self.prune_live();
             }
@@ -242,28 +171,19 @@ impl Policy {
                 }
             }
             PolicyCommand::SetStreamerOptions { id, options } => {
-                if let Some(s) = self.settings.streamers.iter_mut().find(|s| s.id == id) {
-                    let options = StreamerOptions { always_record: s.options.always_record, ..options };
-                    let old = std::mem::replace(&mut s.options, options.clone());
-                    self.mark_log_toggles(id, &old, &options);
+                if let Some((old, new)) = catalog::set_options(&mut self.settings, id, options) {
+                    self.mark_log_toggles(id, &old, &new);
                     self.commit();
                     self.run_schedules();
                 }
             }
             PolicyCommand::SetStreamerName { id, name } => {
-                if let Some(s) = self.settings.streamers.iter_mut().find(|s| s.id == id) {
-                    let name = name.trim();
-                    s.name = if name.is_empty() { derive_name(&s.url) } else { name.to_string() };
+                if catalog::set_name(&mut self.settings, id, &name) {
                     self.commit();
                 }
             }
             PolicyCommand::SetPriority { order, always, max } => {
-                let rank = |id: StreamerId| order.iter().position(|o| *o == id).unwrap_or(usize::MAX);
-                self.settings.streamers.sort_by_key(|s| rank(s.id));
-                for s in &mut self.settings.streamers {
-                    s.options.always_record = always.contains(&s.id);
-                }
-                self.settings.max_recordings = max.filter(|m| *m > 0);
+                catalog::set_priority(&mut self.settings, &order, &always, max);
                 self.commit();
             }
             PolicyCommand::SetGlobalOutputDir(dir) => {
@@ -346,7 +266,7 @@ impl Policy {
                 if let Err(e) = update::save_config(&cfg) {
                     self.log(format!("failed to save update.json: {e}"));
                 }
-                self.updater.config = cfg;
+                self.updater.set_config(cfg);
                 self.emit_update_config();
                 self.run_check(false);
             }

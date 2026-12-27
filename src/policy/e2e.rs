@@ -21,65 +21,79 @@ fn edits_are_saved_and_reach_the_engine() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
         let mut p = start(crate::web::host, Vec::new());
-        p.client.send(PolicyCommand::AddSite(NewSite {
+        p.client.send(PolicyCommand::AddSite(Site {
+            id: 0,
             name: "Fake".into(),
-            exe_path: sb.script.to_string_lossy().into(),
-            check_every: CheckEvery { normal: Some(5), ..Default::default() },
-            check_every_live: None,
-            checker_args: "--dump-json {urls}".into(),
-            recorder_args: "RECORD {url}".into(),
+            site_key: String::new(),
+            tools: crate::api::SiteTools {
+                exe_path: sb.script.to_string_lossy().into(),
+                check_every: CheckEvery { normal: Some(5), ..Default::default() },
+                check_every_live: None,
+                checker_args: "--dump-json {urls}".into(),
+                recorder_args: "RECORD {url}".into(),
+                stream_checker: StreamChecker::default(),
+            },
             url_template: "https://x.test/{username}".into(),
+            new_priority: crate::api::CheckPriority::Normal,
             output_dir: sb.dir.join("out").to_string_lossy().into(),
             folder_layout: FolderLayout::default(),
             log_checker_stdout: false,
             log_checker_stderr: false,
             end_after_minutes: Some(30),
-            file_exists_grace_secs: Some(60),
-            growth_grace_secs: Some(60),
-            stall_window_secs: Some(120),
-            file_check_interval_secs: Some(30),
-            warning_clear_minutes: Some(1440),
-            restart_threshold: Some(1),
+            health: crate::api::SiteHealth {
+                file_exists_grace_secs: Some(60),
+                growth_grace_secs: Some(60),
+                stall_window_secs: Some(120),
+                file_check_interval_secs: Some(30),
+                restart_threshold: Some(1),
+                restart_stalled: true,
+            },
+            warnings: crate::api::SiteWarnings {
+                warning_clear_minutes: Some(1440),
+                interrupt_patterns: String::new(),
+                error_patterns: String::new(),
+                warn_interrupts: true,
+                warn_errors: true,
+                warnings_enabled: true,
+                flash_stalled: true,
+                flash_restarts: true,
+                flash_interrupts: true,
+                flash_errors: true,
+                warn_stalled: true,
+                warn_restarts: true,
+            },
             forward_output: false,
-            interrupt_patterns: String::new(),
-            error_patterns: String::new(),
-            warn_interrupts: true,
-            warn_errors: true,
             color: None,
-            notify: false,
-            notify_desktop: true,
-            notify_ntfy: false,
-            ntfy_topic: String::new(),
-            notify_cooldown_minutes: None,
-            notify_timeout_secs: None,
-            notify_confirmed: true,
-            notify_stalled: true,
-            notify_restarted: true,
-            notify_on_launch: false,
-            notify_live: true,
-            warnings_enabled: true,
-            flash_stalled: true,
-            flash_restarts: true,
-            flash_interrupts: true,
-            flash_errors: true,
-            notify_interrupts: false,
-            notify_errors: false,
-            warn_stalled: true,
-            warn_restarts: true,
-            split_enabled: false,
-            split_minutes: None,
-            auto_suffix: true,
+            alerts: crate::api::SiteAlerts {
+                notify: false,
+                notify_desktop: true,
+                notify_ntfy: false,
+                ntfy_topic: String::new(),
+                notify_cooldown_minutes: None,
+                notify_timeout_secs: None,
+                notify_confirmed: true,
+                notify_stalled: true,
+                notify_restarted: true,
+                notify_on_launch: false,
+                notify_live: true,
+                notify_interrupts: false,
+                notify_errors: false,
+            },
+            split: crate::api::SiteSplit {
+                split_enabled: false,
+                split_minutes: None,
+                auto_suffix: true,
+            },
             paused: false,
             upgrade_quality: false,
             quick_check: false,
             quick_check_secs: None,
-            restart_stalled: true,
-            new_priority: crate::api::CheckPriority::Normal,
-            stream_checker: StreamChecker::default(),
             gallery_dl_exe: String::new(),
             gallery_dl_args: String::new(),
-            video_player: String::new(),
-            image_player: String::new(),
+            players: crate::api::SitePlayers {
+                video_player: String::new(),
+                image_player: String::new(),
+            },
         }));
         let ev = wait_for(&mut p, 10, |e| matches!(e, PolicyEvent::Settings(s) if !s.sites.is_empty())).await;
         let PolicyEvent::Settings(s) = ev else { unreachable!() };
@@ -118,7 +132,7 @@ fn bare_policy() -> (Policy, UnboundedReceiver<Command>) {
 }
 
 fn one_streamer(p: &mut Policy, options: StreamerOptions, enabled: bool) {
-    let site = new_site(Preset::Blank).into_site(1);
+    let site = new_site(Preset::Blank).with_id(1);
     let streamer = Streamer { id: 2, site_id: 1, name: "n".into(), url: "u".into(), enabled, options, schedule_runs: Default::default() };
     p.settings = Settings { next_id: 10, default_output_dir: "out".into(), max_recordings: None, notifications: Default::default(), web: Default::default(), startup_delay: Default::default(), players: Default::default(), log_new: false, sites: vec![site], streamers: vec![streamer] };
 }
@@ -158,7 +172,7 @@ fn schedule_past_its_end_disables_the_streamer_once() {
 }
 
 fn two_streamers(p: &mut Policy, max: Option<u32>) {
-    let site = new_site(Preset::Blank).into_site(1);
+    let site = new_site(Preset::Blank).with_id(1);
     let mk = |id, name: &str| Streamer {
         id,
         site_id: 1,

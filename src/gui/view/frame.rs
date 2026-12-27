@@ -49,7 +49,7 @@ impl App {
     }
 
     pub(super) fn header(&self, s: Skin) -> Element<'_, Msg> {
-        let live = self.statuses.values().filter(|x| x.live).count();
+        let live = self.board.statuses.values().filter(|x| x.live).count();
         let rec = self.processes.len();
         let monitoring = self
             .settings

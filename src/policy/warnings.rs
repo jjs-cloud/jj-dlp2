@@ -289,7 +289,7 @@ mod tests {
     use crate::sites::{new_site, Preset};
 
     fn twitch() -> Site {
-        new_site(Preset::Twitch).into_site(1)
+        new_site(Preset::Twitch).with_id(1)
     }
 
     /// The matches that were new to their live span, as kind and pattern.

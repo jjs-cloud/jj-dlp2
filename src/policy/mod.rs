@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
 
+mod board;
+mod catalog;
 mod decision;
 mod files;
 mod gql;
@@ -36,7 +38,7 @@ mod quality;
 mod quick;
 mod recorder_state;
 mod web_server;
-mod updater_state;
+mod updater;
 mod restarts;
 mod schedule;
 mod segments;
@@ -45,8 +47,9 @@ pub mod update;
 mod warnings;
 mod web_host;
 use crate::{layout, netinfo, notify, outpath, partname, password, posts, uilog};
-use crate::sites::{build_url, key_for_name, new_site, retarget_streamers, NewSite, Preset};
+use crate::sites::{new_site, Preset};
 pub use web_host::{EventObserver, WebFactory, WebHost};
+pub use board::Board;
 use decision::Decision;
 use files::{FileTracker, Thresholds};
 pub use files::RecordingFile;
@@ -59,7 +62,7 @@ use live::{LiveTracker, PartRecord};
 use notify::{Gate, Kind, LiveStatus, Message, Targets};
 use quality::QualityTracker;
 use quick::{Fire, QuickChecks};
-use updater_state::UpdaterState;
+use updater::{UpdateMsg, Updater};
 use web_server::WebServer;
 use recorder_state::RecorderTracking;
 use restarts::{Change, RestartTracker};
@@ -85,7 +88,8 @@ pub enum WarningChip {
 #[derive(Debug, Clone)]
 pub enum PolicyCommand {
     RequestSnapshot,
-    AddSite(NewSite),
+    /// Adds a site; its id is replaced by the next free one.
+    AddSite(Site),
     UpdateSite(Site),
     /// Removes a custom site with all its streamers; built-in sites are kept.
     RemoveSite(SiteId),
@@ -190,12 +194,6 @@ pub enum UpdateEvent {
     Restarting,
 }
 
-/// Results of background update work, fed back into the policy loop.
-enum UpdateMsg {
-    Checked { manual: bool, result: Result<Option<update::Available>, String> },
-    Staged(Result<update::Staged, String>),
-}
-
 /// Result of a recording-file job running on a blocking thread.
 struct FileJob {
     id: RecorderId,
@@ -278,7 +276,7 @@ struct Policy {
     live: LiveTracker,
     engine: EngineClient,
     events: UnboundedSender<PolicyEvent>,
-    updater: UpdaterState,
+    updater: Updater,
     files: FileTracker,
     chips: Chips,
     recorders: RecorderTracking,
@@ -342,12 +340,7 @@ impl Policy {
             live,
             engine,
             events,
-            updater: UpdaterState {
-                config: update::load_config(),
-                available: None,
-                installing: false,
-                tx: upd_tx,
-            },
+            updater: Updater::new(update::load_config(), upd_tx),
             files: FileTracker::default(),
             chips: Chips::default(),
             recorders: RecorderTracking::default(),
@@ -513,7 +506,7 @@ impl Policy {
     }
 
     fn emit_update_config(&self) {
-        self.emit(PolicyEvent::Update(UpdateEvent::Config(self.updater.config)));
+        self.emit(PolicyEvent::Update(self.updater.config_event()));
     }
 
     fn log(&self, msg: impl Into<String>) {
@@ -531,17 +524,6 @@ fn warning_clear_minutes(settings: &Settings, id: StreamerId) -> u64 {
 fn output_dir(settings: &Settings, site_id: SiteId) -> &str {
     let site_dir = settings.sites.iter().find(|s| s.id == site_id).map_or("", |s| s.output_dir.as_str());
     layout::base_dir(site_dir, &settings.default_output_dir)
-}
-
-/// Uses the last meaningful path segment of a URL as a display name.
-fn derive_name(url: &str) -> String {
-    let trimmed = url.trim_end_matches('/');
-    let mut segs: Vec<&str> = trimmed.split('/').collect();
-    while segs.len() > 3 && matches!(segs.last(), Some(&"live") | Some(&"streams")) {
-        segs.pop();
-    }
-    let last = segs.last().copied().unwrap_or(url);
-    last.trim_start_matches('@').split(['?', '#']).next().unwrap_or(last).to_string()
 }
 
 #[cfg(test)]

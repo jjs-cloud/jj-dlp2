@@ -85,7 +85,7 @@ impl App {
         if let Some(note) = self.global_off_note(s) {
             col = col.push(note);
         }
-        if let Some(d) = self.drafts.get(&site.id) {
+        if let Some(d) = self.site_form.drafts.get(&site.id) {
             col = col.push(self.notify_site_editor(s, site, d));
         }
         scrollable(col).height(Length::Fill).into()
@@ -117,7 +117,7 @@ impl App {
         };
         let dirty = *d != SiteDraft::from_site(site);
         let parsing_off = self.parsing_overridden();
-        let valid = d.to_new_site(global_topic, parsing_off).is_some();
+        let valid = d.to_site(global_topic, parsing_off).is_some();
         let can_test = d.ntfy_ok(global_topic) && !d.test_targets(global_topic).is_empty();
         let notify_on = d.notify && !no_notify;
         let channels_on = d.notify_desktop || d.notify_ntfy;

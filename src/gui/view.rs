@@ -364,9 +364,9 @@ impl App {
             .into();
         let popup: Element<'_, Msg> = if self.updates.changelog_open {
             self.changelog_window(s)
-        } else if let Some(id) = self.streamer_settings {
+        } else if let Some(id) = self.streamer_form.streamer_settings {
             self.streamer_settings_window(s, id)
-        } else if let Some(id) = self.priority_menu {
+        } else if let Some(id) = self.streamer_form.priority_menu {
             self.priority_menu_window(s, id)
         } else if let Some(key) = &self.posts.account_settings {
             self.account_settings_window(s, key)
