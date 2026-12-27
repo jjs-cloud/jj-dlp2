@@ -116,7 +116,7 @@ impl App {
     fn saved_frequency(&self, key: &FrequencyKey) -> Option<CheckPriority> {
         match key {
             FrequencyKey::Streamer(id) => self.settings.streamers.iter().find(|s| s.id == *id).map(|s| s.options.priority),
-            FrequencyKey::Account(site, name) => self.posts.cfg.site(*site).and_then(|s| s.accounts.iter().find(|a| a.name == *name)).map(|a| a.priority),
+            FrequencyKey::Account(site, name) => self.posts.board.cfg.site(*site).and_then(|s| s.accounts.iter().find(|a| a.name == *name)).map(|a| a.priority),
         }
     }
 
@@ -137,7 +137,7 @@ impl App {
         match key {
             FrequencyKey::Streamer(id) => self.set_streamer_priority(id, priority),
             FrequencyKey::Account(site_id, name) => {
-                let Some(tikwm) = self.posts.cfg.site(site_id).and_then(|s| s.accounts.iter().find(|a| a.name == name)).map(|a| a.tikwm) else { return };
+                let Some(tikwm) = self.posts.board.cfg.site(site_id).and_then(|s| s.accounts.iter().find(|a| a.name == name)).map(|a| a.tikwm) else { return };
                 if let Some(d) = self.posts.account_drafts.get_mut(&(site_id, name.clone())) {
                     d.priority = priority;
                 }
@@ -161,7 +161,7 @@ impl App {
                 groups.push(Group { title: format!("{} (Livestreams) ({})", site.name, items.len()), intervals: interval_lines(|p| site.interval_for(p)), choices: short_priority_choices(|p| site.interval_for(p)), items });
             }
         }
-        for site in &self.posts.cfg.sites {
+        for site in &self.posts.board.cfg.sites {
             let items: Vec<Item> = site
                 .accounts
                 .iter()

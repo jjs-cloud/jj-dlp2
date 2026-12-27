@@ -1,5 +1,6 @@
 //! Posts monitor: checks accounts for new posts, downloads them and keeps the post library.
 
+mod board;
 mod files;
 mod gallerydl;
 mod model;
@@ -11,6 +12,7 @@ mod tikwm;
 mod tools;
 mod xprofile;
 
+pub use board::{AccountKey, PostsBoard};
 pub use files::post_files;
 pub use model::*;
 pub use monitor::PostsMonitor;

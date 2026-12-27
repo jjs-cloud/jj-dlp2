@@ -1,6 +1,6 @@
 //! State for splitting a recording into parts. Only the policy layer touches it.
 
-use super::{HashMap, HashSet, Instant, PathBuf, RecorderId, Splitter, Step, StreamerId};
+use super::{HashMap, HashSet, Instant, PartRecord, PathBuf, RecorderId, Splitter, Step, StreamerId};
 
 #[derive(Default)]
 pub(super) struct PartsState {
@@ -37,6 +37,21 @@ pub(super) enum OldPart {
     Gone,
 }
 
+/// The part a starting recorder writes, given the live span's record so far, and the record to store when
+/// it changes. `continuing` is true when a restarted recording moves on to a new numbered part.
+pub(super) fn next_part(previous: Option<&PartRecord>, span: u64, continuing: bool) -> (u32, Option<PartRecord>) {
+    let fresh = |part, pending_one| PartRecord { span, part, file: None, unused: false, pending_one };
+    match previous {
+        None => (1, Some(fresh(1, None))),
+        Some(rec) if rec.unused => (rec.part, Some(PartRecord { unused: false, ..rec.clone() })),
+        Some(rec) if continuing => {
+            let part = rec.part + 1;
+            (part, Some(fresh(part, rec.file.clone().or_else(|| rec.pending_one.clone()))))
+        }
+        Some(rec) => (rec.part, None),
+    }
+}
+
 impl PartsState {
     /// Whether the engine has to be sent new recorder arguments to record `part`.
     pub(super) fn needs_override(&self, id: StreamerId, part: u32) -> bool {
@@ -68,6 +83,25 @@ impl PartsState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_restart_moves_on_a_part_and_keeps_part_one_to_rename() {
+        let (part, stored) = next_part(None, 10, true);
+        assert_eq!(part, 1);
+        let first = PartRecord { file: Some("a.mp4".into()), ..stored.unwrap() };
+        let (part, stored) = next_part(Some(&first), 10, true);
+        assert_eq!(part, 2);
+        assert_eq!(stored.unwrap().pending_one.as_deref(), Some("a.mp4"));
+        assert_eq!(next_part(Some(&first), 10, false), (1, None));
+    }
+
+    #[test]
+    fn an_unused_part_number_is_used_again() {
+        let unused = PartRecord { span: 10, part: 3, file: None, unused: true, pending_one: None };
+        let (part, stored) = next_part(Some(&unused), 10, true);
+        assert_eq!(part, 3);
+        assert!(!stored.unwrap().unused);
+    }
 
     #[test]
     fn override_is_needed_only_when_the_part_changes() {

@@ -1,6 +1,6 @@
 //! Decides when a streamer's schedule switches it on or off.
 
-use crate::api::{Schedule, ScheduleMode, ScheduleRuns};
+use crate::api::{Schedule, ScheduleMode, ScheduleRuns, Settings, Site, StreamerId};
 use chrono::{Datelike, Days, NaiveDateTime, NaiveTime};
 
 /// What a schedule wants done to its streamer.
@@ -16,6 +16,39 @@ pub struct Due {
     pub edge: Edge,
     pub stamp_enable: bool,
     pub stamp_disable: bool,
+}
+
+/// A streamer whose schedule has come due.
+#[derive(Debug, PartialEq)]
+pub struct Fired {
+    pub id: StreamerId,
+    pub name: String,
+    /// Whether the schedule wants the streamer enabled.
+    pub enable: bool,
+    /// False when the streamer is already as the schedule wants it.
+    pub changes: bool,
+}
+
+/// Stamps every due run in `settings` and returns what each asks for. Streamers of sites that `off`
+/// picks out are left alone. The caller does the enabling and disabling.
+pub fn take_due(settings: &mut Settings, now: NaiveDateTime, off: impl Fn(&Site) -> bool) -> Vec<Fired> {
+    let sites = &settings.sites;
+    let mut fired = Vec::new();
+    for st in &mut settings.streamers {
+        if sites.iter().any(|s| s.id == st.site_id && off(s)) {
+            continue;
+        }
+        let Some(due) = due(&st.options.schedule, &st.schedule_runs, now) else { continue };
+        if due.stamp_enable {
+            st.schedule_runs.last_enable = Some(now);
+        }
+        if due.stamp_disable {
+            st.schedule_runs.last_disable = Some(now);
+        }
+        let enable = due.edge == Edge::Enable;
+        fired.push(Fired { id: st.id, name: st.name.clone(), enable, changes: st.enabled != enable });
+    }
+    fired
 }
 
 /// The most recent start and end that have already passed at `now`.
@@ -121,6 +154,24 @@ mod tests {
         let mut s = one_off(dt(2026, 10, 28, 20, 0), dt(2026, 10, 28, 23, 0));
         s.enabled = false;
         assert_eq!(due(&s, &ScheduleRuns::default(), dt(2026, 10, 28, 21, 0)), None);
+    }
+
+    #[test]
+    fn a_due_run_is_reported_once_and_stamped() {
+        let mut settings = crate::settings::default_settings();
+        settings.streamers = vec![crate::api::Streamer {
+            id: 4,
+            site_id: 1,
+            name: "ash".into(),
+            url: "u".into(),
+            enabled: false,
+            options: Default::default(),
+            schedule_runs: Default::default(),
+        }];
+        settings.streamers[0].options.schedule = one_off(dt(2026, 10, 28, 20, 0), dt(2026, 10, 28, 23, 0));
+        let now = dt(2026, 10, 28, 21, 0);
+        assert!(take_due(&mut settings, now, |_| false) == vec![Fired { id: 4, name: "ash".into(), enable: true, changes: true }]);
+        assert!(take_due(&mut settings, now, |_| false).is_empty());
     }
 
     #[test]

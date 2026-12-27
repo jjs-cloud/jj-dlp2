@@ -2,9 +2,9 @@
 
 use crate::api::{CheckPriority, Event, Settings, SiteId, StreamerId, StreamerOptions};
 use crate::filemgr::scan::Root;
-use crate::posts::{Post, PostsConfig, PostsEvent, SiteId as PostSiteId};
+use crate::posts::{PostsBoard, PostsEvent};
 use crate::policy::{Board, PolicyEvent};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard};
 
 /// Most log lines kept for the web UIs.
@@ -49,14 +49,7 @@ pub struct Snapshot {
     pub files_roots: Vec<Root>,
     pub files_known: Vec<(String, String)>,
     pub log: VecDeque<String>,
-    pub posts_hidden: HashSet<PostSiteId>,
-    pub posts_cfg: PostsConfig,
-    pub posts: Vec<Post>,
-    pub posts_checking: HashSet<PostSiteId>,
-    pub posts_checking_accounts: HashSet<(PostSiteId, String)>,
-    pub posts_waiting: HashMap<(PostSiteId, String), String>,
-    pub posts_next_checks: HashMap<PostSiteId, u64>,
-    pub posts_errors: HashMap<(PostSiteId, String), String>,
+    pub posts: PostsBoard,
     pub posts_notices: VecDeque<String>,
 }
 
@@ -120,47 +113,6 @@ impl Snapshot {
             self.posts_notices.pop_front();
         }
     }
-
-    fn apply_posts_event(&mut self, ev: &PostsEvent) {
-        match ev {
-            PostsEvent::Config(cfg) => {
-                let mut visible = cfg.clone();
-                self.posts_hidden = visible.sites.iter().filter(|s| s.is_disabled()).map(|s| s.id).collect();
-                visible.sites.retain(|s| !s.is_disabled());
-                let hidden = &self.posts_hidden;
-                self.posts.retain(|p| !hidden.contains(&p.site_id));
-                self.posts_cfg = visible;
-            }
-            PostsEvent::Library(posts) => {
-                self.posts = posts.iter().filter(|p| !self.posts_hidden.contains(&p.site_id)).cloned().collect();
-            }
-            PostsEvent::Changed(changed) => {
-                for post in changed.iter().filter(|p| !self.posts_hidden.contains(&p.site_id)) {
-                    match self.posts.iter_mut().find(|p| p.id == post.id) {
-                        Some(slot) => *slot = post.clone(),
-                        None => self.posts.push(post.clone()),
-                    }
-                }
-            }
-            PostsEvent::Removed(ids) => {
-                self.posts.retain(|p| !ids.contains(&p.id));
-            }
-            PostsEvent::Status(st) => {
-                self.posts_checking = st.checking.iter().copied().collect();
-                self.posts_checking_accounts = st.checking_accounts.iter().cloned().collect();
-                self.posts_waiting = st.waiting.iter().map(|(sid, name, holder)| ((*sid, name.clone()), holder.clone())).collect();
-                self.posts_next_checks = st.next_checks.iter().copied().collect();
-                self.posts_errors = st
-                    .errors
-                    .iter()
-                    .filter(|e| !self.posts_hidden.contains(&e.site_id))
-                    .map(|e| ((e.site_id, e.name.clone()), e.message.clone()))
-                    .collect();
-            }
-            PostsEvent::Notice(msg) => self.push_notice(msg.clone()),
-            PostsEvent::SiteAdded { .. } => {}
-        }
-    }
 }
 
 /// The snapshot behind a lock, shared by the policy thread and the web threads.
@@ -192,7 +144,8 @@ impl Shared {
                     g.push_log(line, false);
                 }
             }
-            PolicyEvent::Posts(pev) => self.lock().apply_posts_event(pev),
+            PolicyEvent::Posts(PostsEvent::Notice(msg)) => self.lock().push_notice(msg.clone()),
+            PolicyEvent::Posts(pev) => self.lock().posts.apply(pev.clone()),
             // Frequent and not shown here, so the lock is not taken for it.
             PolicyEvent::Output(_) => {}
             _ => self.lock().board.apply(ev),

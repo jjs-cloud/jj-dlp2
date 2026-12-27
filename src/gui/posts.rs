@@ -2,13 +2,14 @@
 
 use super::{prefs, App, Msg};
 use crate::api::{now_secs, CheckEvery, CheckPriority, SiteKey};
-use crate::posts::{device_id_ok, new_device_id, parse_checks, Account, PhotoDownloader, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostLister, Preset, SiteId, VideoDownloader, MIN_INTERVAL_SECS};
-use crate::posts::{DEFAULT_DOWNLOAD_JITTER_SECS, DEFAULT_DOWNLOAD_WAIT_SECS};
+use crate::posts::{device_id_ok, new_device_id, parse_checks, Account, PhotoDownloader, Post, PostSite, PostState, PostsCommand, PostsEvent, PostLister, Preset, SiteId, VideoDownloader, MIN_INTERVAL_SECS};
+pub use crate::posts::AccountKey;
+use crate::posts::{PostsBoard, DEFAULT_DOWNLOAD_JITTER_SECS, DEFAULT_DOWNLOAD_WAIT_SECS};
 use crate::policy::PolicyCommand;
 use iced::widget::scrollable::AbsoluteOffset;
 use iced::widget::text_editor::{Action, Content, Edit};
 use iced::Task;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// Cards shown before "Show more" is pressed, and added by each press.
@@ -23,9 +24,6 @@ pub const NEW_SITE: SiteId = 0;
 pub fn grid_scroll_id() -> iced::widget::Id {
     iced::widget::Id::new("posts-grid")
 }
-
-/// Identifies an account: its site and name.
-pub type AccountKey = (SiteId, String);
 
 /// What the add-account dropdown can point at: an existing site, or a preset that has no site yet.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -333,12 +331,8 @@ impl SiteDraft {
 }
 
 pub struct PostsState {
-    /// The sites and accounts as last reported by the policy layer.
-    pub cfg: PostsConfig,
-    /// The library as last reported by the policy layer.
-    pub posts: Vec<Post>,
-    /// Sites switched off and kept out of the lists above.
-    hidden: HashSet<SiteId>,
+    /// Sites, library and check progress as the policy layer reports them.
+    pub board: PostsBoard,
     pub section: Section,
     pub account: Option<AccountKey>,
     pub search: String,
@@ -353,12 +347,6 @@ pub struct PostsState {
     pub account_settings: Option<AccountKey>,
     /// Unsaved edits of the account settings popup, kept per account.
     pub account_drafts: HashMap<AccountKey, AccountDraft>,
-    pub errors: HashMap<AccountKey, String>,
-    pub checking: HashSet<SiteId>,
-    pub checking_accounts: HashSet<AccountKey>,
-    /// The group that has the website's turn, for each account whose check is waiting for it.
-    pub waiting: HashMap<AccountKey, String>,
-    next_checks: HashMap<SiteId, u64>,
     pub newest_first: bool,
     pub card_w: f32,
     status: Option<(String, u64)>,
@@ -370,9 +358,7 @@ impl PostsState {
     pub fn new() -> Self {
         let prefs = prefs::load_posts();
         PostsState {
-            cfg: PostsConfig::default(),
-            posts: Vec::new(),
-            hidden: HashSet::new(),
+            board: PostsBoard::default(),
             section: Section::Unviewed,
             account: None,
             search: String::new(),
@@ -384,11 +370,6 @@ impl PostsState {
             confirm_remove: None,
             account_settings: None,
             account_drafts: HashMap::new(),
-            errors: HashMap::new(),
-            checking: HashSet::new(),
-            checking_accounts: HashSet::new(),
-            waiting: HashMap::new(),
-            next_checks: HashMap::new(),
             newest_first: prefs.newest_first,
             card_w: prefs.card_w,
             status: None,
@@ -412,7 +393,7 @@ impl PostsState {
     /// Posts in the current section, account and search, in display order.
     pub fn visible(&self) -> Vec<&Post> {
         let q = self.search.trim().to_lowercase();
-        let mut v: Vec<&Post> = self.posts.iter().filter(|p| in_section(p, self.section) && self.account_ok(p) && matches_query(p, &q)).collect();
+        let mut v: Vec<&Post> = self.board.posts.iter().filter(|p| in_section(p, self.section) && self.account_ok(p) && matches_query(p, &q)).collect();
         let dismissed = self.section == Section::Dismissed;
         v.sort_by_key(|p| if dismissed { p.dismissed_since() } else { p.sort_time() });
         if self.newest_first {
@@ -423,7 +404,7 @@ impl PostsState {
 
     /// Posts in `section`, for the account when one is given.
     pub fn count(&self, section: Section, account: Option<(SiteId, &str)>) -> usize {
-        self.posts
+        self.board.posts
             .iter()
             .filter(|p| in_section(p, section) && account.is_none_or(|(sid, n)| p.site_id == sid && p.account.eq_ignore_ascii_case(n)))
             .count()
@@ -440,7 +421,7 @@ impl PostsState {
 
     /// True when every site that has accounts to check is paused.
     pub fn all_paused(&self) -> bool {
-        let mut live = self.cfg.sites.iter().filter(|s| s.has_enabled_accounts()).peekable();
+        let mut live = self.board.cfg.sites.iter().filter(|s| s.has_enabled_accounts()).peekable();
         live.peek().is_some() && live.all(|s| s.paused)
     }
 
@@ -449,13 +430,13 @@ impl PostsState {
         let mut out: Vec<AddOption> = Vec::new();
         for preset in Preset::NAMED.into_iter().filter(|p| !p.is_disabled()) {
             let name = preset.label();
-            let found = self.cfg.sites.iter().find(|s| s.name.trim().eq_ignore_ascii_case(name));
+            let found = self.board.cfg.sites.iter().find(|s| s.name.trim().eq_ignore_ascii_case(name));
             out.push(match found {
                 Some(site) => AddOption { target: AddTarget::Site(site.id), name: site.name.clone() },
                 None => AddOption { target: AddTarget::Template(preset), name: name.to_string() },
             });
         }
-        for site in &self.cfg.sites {
+        for site in &self.board.cfg.sites {
             if !out.iter().any(|o| o.target == AddTarget::Site(site.id)) {
                 out.push(AddOption { target: AddTarget::Site(site.id), name: site.name.clone() });
             }
@@ -496,10 +477,10 @@ impl PostsState {
         if site.paused {
             return Some("paused".to_string());
         }
-        if self.checking.contains(&site.id) {
+        if self.board.checking.contains(&site.id) {
             return Some("checking…".to_string());
         }
-        self.next_checks.get(&site.id).map(|at| format!("{}s", at.saturating_sub(now_secs())))
+        self.board.next_checks.get(&site.id).map(|at| format!("{}s", at.saturating_sub(now_secs())))
     }
 
     /// Applies an editor action to a site's checker or download argument draft.
@@ -527,42 +508,13 @@ impl PostsState {
     fn apply(&mut self, ev: PostsEvent) {
         self.unviewed.set(None);
         match ev {
-            PostsEvent::Config(mut cfg) => {
-                self.hidden = cfg.sites.iter().filter(|s| s.is_disabled()).map(|s| s.id).collect();
-                cfg.sites.retain(|s| !s.is_disabled());
-                let hidden = &self.hidden;
-                self.posts.retain(|p| !hidden.contains(&p.site_id));
-                for site in &cfg.sites {
-                    self.drafts.entry(site.id).or_insert_with(|| SiteDraft::from_site(site));
-                }
-                self.drafts.retain(|id, _| *id == NEW_SITE || cfg.site(*id).is_some());
-                self.account_drafts.retain(|(sid, name), _| cfg.site(*sid).is_some_and(|s| s.accounts.iter().any(|a| a.name == *name)));
-                self.cfg = cfg;
-            }
-            PostsEvent::Library(posts) => self.posts = posts.into_iter().filter(|p| !self.hidden.contains(&p.site_id)).collect(),
-            PostsEvent::Changed(changed) => {
-                for post in changed.into_iter().filter(|p| !self.hidden.contains(&p.site_id)) {
-                    match self.posts.iter_mut().find(|p| p.id == post.id) {
-                        Some(slot) => *slot = post,
-                        None => self.posts.push(post),
-                    }
-                }
-            }
-            PostsEvent::Removed(ids) => self.posts.retain(|p| !ids.contains(&p.id)),
-            PostsEvent::Status(st) => {
-                self.checking = st.checking.into_iter().collect();
-                self.checking_accounts = st.checking_accounts.into_iter().collect();
-                self.waiting = st.waiting.into_iter().map(|(sid, name, holder)| ((sid, name), holder)).collect();
-                self.next_checks = st.next_checks.into_iter().collect();
-                self.errors = st.errors.into_iter().filter(|e| !self.hidden.contains(&e.site_id)).map(|e| ((e.site_id, e.name), e.message)).collect();
-            }
             PostsEvent::Notice(msg) => self.say(msg),
             PostsEvent::SiteAdded { id, name } => {
                 let unsaved = self.drafts.get(&NEW_SITE).is_some_and(|d| d.name.trim().eq_ignore_ascii_case(name.trim()));
                 if unsaved {
                     self.drafts.remove(&NEW_SITE);
                 }
-                if let Some(site) = self.cfg.site(id) {
+                if let Some(site) = self.board.cfg.site(id) {
                     self.drafts.entry(id).or_insert_with(|| SiteDraft::from_site(site));
                 }
                 let wanted = matches!(self.settings_site, Some(AddTarget::Template(p)) if p.label().eq_ignore_ascii_case(name.trim()));
@@ -570,7 +522,24 @@ impl PostsState {
                     self.settings_site = Some(AddTarget::Site(id));
                 }
             }
+            ev => {
+                let sites_changed = matches!(ev, PostsEvent::Config(_));
+                self.board.apply(ev);
+                if sites_changed {
+                    self.follow_sites();
+                }
+            }
         }
+    }
+
+    /// Gives new sites a draft and drops the drafts of sites and accounts that are gone.
+    fn follow_sites(&mut self) {
+        let cfg = &self.board.cfg;
+        for site in &cfg.sites {
+            self.drafts.entry(site.id).or_insert_with(|| SiteDraft::from_site(site));
+        }
+        self.drafts.retain(|id, _| *id == NEW_SITE || cfg.site(*id).is_some());
+        self.account_drafts.retain(|(sid, name), _| cfg.site(*sid).is_some_and(|s| s.accounts.iter().any(|a| a.name == *name)));
     }
 }
 
@@ -674,7 +643,7 @@ pub enum PostsMsg {
 impl App {
     fn posts_out_dir(&self, id: SiteId) -> PathBuf {
         let global = &self.settings.default_output_dir;
-        self.posts.cfg.site(id).map_or_else(|| PathBuf::from(global), |s| s.output_folder(global))
+        self.posts.board.cfg.site(id).map_or_else(|| PathBuf::from(global), |s| s.output_folder(global))
     }
 
     fn posts_send(&self, cmd: PostsCommand) {
@@ -691,7 +660,7 @@ impl App {
 
     /// Marks every opened post viewed.
     pub(super) fn posts_mark_opened_viewed(&self) {
-        let ids: Vec<String> = self.posts.posts.iter().filter(|p| p.opened_at.is_some() && !p.viewed).map(|p| p.id.clone()).collect();
+        let ids: Vec<String> = self.posts.board.posts.iter().filter(|p| p.opened_at.is_some() && !p.viewed).map(|p| p.id.clone()).collect();
         if !ids.is_empty() {
             self.posts_send(PostsCommand::SetViewed { ids, viewed: true });
         }
@@ -734,11 +703,11 @@ impl App {
             PostsMsg::OpenPage(id) => self.posts_send(PostsCommand::OpenPage(id)),
             PostsMsg::OpenProfile(id) => self.posts_send(PostsCommand::OpenProfile(id)),
             PostsMsg::ToggleViewed(id) => {
-                let viewed = self.posts.posts.iter().find(|p| p.id == id).is_some_and(|p| p.viewed || p.opened_at.is_some());
+                let viewed = self.posts.board.posts.iter().find(|p| p.id == id).is_some_and(|p| p.viewed || p.opened_at.is_some());
                 self.posts_send(PostsCommand::SetViewed { ids: vec![id], viewed: !viewed });
             }
             PostsMsg::ToggleStar(id) => {
-                let starred = self.posts.posts.iter().find(|p| p.id == id).is_some_and(|p| p.starred);
+                let starred = self.posts.board.posts.iter().find(|p| p.id == id).is_some_and(|p| p.starred);
                 self.posts_send(PostsCommand::SetStarred { id, starred: !starred });
             }
             PostsMsg::Download(id) => self.posts_send(PostsCommand::Download(id)),
@@ -769,7 +738,7 @@ impl App {
             }
             PostsMsg::PickSettingsSite(AddTarget::Template(preset)) => {
                 let site = PostSite::from_preset(preset);
-                if let Some(found) = self.posts.cfg.sites.iter().find(|s| s.name.trim().eq_ignore_ascii_case(site.name.trim())) {
+                if let Some(found) = self.posts.board.cfg.sites.iter().find(|s| s.name.trim().eq_ignore_ascii_case(site.name.trim())) {
                     self.posts.settings_site = Some(AddTarget::Site(found.id));
                 } else {
                     self.posts.settings_site = Some(AddTarget::Template(preset));
@@ -779,7 +748,7 @@ impl App {
             PostsMsg::PickSettingsSite(target) => self.posts.settings_site = Some(target),
             PostsMsg::SaveSite(id) => self.posts_save_site(id),
             PostsMsg::RevertSite(id) => {
-                if let Some(site) = self.posts.cfg.site(id) {
+                if let Some(site) = self.posts.board.cfg.site(id) {
                     let draft = SiteDraft::from_site(site);
                     self.posts.drafts.insert(id, draft);
                 }
@@ -821,7 +790,7 @@ impl App {
             PostsMsg::CheckAccount(id, name) => self.posts_send(PostsCommand::CheckAccount { site_id: id, name }),
             PostsMsg::AccountSettings(key) => {
                 if let Some((sid, name)) = &key {
-                    let saved = self.posts.cfg.site(*sid).and_then(|s| s.accounts.iter().find(|a| a.name == *name)).map(AccountDraft::from_account);
+                    let saved = self.posts.board.cfg.site(*sid).and_then(|s| s.accounts.iter().find(|a| a.name == *name)).map(AccountDraft::from_account);
                     if let Some(draft) = saved {
                         self.posts.account_drafts.entry((*sid, name.clone())).or_insert(draft);
                     }
@@ -842,7 +811,7 @@ impl App {
                 }
             }
             PostsMsg::RevertAccount(id, name) => {
-                let saved = self.posts.cfg.site(id).and_then(|s| s.accounts.iter().find(|a| a.name == name)).map(AccountDraft::from_account);
+                let saved = self.posts.board.cfg.site(id).and_then(|s| s.accounts.iter().find(|a| a.name == name)).map(AccountDraft::from_account);
                 if let Some(draft) = saved {
                     self.posts.account_drafts.insert((id, name), draft);
                 }
@@ -942,10 +911,10 @@ impl App {
 
     /// Sends a site's draft to the policy layer: adds the unsaved blank site, or updates an existing one.
     fn posts_save_site(&mut self, id: SiteId) {
-        let saved = self.posts.cfg.site(id).cloned().unwrap_or_default();
+        let saved = self.posts.board.cfg.site(id).cloned().unwrap_or_default();
         let topic = self.settings.notifications.ntfy_topic.as_str();
         let Some(site) = self.posts.drafts.get(&id).filter(|d| d.ntfy_ok(topic)).and_then(|d| d.build(&saved)) else { return };
-        if self.posts.cfg.sites.iter().any(|s| s.id != id && s.name.trim().eq_ignore_ascii_case(&site.name)) {
+        if self.posts.board.cfg.sites.iter().any(|s| s.id != id && s.name.trim().eq_ignore_ascii_case(&site.name)) {
             self.posts.say(format!("A site named {} already exists", site.name));
             return;
         }
@@ -958,7 +927,7 @@ impl App {
         let Some(choice) = self.posts.add_choice() else { return };
         let add_name = &self.posts.add_name;
         let rejected = match choice.target {
-            AddTarget::Site(id) => self.posts.cfg.site(id).filter(|s| s.account_from_input(add_name).is_none()).map(|s| s.input_error(add_name)),
+            AddTarget::Site(id) => self.posts.board.cfg.site(id).filter(|s| s.account_from_input(add_name).is_none()).map(|s| s.input_error(add_name)),
             AddTarget::Template(preset) => {
                 let site = PostSite::from_preset(preset);
                 site.account_from_input(add_name).is_none().then(|| site.input_error(add_name))
@@ -1029,9 +998,9 @@ mod tests {
         let a = Post { id: "a".into(), ..Default::default() };
         st.apply(PostsEvent::Library(vec![a.clone()]));
         st.apply(PostsEvent::Changed(vec![Post { starred: true, ..a }, Post { id: "b".into(), ..Default::default() }]));
-        assert_eq!(st.posts.len(), 2);
-        assert!(st.posts[0].starred);
+        assert_eq!(st.board.posts.len(), 2);
+        assert!(st.board.posts[0].starred);
         st.apply(PostsEvent::Removed(vec!["a".into()]));
-        assert_eq!(st.posts.len(), 1);
+        assert_eq!(st.board.posts.len(), 1);
     }
 }

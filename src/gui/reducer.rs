@@ -17,7 +17,7 @@ impl App {
             "tab={:?}/{:?} posts={} shown={} files_rows={} procs={} log_lines={} streamers={} size={}x{} minimized={}",
             self.tab,
             self.log_panel.tab,
-            self.posts.posts.len(),
+            self.posts.board.posts.len(),
             self.posts.shown,
             self.files.rows.len(),
             self.processes.len(),

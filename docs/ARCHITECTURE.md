@@ -110,7 +110,17 @@ The test looks at `crate::` paths outside test modules. It cannot see `super::` 
 
 ## Read model
 
-`policy::Board` holds what the policy layer reports about streamers and sites (status, checks, chips, live times). Both front ends keep one and pass it every `PolicyEvent`. A new kind of live state goes there, not into `App` or the web `Snapshot`.
+`policy::Board` holds what the policy layer reports about streamers and sites (status, checks, chips, live times). `posts::PostsBoard` does the same for Posts (sites, library, check progress). Both front ends keep one of each and pass it the events. A new kind of reported state goes there, not into `App` or the web `Snapshot`.
+
+## Rules without side effects
+
+Decisions are kept apart from the code that acts on them, so they can be tested without the policy loop:
+
+- `policy/admission.rs`: who may record under the priority order and limit, and whether that starts or stops a recording.
+- `policy/schedule.rs` `take_due`: which schedules have come due.
+- `policy/parts_state.rs` `next_part`: which part number a starting recorder writes.
+
+`on_recording.rs` and `on_parts.rs` call them and then act.
 
 ## Settings edits
 

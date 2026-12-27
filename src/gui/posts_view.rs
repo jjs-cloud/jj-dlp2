@@ -196,7 +196,7 @@ impl App {
         let counted = if matches!(p.section, Section::Viewed | Section::Starred) { p.section } else { Section::Unviewed };
         nav = nav.push(Space::new().height(8)).push(self.section_title(s, "ACCOUNTS"));
         nav = nav.push(nav_item(s, "All accounts".into(), p.count(counted, None), acct.is_none(), None, None, PostsMsg::SetAccount(None)));
-        for site in &p.cfg.sites {
+        for site in &p.board.cfg.sites {
             if !site.accounts.is_empty() {
                 let name = clip(&site.name, 16);
                 let title = match p.site_countdown(site) {
@@ -207,14 +207,14 @@ impl App {
             }
             for a in &site.accounts {
                 let key = (site.id, a.name.clone());
-                let caution = if p.errors.contains_key(&key) { "⚠ " } else { "" };
+                let caution = if p.board.errors.contains_key(&key) { "⚠ " } else { "" };
                 let mark = format!("{caution}{}", if site.paused { "⏸" } else { "" });
                 let off = if a.enabled { "" } else { " (off)" };
                 let label = format!("{mark}{}{off}", clip(&a.name, 14));
                 let selected = p.account.as_ref().is_some_and(|(sid, n)| *sid == site.id && n.eq_ignore_ascii_case(&a.name));
                 let shown = p.count(counted, Some((site.id, a.name.as_str())));
-                let pulse = (self.appearance.outline_posts && p.checking_accounts.contains(&key)).then(|| self.pulse());
-                let waiting = p.waiting.contains_key(&key).then(|| self.pulse());
+                let pulse = (self.appearance.outline_posts && p.board.checking_accounts.contains(&key)).then(|| self.pulse());
+                let waiting = p.board.waiting.contains_key(&key).then(|| self.pulse());
                 let tile = nav_item(s, label, shown, selected, pulse, waiting, PostsMsg::SetAccount(Some(key.clone())));
                 nav = nav.push(row![refresh_btn(s, key, a.enabled), tile].spacing(4).width(Length::Fill).align_y(Alignment::Center));
             }
@@ -254,7 +254,7 @@ impl App {
 
     /// The popup with one account's settings, over a dimmed page.
     pub(super) fn account_settings_window(&self, s: Skin, key: &AccountKey) -> Element<'_, Msg> {
-        let found = self.posts.cfg.site(key.0).and_then(|site| site.accounts.iter().find(|a| a.name == key.1).map(|a| (site, a)));
+        let found = self.posts.board.cfg.site(key.0).and_then(|site| site.accounts.iter().find(|a| a.name == key.1).map(|a| (site, a)));
         let body: Element<'_, Msg> = match found {
             Some((site, a)) => {
                 let (sid, name) = (key.0, key.1.clone());
@@ -274,7 +274,7 @@ impl App {
                     .width(Length::Fill),
                 ]
                 .spacing(2);
-                if let Some(holder) = self.posts.waiting.get(&(sid, name.clone())) {
+                if let Some(holder) = self.posts.board.waiting.get(&(sid, name.clone())) {
                     priority = priority.push(iced::widget::text(format!("warning: waiting on {holder}")).font(s.font).size(12).color(s.danger));
                 }
                 let on_off = |on: bool| if on { "On" } else { "Off" };
@@ -355,7 +355,7 @@ impl App {
             );
         }
         let mut col = Column::new().spacing(10).push(bar);
-        let mut errors: Vec<(&(posts::SiteId, String), &String)> = p.errors.iter().collect();
+        let mut errors: Vec<(&(posts::SiteId, String), &String)> = p.board.errors.iter().collect();
         errors.sort();
         for ((_, name), e) in errors {
             col = col.push(warn_text(&s, format!("⚠ {name}: {}", clip(e, 200))));
@@ -422,7 +422,7 @@ impl App {
         let choices = p.add_options();
         let selected = p.add_choice();
         let can_add = selected.is_some() && !p.add_name.trim().is_empty();
-        let pulsing = selected.is_some() && p.cfg.sites.iter().all(|x| x.accounts.is_empty());
+        let pulsing = selected.is_some() && p.board.cfg.sites.iter().all(|x| x.accounts.is_empty());
         let (calm, pulse) = (skin::input(s), skin::input_pulse(s, self.pulse()));
         let hint = if selected.as_ref().is_some_and(|c| c.name.trim().eq_ignore_ascii_case(Preset::Instagram.label())) {
             "Instagram is temporarily disabled."
@@ -450,7 +450,7 @@ impl App {
 
     fn posts_empty(&self, s: Skin) -> Element<'_, Msg> {
         let p = &self.posts;
-        if p.cfg.sites.iter().all(|x| x.accounts.is_empty()) {
+        if p.board.cfg.sites.iter().all(|x| x.accounts.is_empty()) {
             return muted(&s, "No accounts yet. Pick a site and add a username below.").into();
         }
         let text = match p.section {
@@ -532,7 +532,7 @@ impl App {
             .style(|_, _| button::Style::default());
 
         let ago = fmt_ago(self.now.saturating_sub(post.sort_time()));
-        let site_icon = self.posts.cfg.sites.iter().find(|x| x.id == post.site_id).and_then(|x| site_icon(&x.site_key));
+        let site_icon = self.posts.board.cfg.sites.iter().find(|x| x.id == post.site_id).and_then(|x| site_icon(&x.site_key));
         let has_hq = !(post.photo || !post.url.to_ascii_lowercase().contains("tiktok.com"));
         let room = name_room(iw, has_hq);
         let shown = clip_wide(&post.account, (room / NAME_CHAR_W) as usize);
@@ -643,7 +643,7 @@ impl App {
                 }
             }
             Some(AddTarget::Site(id)) => {
-                if let (Some(site), Some(d)) = (p.cfg.site(id), p.drafts.get(&id)) {
+                if let (Some(site), Some(d)) = (p.board.cfg.site(id), p.drafts.get(&id)) {
                     col = col.push(self.post_site_editor(s, id, Some(site), d));
                 }
             }

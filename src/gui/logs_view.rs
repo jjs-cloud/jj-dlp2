@@ -30,16 +30,16 @@ impl App {
 
     fn logs_list(&self, s: Skin) -> Element<'_, Msg> {
         let mut col = Column::new().spacing(12).padding(Padding { right: 10.0, ..Padding::ZERO });
-        if self.settings.sites.is_empty() && self.posts.cfg.sites.is_empty() {
+        if self.settings.sites.is_empty() && self.posts.board.cfg.sites.is_empty() {
             col = col.push(muted(&s, "Add a streamer on the Livestreams tab, or an account on the Posts tab, to see their logs."));
         }
         for site in &self.settings.sites {
             col = col.push(self.logs_site(s, site));
         }
-        if !self.posts.cfg.sites.is_empty() {
+        if !self.posts.board.cfg.sites.is_empty() {
             col = col.push(self.section_title(s, "POSTS"));
         }
-        for site in &self.posts.cfg.sites {
+        for site in &self.posts.board.cfg.sites {
             col = col.push(self.logs_post_site(s, site));
         }
         let heads = row![

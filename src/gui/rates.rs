@@ -29,7 +29,7 @@ impl App {
                 }
             }
         }
-        for site in &self.posts.cfg.sites {
+        for site in &self.posts.board.cfg.sites {
             if !site.accounts.iter().any(|a| a.enabled) {
                 continue;
             }

@@ -64,7 +64,7 @@ fn make_id(root: usize, rel: &Path) -> String {
 pub fn list_json(shared: &Shared) -> Value {
     let (roots, known, hidden) = {
         let snap = shared.lock();
-        (snap.files_roots.clone(), snap.files_known.clone(), crate::posts::post_files(&snap.posts))
+        (snap.files_roots.clone(), snap.files_known.clone(), crate::posts::post_files(&snap.posts.posts))
     };
     let stored = owners::snapshot();
     let (running, job_rows) = {

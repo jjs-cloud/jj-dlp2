@@ -351,11 +351,11 @@ impl App {
 
     fn notify_posts(&self, s: Skin) -> Element<'_, Msg> {
         let p = &self.posts;
-        if p.cfg.sites.is_empty() {
+        if p.board.cfg.sites.is_empty() {
             return muted(&s, "Add a site in Settings > Posts to edit its notifications.").into();
         }
-        let site = self.notify_post_site.and_then(|id| p.cfg.site(id)).unwrap_or(&p.cfg.sites[0]);
-        let choices: Vec<SiteChoice> = p.cfg.sites.iter().map(|x| SiteChoice { id: x.id, name: x.name.clone() }).collect();
+        let site = self.notify_post_site.and_then(|id| p.board.cfg.site(id)).unwrap_or(&p.board.cfg.sites[0]);
+        let choices: Vec<SiteChoice> = p.board.cfg.sites.iter().map(|x| SiteChoice { id: x.id, name: x.name.clone() }).collect();
         let selected = Some(SiteChoice { id: site.id, name: site.name.clone() });
         let picker = pick_list(choices, selected, |c: SiteChoice| Msg::PickNotifyPostSite(c.id))
             .padding(8)

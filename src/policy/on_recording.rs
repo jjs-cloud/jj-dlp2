@@ -1,5 +1,6 @@
 //! Decides which streamers record: priority, delays, schedules, skips, quick checks and quality upgrades.
 
+use super::admission::{Action, Admission};
 use super::*;
 
 impl Policy {
@@ -100,39 +101,24 @@ impl Policy {
         std::path::absolute(&dir).unwrap_or(dir)
     }
 
-    /// Streamers that want a recording slot: enabled ones recording now, or live and past any intro delay.
-    pub(super) fn wanting(&self) -> HashSet<StreamerId> {
-        let now = now_secs();
-        let wants = |s: &&Streamer| {
-            let st = self.statuses.get(&s.id).copied().unwrap_or_default();
-            s.enabled && (st.recording || (st.live && decision::decide(s, self.live.span_start(s.id), now) == Decision::Record))
-        };
-        self.settings.streamers.iter().filter(wants).map(|s| s.id).collect()
-    }
-
-    /// The streamers among `wanting` that the priority order and recording limit allow to record.
-    pub(super) fn admitted(&self, wanting: &HashSet<StreamerId>) -> HashSet<StreamerId> {
-        let order: Vec<priority::Ranked> = self.settings.streamers.iter().map(|s| (s.id, s.options.always_record)).collect();
-        priority::admitted(&order, wanting, self.settings.max_recordings)
+    /// The recording rules applied to the state as it is now.
+    fn admission(&self) -> Admission<'_, impl Fn(StreamerId) -> Option<u64> + '_> {
+        Admission {
+            settings: &self.settings,
+            statuses: &self.statuses,
+            live_since: |id| self.live.span_start(id),
+            now: now_secs(),
+        }
     }
 
     /// Names of the streamers recording now that the priority order no longer lets record, other than `id`.
     pub(super) fn evicted_by(&self, id: StreamerId) -> Vec<String> {
-        let wanting = self.wanting();
-        let admitted = self.admitted(&wanting);
-        let recording = |s: &Streamer| self.statuses.get(&s.id).is_some_and(|st| st.recording);
-        let out = |s: &&Streamer| s.id != id && wanting.contains(&s.id) && !admitted.contains(&s.id) && recording(s);
-        self.settings.streamers.iter().filter(out).map(|s| s.name.clone()).collect()
+        self.admission().evicted_by(id)
     }
 
     /// The recording decision for a streamer right now.
     pub(super) fn decision_for(&self, streamer: &Streamer) -> Decision {
-        let base = decision::decide(streamer, self.live.span_start(streamer.id), now_secs());
-        let wanting = self.wanting();
-        if base != Decision::Record || !wanting.contains(&streamer.id) || self.admitted(&wanting).contains(&streamer.id) {
-            return base;
-        }
-        Decision::NotRecording(notify::NotRecordingReason::LowerPriority)
+        self.admission().decision_for(streamer)
     }
 
     /// Applies the recording decision to a streamer, then to the others it affects: recordings the priority order now stops and streamers waiting for a slot.
@@ -167,14 +153,13 @@ impl Policy {
         let Some(streamer) = self.settings.streamers.iter().find(|s| s.id == id).cloned() else { return };
         let status = self.statuses.get(&id).copied().unwrap_or_default();
         let decision = self.decision_for(&streamer);
-        let delayed = matches!(decision, Decision::NotRecording(reason) if reason.defers_notice());
-        let was_waiting = if status.live && !status.recording && delayed {
+        let was_waiting = if admission::holds_back(decision, status) {
             !self.waiting.insert(id)
         } else {
             self.waiting.remove(&id)
         };
-        match decision {
-            Decision::Record if status.live && !status.recording => {
+        match admission::action(decision, status) {
+            Action::Start => {
                 if was_waiting && self.notifier.gate.take_deferred(id) {
                     self.notifier.gate.clear_sent(id, Kind::Live);
                     self.notify_event(id, Kind::Live, 0);
@@ -182,7 +167,7 @@ impl Policy {
                 self.prepare_part(id);
                 self.engine.send(Command::StartRecording { id });
             }
-            Decision::NotRecording(reason) if status.recording && !reason.only_delays_start() => {
+            Action::Stop(reason) => {
                 if reason == notify::NotRecordingReason::LowerPriority && self.evictions.first_stop(id) {
                     self.log(format!("Priority: stopped {} (lower priority)", streamer.name));
                 }
@@ -190,7 +175,7 @@ impl Policy {
                 self.parts.splitter.cancel(id);
                 self.engine.send(Command::StopRecording { id });
             }
-            _ => {}
+            Action::Leave => {}
         }
     }
 
@@ -213,37 +198,20 @@ impl Policy {
     /// Applies every schedule start or end that has come due.
     pub(super) fn run_schedules(&mut self) {
         let now = chrono::Local::now().naive_local();
-        let mut changed = Vec::new();
-        for i in 0..self.settings.streamers.len() {
-            let site_id = self.settings.streamers[i].site_id;
-            if self.settings.sites.iter().any(|s| s.id == site_id && s.is_disabled()) {
-                continue;
-            }
-            let st = &mut self.settings.streamers[i];
-            let Some(due) = schedule::due(&st.options.schedule, &st.schedule_runs, now) else {
-                continue;
-            };
-            if due.stamp_enable {
-                st.schedule_runs.last_enable = Some(now);
-            }
-            if due.stamp_disable {
-                st.schedule_runs.last_disable = Some(now);
-            }
-            let (id, was, name) = (st.id, st.enabled, st.name.clone());
-            let want = due.edge == schedule::Edge::Enable;
-            if was != want {
-                self.apply_enabled(id, want);
-                self.log(format!("Schedule: {} {name}", if want { "enabled" } else { "disabled" }));
-            }
-            changed.push(id);
-        }
-        if changed.is_empty() {
+        let fired = schedule::take_due(&mut self.settings, now, |site| site.is_disabled());
+        if fired.is_empty() {
             return;
+        }
+        for f in &fired {
+            if f.changes {
+                self.apply_enabled(f.id, f.enable);
+                self.log(format!("Schedule: {} {}", if f.enable { "enabled" } else { "disabled" }, f.name));
+            }
         }
         self.save();
         self.emit_settings();
-        for id in changed {
-            self.reconcile(id);
+        for f in fired {
+            self.reconcile(f.id);
         }
     }
 

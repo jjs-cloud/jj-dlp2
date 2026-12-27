@@ -3,7 +3,7 @@
 use super::gallerydl;
 use super::runner::{self, CycleReport, DownloadOutcome, PhotoFile};
 use super::store;
-use super::{key_for_name, photo_id, photo_title, AccountError, LogTarget, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostsMsg, PostsOutput, PostsSink, PostsStatus, Preset, SiteId};
+use super::{key_for_name, photo_id, photo_title, AccountError, AccountKey, LogTarget, Post, PostSite, PostState, PostsCommand, PostsConfig, PostsEvent, PostsMsg, PostsOutput, PostsSink, PostsStatus, Preset, SiteId};
 use crate::api::{now_secs, CheckGroup, CheckPriority, GlobalNotify, Players, DEFAULT_NOTIFY_TIMEOUT_SECS};
 use crate::filemgr::ops::{self, DeleteMode};
 use crate::filemgr::player;
@@ -24,7 +24,6 @@ const ERROR_SHOW_SECS: u64 = 10;
 /// Shortest time between saves of the config and library files.
 const SAVE_EVERY: Duration = Duration::from_secs(1);
 
-type AccountKey = (SiteId, String);
 
 pub struct PostsMonitor {
     cfg: PostsConfig,

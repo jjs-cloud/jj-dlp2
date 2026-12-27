@@ -417,10 +417,10 @@ impl App {
     fn files_player_command(&self, path: &Path) -> String {
         let global = &self.settings.players;
         let key = path_key(path);
-        let post = self.posts.posts.iter().find(|p| p.file.as_deref().is_some_and(|f| path_key(Path::new(f)) == key));
+        let post = self.posts.board.posts.iter().find(|p| p.file.as_deref().is_some_and(|f| path_key(Path::new(f)) == key));
         if let Some(post) = post {
             let kind = if post.photo { Kind::Image } else { Kind::Video };
-            let (video, image) = self.posts.cfg.site(post.site_id).map_or(("", ""), |s| (s.player_path.as_str(), s.image_player.as_str()));
+            let (video, image) = self.posts.board.cfg.site(post.site_id).map_or(("", ""), |s| (s.player_path.as_str(), s.image_player.as_str()));
             return player::choose(kind, video, image, global);
         }
         let Some(kind) = Kind::of(path) else { return String::new() };
@@ -519,7 +519,7 @@ impl App {
                 let now = Instant::now();
                 let mut files = std::mem::take(&mut res.files);
                 if self.files.hide_posts {
-                    let hidden = crate::posts::post_files(&self.posts.posts);
+                    let hidden = crate::posts::post_files(&self.posts.board.posts);
                     files.retain(|s| !hidden.hides(&s.path));
                 }
                 let f = &mut self.files;

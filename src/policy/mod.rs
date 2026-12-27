@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
 
+mod admission;
 mod board;
 mod catalog;
 mod decision;
@@ -30,6 +31,7 @@ mod on_recording;
 mod chips;
 mod evictions;
 mod notifier;
+mod output_queue;
 mod job_channels;
 mod parts_state;
 mod priority;
@@ -50,6 +52,8 @@ use crate::{layout, netinfo, notify, outpath, partname, password, posts, uilog};
 use crate::sites::{new_site, Preset};
 pub use web_host::{EventObserver, WebFactory, WebHost};
 pub use board::Board;
+pub use output_queue::OutputBatch;
+use output_queue::OutputQueue;
 use decision::Decision;
 use files::{FileTracker, Thresholds};
 pub use files::RecordingFile;
@@ -173,8 +177,8 @@ pub enum PolicyEvent {
     Stalls(HashMap<StreamerId, u32>),
     /// Streamer id to its interrupt and error counts; streamers with no showing chip are absent.
     Warnings(HashMap<StreamerId, Warnings>),
-    /// New output lines per recording, oldest first; batched, and sent only for sites with output on.
-    Output(HashMap<RecorderId, Vec<String>>),
+    /// New output lines, batched and sent only for sites with output on; dropped while too many wait.
+    Output(OutputBatch),
     /// A state change of the Posts monitor.
     Posts(posts::PostsEvent),
     /// What the web UI server is doing; sent when it changes.
@@ -276,6 +280,7 @@ struct Policy {
     live: LiveTracker,
     engine: EngineClient,
     events: UnboundedSender<PolicyEvent>,
+    output_queue: OutputQueue,
     updater: Updater,
     files: FileTracker,
     chips: Chips,
@@ -340,6 +345,7 @@ impl Policy {
             live,
             engine,
             events,
+            output_queue: OutputQueue::default(),
             updater: Updater::new(update::load_config(), upd_tx),
             files: FileTracker::default(),
             chips: Chips::default(),

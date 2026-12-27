@@ -1,6 +1,6 @@
 //! Numbered parts of a recording: splits, restarts and renaming the first part.
 
-use super::parts_state::OldPart;
+use super::parts_state::{next_part, OldPart};
 use super::*;
 
 impl Policy {
@@ -54,23 +54,10 @@ impl Policy {
         let opts = &streamer.options;
         let continuing =
             opts.effective_auto_suffix(site) || opts.effective_split_minutes(site).is_some() || opts.intro_split_minutes().is_some();
-        let part = match self.live.part(id).cloned() {
-            None => {
-                self.live.set_part(id, PartRecord { span, part: 1, file: None, unused: false, pending_one: None });
-                1
-            }
-            Some(rec) if rec.unused => {
-                self.live.set_part(id, PartRecord { unused: false, ..rec.clone() });
-                rec.part
-            }
-            Some(rec) if continuing => {
-                let next = rec.part + 1;
-                let pending_one = rec.file.or(rec.pending_one);
-                self.live.set_part(id, PartRecord { span, part: next, file: None, unused: false, pending_one });
-                next
-            }
-            Some(rec) => rec.part,
-        };
+        let (part, record) = next_part(self.live.part(id), span, continuing);
+        if let Some(record) = record {
+            self.live.set_part(id, record);
+        }
         self.send_part_override(id, part);
         self.flush_live();
     }

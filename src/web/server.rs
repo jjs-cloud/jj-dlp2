@@ -312,7 +312,7 @@ fn handle(mut req: Request, ctx: &Ctx) {
             let id = percent_decode(raw_id);
             let path = {
                 let snap = ctx.shared.lock();
-                snap.posts.iter().find(|post| post.id == id).map(Post::thumb_path)
+                snap.posts.posts.iter().find(|post| post.id == id).map(Post::thumb_path)
             };
             let Some(thumb) = path.filter(|f| f.is_file()) else {
                 return send(req, 404, b"thumbnail not found".to_vec(), "text/plain", &[]);
@@ -344,7 +344,7 @@ fn handle(mut req: Request, ctx: &Ctx) {
 /// The saved file of a post, if it exists.
 fn post_file(shared: &Shared, id: &str) -> Option<PathBuf> {
     let snap = shared.lock();
-    snap.posts.iter().find(|post| post.id == id).and_then(|post| post.file.clone()).map(PathBuf::from).filter(|f| f.is_file())
+    snap.posts.posts.iter().find(|post| post.id == id).and_then(|post| post.file.clone()).map(PathBuf::from).filter(|f| f.is_file())
 }
 
 /// Answers a play-info request: how the player should play the file, found with ffprobe.
@@ -655,7 +655,7 @@ fn http_url_or_empty(url: &str) -> &str {
 /// Full Posts status snapshot in the shape the Svelte GUI consumes.
 /// One post as the web page reads it.
 fn post_json(snap: &super::state::Snapshot, p: &Post) -> Value {
-    let site = snap.posts_cfg.site(p.site_id);
+    let site = snap.posts.cfg.site(p.site_id);
     let has_media = p.file.as_ref().is_some_and(|f| Path::new(f).is_file());
     let has_thumb = p.has_thumb && p.thumb_path().is_file();
     json!({
@@ -690,6 +690,7 @@ fn posts_dismissed_json(shared: &Shared) -> Value {
     let snap = shared.lock();
     let posts: Vec<Value> = snap
         .posts
+        .posts
         .iter()
         .filter(|p| p.state == PostState::Removed)
         .map(|p| {
@@ -707,11 +708,11 @@ fn posts_status_json(shared: &Shared) -> Value {
     let log_match = Matcher::new(&prefs::load_log_words());
     let snap = shared.lock();
     let now = now_secs();
-    let mut live_sites = snap.posts_cfg.sites.iter().filter(|s| s.has_enabled_accounts()).peekable();
+    let mut live_sites = snap.posts.cfg.sites.iter().filter(|s| s.has_enabled_accounts()).peekable();
     let all_paused = live_sites.peek().is_some() && live_sites.all(|s| s.paused);
 
     let sites: Vec<Value> = snap
-        .posts_cfg
+        .posts.cfg
         .sites
         .iter()
         .map(|site| {
@@ -727,9 +728,9 @@ fn posts_status_json(shared: &Shared) -> Value {
                         "baselined": a.baselined,
                         "priority": a.priority.to_string(),
                         "tikwm": a.tikwm,
-                        "checking": snap.posts_checking_accounts.contains(&key),
-                        "waiting_holder": snap.posts_waiting.get(&key),
-                        "error": snap.posts_errors.get(&key),
+                        "checking": snap.posts.checking_accounts.contains(&key),
+                        "waiting_holder": snap.posts.waiting.get(&key),
+                        "error": snap.posts.errors.get(&key),
                     })
                 })
                 .collect();
@@ -739,8 +740,8 @@ fn posts_status_json(shared: &Shared) -> Value {
                 "site_key": site.site_key,
                 "paused": site.paused,
                 "use_tikwm": site.use_tikwm,
-                "checking": snap.posts_checking.contains(&site.id),
-                "next_check_at": snap.posts_next_checks.get(&site.id),
+                "checking": snap.posts.checking.contains(&site.id),
+                "next_check_at": snap.posts.next_checks.get(&site.id),
                 "intervals": {
                     "Highest": site.interval_for(CheckPriority::Highest),
                     "High": site.interval_for(CheckPriority::High),
@@ -758,7 +759,7 @@ fn posts_status_json(shared: &Shared) -> Value {
     for preset in Preset::NAMED.into_iter().filter(|p| !p.is_disabled()) {
         let name = preset.label();
         let slug = preset.site_key().map(|k| k.slug()).unwrap_or("");
-        if let Some(site) = snap.posts_cfg.sites.iter().find(|s| s.name.trim().eq_ignore_ascii_case(name)) {
+        if let Some(site) = snap.posts.cfg.sites.iter().find(|s| s.name.trim().eq_ignore_ascii_case(name)) {
             seen_site_ids.insert(site.id);
             add_options.push(json!({
                 "kind": "site",
@@ -775,7 +776,7 @@ fn posts_status_json(shared: &Shared) -> Value {
             }));
         }
     }
-    for site in &snap.posts_cfg.sites {
+    for site in &snap.posts.cfg.sites {
         if !seen_site_ids.contains(&site.id) {
             add_options.push(json!({
                 "kind": "site",
@@ -786,9 +787,9 @@ fn posts_status_json(shared: &Shared) -> Value {
         }
     }
 
-    let posts: Vec<Value> = snap.posts.iter().filter(|p| p.state != PostState::Removed).map(|p| post_json(&snap, p)).collect();
+    let posts: Vec<Value> = snap.posts.posts.iter().filter(|p| p.state != PostState::Removed).map(|p| post_json(&snap, p)).collect();
     let mut counts: std::collections::BTreeMap<(crate::posts::SiteId, &str), usize> = std::collections::BTreeMap::new();
-    for p in snap.posts.iter().filter(|p| p.state == PostState::Removed) {
+    for p in snap.posts.posts.iter().filter(|p| p.state == PostState::Removed) {
         *counts.entry((p.site_id, p.account.as_str())).or_default() += 1;
     }
     let dismissed: Vec<Value> = counts.into_iter().map(|((site_id, account), count)| json!({ "site_id": site_id, "account": account, "count": count })).collect();
@@ -838,7 +839,7 @@ fn posts_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionEr
 
     // Named before the command is sent, because a delete clears the post's file name.
     let target = get_str("id").map(|id| {
-        ctx.shared.lock().posts.iter().find(|p| p.id == id).map_or_else(|| id.clone(), Post::log_label)
+        ctx.shared.lock().posts.posts.iter().find(|p| p.id == id).map_or_else(|| id.clone(), Post::log_label)
     });
     let message = match action {
         "check_now" => {

@@ -164,7 +164,9 @@ impl Policy {
     pub(super) fn flush_output(&mut self) {
         if !self.recorders.pending_output.is_empty() {
             let output = std::mem::take(&mut self.recorders.pending_output);
-            self.emit(PolicyEvent::Output(output));
+            if let Some(batch) = self.output_queue.admit(output) {
+                self.emit(PolicyEvent::Output(batch));
+            }
         }
     }
 

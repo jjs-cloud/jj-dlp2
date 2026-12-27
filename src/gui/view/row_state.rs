@@ -60,11 +60,11 @@ impl App {
             || crate::settings::load_problem().is_some()
             || crate::posts::load_problem().is_some()
             || self.monitor_alert()
-            || (self.appearance.outline_posts && self.tab == Tab::Posts && !p.checking_accounts.is_empty())
+            || (self.appearance.outline_posts && self.tab == Tab::Posts && !p.board.checking_accounts.is_empty())
             || (self.appearance.outline_streamers && self.tab == Tab::Livestreams && !self.board.checking.is_empty())
             || (self.tab == Tab::Livestreams && !self.board.waiting.is_empty())
-            || (self.tab == Tab::Posts && !p.waiting.is_empty())
-            || (p.add_choice().is_some() && p.cfg.sites.iter().all(|x| x.accounts.is_empty()))
+            || (self.tab == Tab::Posts && !p.board.waiting.is_empty())
+            || (p.add_choice().is_some() && p.board.cfg.sites.iter().all(|x| x.accounts.is_empty()))
             || (self.tab == Tab::Livestreams && self.settings.streamers.is_empty())
     }
 
