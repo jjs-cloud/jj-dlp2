@@ -26,8 +26,6 @@ pub use matcher::Matcher;
 
 use crate::api::*;
 use crate::disabled::SettingsSwitch;
-use crate::settings;
-use crate::{logfile, template};
 use checker::{CheckReport, LiveEntry, SiteSnapshot, SiteWorker, Slot};
 use diagnose::Problem;
 #[cfg(windows)]

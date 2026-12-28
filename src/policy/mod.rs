@@ -19,7 +19,7 @@ use tokio::sync::oneshot;
 mod board;
 pub mod logtail;
 use crate::livestreams::{
-    admission, catalog, check_rules, decision, evictions, files, gql, live, parts_state, priority, probe, quality, quick,
+    admission, catalog, check_rules, decision, evictions, files, gql, live, parts_state, probe, quality, quick,
     restarts, schedule, segments, stalls, warnings,
 };
 mod on_background;
@@ -56,7 +56,7 @@ use updater::{UpdateMsg, Updater};
 use web_server::WebServer;
 use recorder_state::RecorderTracking;
 use restarts::{Change, RestartTracker};
-use segments::{Splitter, Step};
+use segments::Step;
 use stalls::{Restart, StallState};
 use update::UpdateConfig;
 pub use warnings::Warnings;

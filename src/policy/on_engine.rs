@@ -153,7 +153,6 @@ impl Policy {
     }
 
     pub(super) fn on_process_update(&mut self, p: &ProcessInfo) {
-        let now = Instant::now();
         if p.state == RecorderState::Stopping && !self.parts.retiring.contains(&p.id) {
             self.chips.restarts.stopping(p.streamer_id);
         }

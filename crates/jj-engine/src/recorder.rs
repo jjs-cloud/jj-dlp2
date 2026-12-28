@@ -341,7 +341,7 @@ fn force_kill(pid: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::Site;
+    use crate::sites::{new_site, Preset};
 
     #[tokio::test]
     async fn logs_only_newline_ended_lines() {
@@ -358,7 +358,7 @@ mod tests {
 
     #[tokio::test]
     async fn matches_add_up_behind_one_report() {
-        let mut site = Site::default();
+        let mut site = new_site(Preset::Twitch);
         site.warnings.error_patterns = "boom".into();
         site.warnings.warn_errors = true;
         let output = OutputTail::default();
