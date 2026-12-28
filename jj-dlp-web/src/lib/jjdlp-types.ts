@@ -213,9 +213,3 @@ export interface FilesListPayload {
   files: FileItem[];
   jobs: FileJob[];
 }
-
-/** What the active feed slide tells the viewer about pinch zoom. */
-export interface ZoomView {
-  hidden: boolean;
-  locked: boolean;
-}

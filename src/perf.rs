@@ -23,7 +23,7 @@ pub fn enabled() -> bool {
 /// Appends one timestamped line to perf.log.
 pub fn note(text: &str) {
     if enabled() {
-        let line = format!("{}  {text}\n", crate::engine::logfile::stamp());
+        let line = format!("{}  {text}\n", crate::logfile::stamp());
         persist::append_line(settings::config_dir().join("perf.log"), line, u64::MAX, persist::Over::Empty);
     }
 }

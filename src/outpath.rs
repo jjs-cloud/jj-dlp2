@@ -1,7 +1,7 @@
 //! Recording output paths: the sidecar override sent to the engine, ffmpeg's output argument, and path comparison.
 
 use crate::api::StreamerId;
-use crate::engine::template::tokenize;
+use crate::template::tokenize;
 use crate::{layout, partname, settings};
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};

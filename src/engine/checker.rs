@@ -1,6 +1,7 @@
 //! Per-site checker: runs yt-dlp for all of a site's URLs and detects live streams.
 
-use super::{broadcast, diagnose, exepath, hide_window, logfile, plugins, template, Internal};
+use super::{broadcast, diagnose, exepath, hide_window, plugins, Internal};
+use crate::{logfile, template};
 use crate::api::{now_secs, CheckGroup, CheckOutput, CheckPriority, Quality, Site, StreamChecker, StreamerId};
 use serde_json::Value;
 use std::process::{Output, Stdio};
@@ -9,6 +10,11 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Command;
 use tokio::sync::{mpsc::UnboundedSender, watch};
 use tokio::task::JoinHandle;
+mod parse;
+use parse::{parse_json_line, parse_output, parse_simulate_line};
+pub use parse::{error_names, norm_url};
+mod gallery;
+use gallery::run_gallery_check;
 
 /// Longest a checker process may go without output before it is stopped.
 pub const STALL_TIMEOUT: Duration = Duration::from_secs(120);
@@ -327,7 +333,7 @@ async fn exec_ytdlp(
     kind: CheckOutput,
     internal: &UnboundedSender<Internal>,
 ) -> Result<YtdlpRun, String> {
-    let args = template::expand_yt_dlp_dir(template::expand(snap.site.checker_or_default(), "urls", urls));
+    let args = exepath::expand_yt_dlp_dir(template::expand(snap.site.checker_or_default(), "urls", urls));
     let track = crate::engine::rates::begin(live_key(snap, slot, crate::engine::rates::Tool::YtDlp), urls.len());
     let exe = exepath::resolve(snap.site.exe_or_default());
     if let Some(note) = exe.note {
@@ -457,184 +463,6 @@ async fn list_broadcasts(snap: &SiteSnapshot, slot: Slot, profile_url: &str, int
         Ok(_) => Err(broadcast::error_line(&stderr)
             .unwrap_or_else(|| format!("gallery-dl failed ({}) and printed no error", diagnose::describe_exit(output.status.code())))),
         Err(e) => Err(broadcast::error_line(&stderr).unwrap_or(e)),
-    }
-}
-
-/// Checks a gallery-dl site: each streamer's newest posts are listed for broadcast links, and yt-dlp checks those links.
-async fn run_gallery_check(snap: &SiteSnapshot, slot: Slot, internal: &UnboundedSender<Internal>) -> Result<CheckReport, String> {
-    let Some(kind) = CheckOutput::detect(snap.site.checker_or_default()) else {
-        return Ok(CheckReport { entries: Vec::new(), problem: Some(diagnose::missing_output_flag()), errors: Vec::new(), stall: None, plugin: plugins::Seen::Unknown });
-    };
-    let mut lines: Vec<String> = Vec::new();
-    let (mut entries, mut success, mut code) = (Vec::new(), true, Some(0));
-    let mut round_urls = snap.urls.clone();
-    let mut stall = None;
-    // A second round lists the profiles whose tracked broadcast just ended, so a new broadcast is found in the same check.
-    for _ in 0..2 {
-        let mut plan: Vec<(String, String, Vec<String>, bool)> = Vec::new();
-        for url in &round_urls {
-            let key = broadcast::key(url);
-            let (links, tracked) = match broadcast::live_url(&key) {
-                Some(live) => (vec![live], true),
-                None => {
-                    report_progress(internal, snap, slot, Some(url));
-                    match list_broadcasts(snap, slot, url, internal).await {
-                        Ok(listed) => (broadcast::unfinished(&key, listed), false),
-                        Err(e) => {
-                            lines.push(format!("ERROR: [gallery-dl] {url}: {e}"));
-                            continue;
-                        }
-                    }
-                }
-            };
-            if !links.is_empty() {
-                plan.push((url.clone(), key, links, tracked));
-            }
-        }
-        if plan.is_empty() {
-            break;
-        }
-        let mut all: Vec<String> = Vec::new();
-        for link in plan.iter().flat_map(|p| p.2.iter()) {
-            if !all.contains(link) {
-                all.push(link.clone());
-            }
-        }
-        let shown: Vec<String> = all.iter().map(|link| plan.iter().find(|p| p.2.contains(link)).map_or_else(|| link.clone(), |p| p.0.clone())).collect();
-        let run = exec_ytdlp(snap, slot, &all, &shown, kind, internal).await?;
-        let mut ended = broadcast::ended_ids(&run.stderr);
-        ended.extend(run.finished.iter().cloned());
-        round_urls = Vec::new();
-        for (url, key, links, tracked) in &plan {
-            if run.stall.as_ref().is_some_and(|s| s.unchecked.contains(url)) {
-                continue;
-            }
-            let live = run
-                .entries
-                .iter()
-                .filter(|e| e.matches(url))
-                .find_map(|e| links.iter().find(|l| broadcast::id_of(l).is_some_and(|id| e.webpage_url.contains(id))));
-            let mut over: Vec<String> = links.iter().filter_map(|l| broadcast::id_of(l)).filter(|id| ended.iter().any(|e| e == id)).map(str::to_string).collect();
-            if live.is_none() && run.success {
-                over.extend(broadcast::live_url(key).and_then(|prev| broadcast::id_of(&prev).map(str::to_string)));
-            }
-            broadcast::record(key, live.map(String::as_str), &over);
-            if *tracked && live.is_none() {
-                round_urls.push(url.clone());
-            }
-        }
-        entries.extend(run.entries.into_iter().filter(|e| snap.urls.iter().any(|u| e.matches(u))));
-        lines.extend(run.stderr);
-        success &= run.success;
-        if !run.success {
-            code = run.code;
-        }
-        if run.stall.is_some() {
-            stall = run.stall;
-            break;
-        }
-        if round_urls.is_empty() {
-            break;
-        }
-    }
-    Ok(report_of(entries, &lines, success, code, stall))
-}
-
-fn parse_output(kind: CheckOutput, stdout: &str) -> Vec<LiveEntry> {
-    match kind {
-        CheckOutput::Json => stdout.lines().filter_map(parse_json_line).collect(),
-        CheckOutput::Simulate => stdout.lines().filter_map(parse_simulate_line).collect(),
-    }
-}
-
-fn parse_json_line(line: &str) -> Option<LiveEntry> {
-    let line = line.trim();
-    if !line.starts_with('{') {
-        return None;
-    }
-    let v: Value = serde_json::from_str(line).ok()?;
-    let get = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    let live = v.get("is_live").and_then(Value::as_bool).unwrap_or(false)
-        || v.get("live_status").and_then(Value::as_str) == Some("is_live");
-    if !live {
-        return None;
-    }
-    let webpage_url = get("webpage_url");
-    Some(LiveEntry {
-        candidates: vec![get("original_url"), webpage_url.clone(), get("channel_url"), get("uploader_url")],
-        webpage_url,
-        quality: json_quality(&v),
-    })
-}
-
-/// The selected format's resolution and frame rate: `width`/`height`, else the `resolution` text.
-fn json_quality(v: &Value) -> Option<Quality> {
-    let num = |k: &str| v.get(k).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok());
-    let (w, h) = match (num("width"), num("height")) {
-        (Some(w), Some(h)) => (w, h),
-        _ => parse_resolution(v.get("resolution")?.as_str()?)?,
-    };
-    (w > 0 && h > 0).then(|| Quality::new(w, h, v.get("fps").and_then(Value::as_f64)))
-}
-
-/// Parses `WIDTHxHEIGHT`.
-fn parse_resolution(text: &str) -> Option<(u32, u32)> {
-    let (w, h) = text.trim().split_once('x')?;
-    Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
-}
-
-/// Expects `original_url|webpage_url`.
-fn parse_simulate_line(line: &str) -> Option<LiveEntry> {
-    let mut parts = line.trim().splitn(2, '|');
-    let original = parts.next()?.trim();
-    let webpage = parts.next()?.trim();
-    if original.is_empty() && webpage.is_empty() {
-        return None;
-    }
-    Some(LiveEntry {
-        candidates: vec![original.to_string(), webpage.to_string()],
-        webpage_url: webpage.to_string(),
-        quality: None,
-    })
-}
-
-/// True when an error line names the streamer behind `url`, by its address or its last path segment.
-pub fn error_names(line: &str, url: &str) -> bool {
-    let low = line.to_lowercase();
-    let norm = norm_url(url);
-    let name = norm.split('?').next().unwrap_or("").rsplit('/').next().unwrap_or("").trim_start_matches('@');
-    low.contains(&norm) || (name.len() >= 3 && low.contains(name))
-}
-
-/// Lowercases and strips scheme, `www.`, fragments, trailing slashes and `/live`-style suffixes.
-pub fn norm_url(u: &str) -> String {
-    let mut s = u.trim().to_lowercase();
-    for p in ["https://", "http://"] {
-        if let Some(r) = s.strip_prefix(p) {
-            s = r.to_string();
-            break;
-        }
-    }
-    for p in ["www.", "m."] {
-        if let Some(r) = s.strip_prefix(p) {
-            s = r.to_string();
-            break;
-        }
-    }
-    if let Some(i) = s.find('#') {
-        s.truncate(i);
-    }
-    loop {
-        let before = s.len();
-        s = s.trim_end_matches('/').to_string();
-        for suffix in ["/live", "/streams"] {
-            if let Some(r) = s.strip_suffix(suffix) {
-                s = r.to_string();
-            }
-        }
-        if s.len() == before {
-            return s;
-        }
     }
 }
 

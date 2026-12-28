@@ -2,7 +2,7 @@
 
 use super::{App, Msg, Reply, prefs};
 use crate::api::{SiteId, StreamerId};
-use crate::engine::logfile;
+use crate::logfile;
 use crate::filemgr::ops;
 use crate::posts::{LogTarget, PostsCommand};
 use crate::policy::{PolicyCommand, logtail};

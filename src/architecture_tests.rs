@@ -14,8 +14,8 @@ const APPLICATION: &[&str] = &["policy", "resets"];
 const DOMAINS: &[&str] = &["posts", "filemgr"];
 /// Building blocks every layer may use; they know nothing about features.
 const FOUNDATION: &[&str] = &[
-    "api", "checkqueue", "crash", "delay", "disabled", "disks", "experimental", "instance", "layout", "logwords", "netinfo", "notify", "outpath",
-    "partname", "password", "perf", "persist", "prefs", "reset_rules", "settings", "sites", "uilog",
+    "api", "checkqueue", "crash", "delay", "disabled", "disks", "experimental", "instance", "layout", "logfile", "logwords", "netinfo", "notify", "outpath",
+    "partname", "password", "perf", "persist", "prefs", "reset_rules", "settings", "sites", "template", "uilog",
 ];
 
 /// The top-level modules that the module `owner` must not name.
@@ -23,6 +23,9 @@ fn forbidden(owner: &str) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
     if FOUNDATION.contains(&owner) || owner == "engine" {
         out.extend(PRESENTATION.iter().chain(APPLICATION).chain(DOMAINS));
+        if owner != "engine" {
+            out.push("engine");
+        }
     } else if owner == "filemgr" {
         out.extend(PRESENTATION.iter().chain(APPLICATION));
         out.push("posts");

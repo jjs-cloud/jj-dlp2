@@ -2,7 +2,7 @@
 
 use super::outpath;
 use crate::api::FolderLayout;
-use crate::engine::template::tokenize;
+use crate::template::tokenize;
 use std::path::PathBuf;
 
 /// File name shown at the end of a previewed path.

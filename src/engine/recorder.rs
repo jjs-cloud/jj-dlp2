@@ -1,6 +1,7 @@
 //! Launches a yt-dlp recorder, captures its output, and stops it (SIGINT on Unix, Ctrl+C on Windows).
 
-use super::{diagnose, logfile, Internal};
+use super::{diagnose, Internal};
+use crate::logfile;
 use crate::api::{RecorderId, StreamerId};
 use std::collections::HashMap;
 use std::path::PathBuf;

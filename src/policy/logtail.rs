@@ -1,6 +1,6 @@
 //! Reads the end of a log file and follows its growth.
 
-use crate::engine::logfile;
+use crate::logfile;
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{ErrorKind, Read, Seek, SeekFrom};

@@ -71,6 +71,15 @@ fn ensure_executable(_path: &Path) -> Option<String> {
     None
 }
 
+/// Replaces `{yt_dlp_dir}` in each argument with the bundled yt-dlp folder.
+pub fn expand_yt_dlp_dir(args: Vec<String>) -> Vec<String> {
+    if !args.iter().any(|a| a.contains("{yt_dlp_dir}")) {
+        return args;
+    }
+    let dir = bundled_dir("yt-dlp");
+    args.into_iter().map(|a| a.replace("{yt_dlp_dir}", &dir)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,5 +146,14 @@ mod tests {
         assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o755);
         assert!(resolve_in("bin/yt-dlp/linux/yt-dlp_linux", &[a.clone()]).note.is_none());
         let _ = std::fs::remove_dir_all(a);
+    }
+
+    #[test]
+    fn yt_dlp_dir_is_replaced_only_where_present() {
+        let args = expand_yt_dlp_dir(vec!["--plugin-dirs".into(), "{yt_dlp_dir}/yt-dlp-custom".into(), "u".into()]);
+        assert_eq!(args[0], "--plugin-dirs");
+        assert!(args[1].ends_with("/yt-dlp-custom") && !args[1].contains('{'));
+        assert_eq!(args[2], "u");
+        assert_eq!(expand_yt_dlp_dir(vec!["--a".into()]), vec!["--a"]);
     }
 }

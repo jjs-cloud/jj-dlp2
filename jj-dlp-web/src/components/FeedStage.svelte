@@ -68,8 +68,6 @@
   const streamable = $derived(canStream(post));
   const isVideo = $derived(!post.photo);
   const hasVideo = $derived(isVideo && streamable);
-  // The UI only stays hidden where it can be brought back by pinching, so not on unsaved posts.
-  const uiHidden = $derived(zoom.hidden && streamable);
   const shownPaused = $derived(hasVideo ? paused : timerPaused);
   const mediaUrl = $derived(`/api/posts/media/${encodeURIComponent(postId)}`);
   const canSave = $derived(post.state === 'Remote' || post.state === 'Failed');
@@ -85,6 +83,8 @@
     () => streamable,
     () => hold.destroy(),
   );
+  // The UI only stays hidden where it can be brought back by pinching, so not on unsaved posts.
+  const uiHidden = $derived(zoom.hidden && streamable);
 
   const hold = new Hold(
     () => hasVideo && !zoom.zoomed,

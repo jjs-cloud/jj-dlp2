@@ -626,7 +626,7 @@ impl App {
     }
 
     fn push_log(&mut self, line: String) {
-        self.log.push_front(format!("{}  {line}", crate::engine::logfile::stamp()));
+        self.log.push_front(format!("{}  {line}", crate::logfile::stamp()));
         self.log_seq = self.log_seq.wrapping_add(1);
         self.log.truncate(self.log_panel.lines as usize);
     }

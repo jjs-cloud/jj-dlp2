@@ -14,6 +14,7 @@ mod filemgr;
 mod gui;
 mod instance;
 mod layout;
+mod logfile;
 mod notify;
 mod outpath;
 mod persist;
@@ -24,6 +25,7 @@ mod prefs;
 mod resets;
 mod settings;
 mod sites;
+mod template;
 #[cfg(all(test, unix))]
 mod testutil;
 mod uilog;

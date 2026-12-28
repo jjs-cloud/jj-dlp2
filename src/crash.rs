@@ -1,6 +1,6 @@
 //! Crash reporting: a panic hook that writes crash.log, and a session marker that reveals exits without a clean shutdown.
 
-use crate::engine::logfile::stamp;
+use crate::logfile::stamp;
 use crate::settings;
 use serde::{Deserialize, Serialize};
 use std::io::Write;

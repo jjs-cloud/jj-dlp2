@@ -1,7 +1,8 @@
 //! Setup checks for what the configured sites need: ffmpeg, yt-dlp, gallery-dl, a Firefox profile and the bundled plugins.
 
 use super::plugins::{self, Plugin};
-use super::{exepath, hide_window, template};
+use super::{exepath, hide_window};
+use crate::template;
 use crate::api::{Notice, Site, StreamChecker, ToolNeeds, DEFAULT_EXE, DEFAULT_GALLERY_DL_EXE};
 use crate::disabled::SiteSwitch;
 use std::path::{Path, PathBuf};

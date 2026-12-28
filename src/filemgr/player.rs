@@ -2,7 +2,8 @@
 
 use super::ops;
 use crate::api::Players;
-use crate::engine::{exepath, template};
+use crate::engine::exepath;
+use crate::template;
 use std::path::Path;
 use std::process::{Command, Stdio};
 

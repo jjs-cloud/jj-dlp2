@@ -1,7 +1,7 @@
 //! Plain-text log files written to the `logs` folder inside the config directory.
 
-use super::template;
 use crate::settings;
+use crate::template;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::time::Duration;

@@ -95,7 +95,7 @@ impl Snapshot {
     /// Appends a log line; `stamp` prefixes the current time (history lines already carry one).
     fn push_log(&mut self, line: &str, stamp: bool) {
         if stamp {
-            self.log.push_back(format!("{}  {line}", crate::engine::logfile::stamp()));
+            self.log.push_back(format!("{}  {line}", crate::logfile::stamp()));
         } else {
             self.log.push_back(line.to_string());
         }

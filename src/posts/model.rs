@@ -1,13 +1,21 @@
 //! Data model of the Posts monitor: sites, accounts and posts, and the yt-dlp command lines built from them.
 
 use crate::api::{CheckEvery, CheckPriority, SiteKey, DEFAULT_EXE};
-use crate::engine::template::tokenize;
+use crate::template::tokenize;
 use crate::notify;
 use crate::sites::retarget_url;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
 use std::path::{Path, PathBuf};
+mod commands;
+#[cfg(test)]
+use commands::{Wild, expand_tokens};
+pub use commands::{account_checker_cmd, checker_cmd, checker_user_agent, download_cmd, gallery_cmd, gallery_download_cmd, gallery_fast_cmd, m3u8_cmd, path_lines};
+mod listing;
+pub use listing::{parse_entry, parse_meta};
+#[cfg(test)]
+use listing::date_to_secs;
 
 /// Default seconds between checks of an account, Highest to Lowest.
 pub const POSTS_INTERVAL_DEFAULTS: [u64; 5] = [60, 300, 900, 3600, 21600];
@@ -904,154 +912,6 @@ pub struct Entry {
     pub num: u32,
     /// True for a photo file listed by gallery-dl.
     pub photo: bool,
-}
-
-/// Parses one line of yt-dlp `--dump-json` output; `None` when it has no id or URL.
-pub fn parse_entry(line: &str) -> Option<Entry> {
-    json_objects(line).iter().find_map(entry_of)
-}
-
-/// Builds an entry from one JSON object; `None` when it has no id or URL.
-fn entry_of(v: &Value) -> Option<Entry> {
-    let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
-    let id = match v.get("id")? {
-        Value::String(s) if !s.is_empty() => s.clone(),
-        Value::Number(n) => n.to_string(),
-        _ => return None,
-    };
-    let url = text("webpage_url").or_else(|| text("url").filter(|u| u.starts_with("http")))?.to_string();
-    let title = text("title").or_else(|| text("description")).unwrap_or("").lines().next().unwrap_or("").trim().to_string();
-    let (posted_at, duration) = time_fields(v);
-    Some(Entry { id, url, title, posted_at, duration, image_urls: Vec::new(), video_url: None, num: 0, photo: false })
-}
-
-/// Post time and duration in seconds from a yt-dlp JSON object.
-fn time_fields(v: &Value) -> (Option<u64>, Option<u64>) {
-    let posted_at = v
-        .get("timestamp")
-        .and_then(Value::as_f64)
-        .filter(|t| *t > 0.0)
-        .map(|t| t as u64)
-        .or_else(|| v.get("upload_date").and_then(Value::as_str).and_then(date_to_secs));
-    let duration = v.get("duration").and_then(Value::as_f64).filter(|d| *d > 0.0).map(|d| d.round() as u64);
-    (posted_at, duration)
-}
-
-/// Post time and duration from the JSON line `download_cmd` writes to its sidecar.
-pub fn parse_meta(text: &str) -> (Option<u64>, Option<u64>) {
-    text.lines()
-        .map(str::trim)
-        .filter(|l| l.starts_with('{'))
-        .find_map(|l| serde_json::from_str::<Value>(l).ok())
-        .map_or((None, None), |v| time_fields(&v))
-}
-
-/// Unix seconds of midnight UTC for a `YYYYMMDD` date.
-fn date_to_secs(s: &str) -> Option<u64> {
-    if s.len() != 8 || !s.chars().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    let (y, m, d) = (s[0..4].parse().ok()?, s[4..6].parse().ok()?, s[6..8].parse().ok()?);
-    let secs = chrono::NaiveDate::from_ymd_opt(y, m, d)?.and_hms_opt(0, 0, 0)?.and_utc().timestamp();
-    u64::try_from(secs).ok()
-}
-
-/// What the wildcards of a yt-dlp argument template stand for; blank where one does not apply.
-#[derive(Default)]
-struct Wild<'a> {
-    url: &'a str,
-    dir: &'a str,
-    sec_uid: &'a str,
-    device_id: &'a str,
-}
-
-/// Replaces `{url}` and `{dir}` in each argument; the URL is appended if `{url}` is absent.
-fn expand(template: &str, url: &str, dir: &str) -> Vec<String> {
-    expand_tokens(tokenize(template), &Wild { url, dir, ..Default::default() })
-}
-
-/// Replaces `{url}`, `{dir}`, `{secUid}`, `{deviceID}` and `{yt_dlp_dir}` in each argument; the URL is appended if there is no `{url}` or `{secUid}`.
-fn expand_tokens(tokens: Vec<String>, w: &Wild) -> Vec<String> {
-    let has = |key: &str| tokens.iter().any(|t| t.contains(key));
-    let append_url = !has("{url}") && !has("{secUid}");
-    let yt_dlp_dir = if has("{yt_dlp_dir}") { crate::engine::exepath::bundled_dir("yt-dlp") } else { String::new() };
-    let mut args: Vec<String> = tokens
-        .iter()
-        .map(|t| t.replace("{url}", w.url).replace("{dir}", w.dir).replace("{secUid}", w.sec_uid).replace("{deviceID}", w.device_id).replace("{yt_dlp_dir}", &yt_dlp_dir))
-        .collect();
-    if append_url {
-        args.push(w.url.to_string());
-    }
-    args
-}
-
-/// Checker arguments for a profile or single post URL.
-pub fn checker_cmd(site: &PostSite, url: &str) -> Vec<String> {
-    expand_tokens(tokenize(site.checker_or_default()), &Wild { url, device_id: &site.device_id, ..Default::default() })
-}
-
-/// Checker arguments for one account; `{secUid}` is its TikTok id, or `@name` when the id is not known yet.
-pub fn account_checker_cmd(site: &PostSite, acct: &Account) -> Vec<String> {
-    let sec_uid = acct.channel_id.as_deref().map(str::trim).filter(|id| !id.is_empty()).map_or_else(|| format!("@{}", acct.name), str::to_string);
-    expand_tokens(tokenize(site.checker_or_default()), &Wild { url: &acct.url, sec_uid: &sec_uid, device_id: &site.device_id, ..Default::default() })
-}
-
-/// Replaces `{url}` with the account's profile URL and `{gallery_dl_dir}` with the folder of the bundled gallery-dl executable.
-fn expand_gallery(template: &str, url: &str) -> Vec<String> {
-    let profile = super::gallerydl::profile_url(url);
-    let dir = if template.contains("{gallery_dl_dir}") { crate::engine::exepath::bundled_dir("gallery-dl") } else { String::new() };
-    tokenize(template).into_iter().map(|t| t.replace("{url}", &profile).replace("{gallery_dl_dir}", &dir)).collect()
-}
-
-/// gallery-dl arguments that list the posts of a profile URL.
-pub fn gallery_cmd(site: &PostSite, url: &str) -> Vec<String> {
-    expand_gallery(site.gallery_dl_args_or_default(), url)
-}
-
-/// gallery-dl arguments of the fast check; `None` while it is off or has no arguments.
-pub fn gallery_fast_cmd(site: &PostSite, url: &str) -> Option<Vec<String>> {
-    let args = site.gallery_dl_fast_args.trim();
-    (site.gallery_dl_fast && !args.is_empty()).then(|| expand_gallery(args, url))
-}
-
-/// gallery-dl arguments that download one post into `dir` as `{stem}_N.ext`, capped at `max_mb`.
-pub fn gallery_download_cmd(site: &PostSite, url: &str, dir: &str, stem: &str, max_mb: Option<u64>) -> Vec<String> {
-    let mut args = expand(site.gallery_dl_download_or_default(), url, dir);
-    args.extend(["-D".to_string(), dir.to_string(), "-f".to_string(), format!("{stem}_{{num}}.{{extension}}")]);
-    if let Some(mb) = max_mb {
-        args.extend(["--filesize-max".to_string(), format!("{mb}M")]);
-    }
-    args
-}
-
-/// The `--user-agent` value in the site's checker arguments, if it has one.
-pub fn checker_user_agent(site: &PostSite) -> Option<String> {
-    let args = checker_cmd(site, "");
-    let pos = args.iter().position(|a| a == "--user-agent");
-    pos.and_then(|i| args.get(i + 1).cloned()).or_else(|| args.iter().find_map(|a| a.strip_prefix("--user-agent=").map(str::to_string)))
-}
-
-/// Download arguments for one post into `dir`, plus options that write the final file path and the post time and duration to `sidecar` and cap the size at `max_mb`.
-pub fn download_cmd(site: &PostSite, url: &str, dir: &str, sidecar: &Path, max_mb: Option<u64>) -> Vec<String> {
-    let mut args = expand_tokens(tokenize(site.download_or_default()), &Wild { url, dir, device_id: &site.device_id, ..Default::default() });
-    if let Some(mb) = max_mb {
-        args.extend(["--max-filesize".to_string(), format!("{mb}M")]);
-    }
-    let sidecar = sidecar.to_string_lossy().replace('%', "%%");
-    for template in ["after_move:filepath", "after_move:%(.{timestamp,upload_date,duration})j"] {
-        args.extend(["--print-to-file".to_string(), template.to_string(), sidecar.clone()]);
-    }
-    args
-}
-
-/// Paths in yt-dlp output or a sidecar file, last line first.
-pub fn path_lines(text: &str) -> impl Iterator<Item = PathBuf> + '_ {
-    text.lines().map(str::trim).rev().filter(|l| !l.is_empty()).map(PathBuf::from)
-}
-
-/// Arguments that print the stream playlist URL of one post.
-pub fn m3u8_cmd(site: &PostSite, url: &str) -> Vec<String> {
-    expand(site.m3u8_or_default(), url, "")
 }
 
 /// The notification for new posts of one account.

@@ -1,7 +1,7 @@
 //! The persistent UI log (`ui.log.txt`) in the config directory.
 
 use crate::api::LOG_HISTORY_MAX;
-use crate::engine::logfile;
+use crate::logfile;
 use crate::settings;
 use std::path::{Path, PathBuf};
 

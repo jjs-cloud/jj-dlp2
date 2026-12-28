@@ -8,9 +8,9 @@ presentation       gui/            web/
 application        policy/         resets.rs, changelog.rs
 domains            posts/          filemgr/
 execution          engine/
-foundation         api (the jj-model crate), settings, persist, sites/, prefs, reset_rules, notify, logwords, uilog,
-                   layout, outpath, partname, disks, disabled, checkqueue, check_priority, delay, password, netinfo,
-                   instance, crash, perf, experimental
+foundation         api (the jj-model crate), settings, persist, logfile, template, sites/, prefs, reset_rules, notify,
+                   logwords, uilog, layout, outpath, partname, disks, disabled, checkqueue, check_priority, delay,
+                   password, netinfo, instance, crash, perf, experimental
 ```
 
 ## Crates
@@ -83,6 +83,18 @@ New state goes into the struct that owns the subject, not directly onto `Policy`
 
 A handler on a screen component changes only that component. When `App` has to act, the component's `update` returns what is needed: a `PolicyCommand`, or a `Reply` holding commands, a task and lines for the Log tab, which `App::act` carries out. What a component reads from elsewhere is passed in. A component follows a settings change in its own `sync`. What two components must agree on is handled in `reducer.rs` or in the `App` method that calls the component.
 
+## Large modules
+
+Where one type's methods cover several subjects, the type and its entry points stay in the parent file and each subject has a file in the folder of the same name. The child starts with `use super::*;`. A method it offers to its siblings is `pub(super)`.
+
+| Parent | Children |
+|---|---|
+| `posts/monitor.rs` | `checks`, `downloads`, `accounts`, `library` |
+| `posts/runner.rs` | `listing`, `download`, `files` |
+| `posts/model.rs` | `commands`, `listing` |
+| `engine/mod.rs` | `checks`, `recording`, `setup` |
+| `engine/checker.rs` | `parse`, `gallery` |
+
 ## Test modules
 
 A large file keeps its tests in `tests.rs` (or `e2e.rs`) in the folder named after it, declared with `#[cfg(test)] mod tests;`. Small ones may stay inline at the end of the file.
@@ -92,6 +104,7 @@ A large file keeps its tests in `tests.rs` (or `e2e.rs`) in the folder named aft
 `src/architecture_tests.rs` checks these on every `cargo test`.
 
 - Foundation and `engine` name no domain, application or presentation module.
+- Foundation does not name `engine` either.
 - `filemgr` names nothing above itself and not `posts`.
 - `posts` names no application or presentation module. It may use `filemgr`.
 - `policy` names no presentation module and not `resets`.

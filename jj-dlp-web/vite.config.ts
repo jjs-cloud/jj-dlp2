@@ -2,6 +2,9 @@ import { defineConfig, loadEnv } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 
+// The one Node global used here, declared so that type checking does not need Node's typings.
+declare const process: { cwd(): string };
+
 export default defineConfig(({ mode }) => {
   // Set JJDLP_HOST (e.g. http://192.168.1.50:8080) to proxy /api to a running jj-dlp host during `npm run dev`.
   const host = loadEnv(mode, process.cwd(), 'JJDLP_').JJDLP_HOST;
