@@ -14,7 +14,6 @@ pub struct SiteDraft {
     pub end_after: String,
     pub warning_clear: String,
     pub restart_threshold: String,
-    pub forward_output: bool,
     pub interrupt_patterns: String,
     pub error_patterns: String,
     pub warn_interrupts: bool,
@@ -75,10 +74,9 @@ impl SiteDraft {
             exe: s.tools.exe_path.clone(),
             check_every: CheckPriority::ALL.map(|p| opt_text(s.tools.check_every.get(p))),
             check_every_live: opt_text(s.tools.check_every_live),
-            end_after: opt_text(s.end_after_minutes),
+            end_after: opt_text(s.checking.end_after_minutes),
             warning_clear: opt_text(s.warnings.warning_clear_minutes),
             restart_threshold: opt_text(s.health.restart_threshold),
-            forward_output: s.forward_output,
             interrupt_patterns: s.warnings.interrupt_patterns.clone(),
             error_patterns: s.warnings.error_patterns.clone(),
             warn_interrupts: s.warnings.warn_interrupts,
@@ -90,10 +88,10 @@ impl SiteDraft {
             checker: s.tools.checker_args.clone(),
             recorder: s.tools.recorder_args.clone(),
             url_template: s.url_template.clone(),
-            output: s.output_dir.clone(),
-            folder_layout: s.folder_layout,
-            log_stdout: s.log_checker_stdout,
-            log_stderr: s.log_checker_stderr,
+            output: s.recording.output_dir.clone(),
+            folder_layout: s.recording.folder_layout,
+            log_stdout: s.checking.log_checker_stdout,
+            log_stderr: s.checking.log_checker_stderr,
             use_theme_color: s.color.is_none(),
             color: s.color.clone().unwrap_or_else(|| DEFAULT_SITE_COLOR.to_string()),
             notify: s.alerts.notify,
@@ -119,15 +117,15 @@ impl SiteDraft {
             split_enabled: s.split.split_enabled,
             split_minutes: opt_text(s.split.split_minutes),
             auto_suffix: s.split.auto_suffix,
-            upgrade_quality: s.upgrade_quality,
-            quick_check: s.quick_check,
-            quick_check_secs: opt_text(s.quick_check_secs),
+            upgrade_quality: s.recording.upgrade_quality,
+            quick_check: s.checking.quick_check,
+            quick_check_secs: opt_text(s.checking.quick_check_secs),
             restart_stalled: s.health.restart_stalled,
-            paused: s.paused,
-            new_priority: s.new_priority,
+            paused: s.checking.paused,
+            new_priority: s.checking.new_priority,
             stream_checker: s.tools.stream_checker,
-            gallery_exe: s.gallery_dl_exe.clone(),
-            gallery_args: s.gallery_dl_args.clone(),
+            gallery_exe: s.tools.gallery_dl_exe.clone(),
+            gallery_args: s.tools.gallery_dl_args.clone(),
             video_player: s.players.video_player.clone(),
             image_player: s.players.image_player.clone(),
         }
@@ -233,20 +231,20 @@ impl SiteDraft {
         !self.notify_ntfy || notify::topic_ok(&self.ntfy_topic, global)
     }
 
-    /// True while command output parsing is on (`parsing_off` overrides it) and an Interrupts toggle is on.
-    pub fn interrupts_active(&self, parsing_off: bool) -> bool {
-        self.forward_output && !parsing_off && (self.notify_interrupts || self.warn_interrupts)
+    /// True while an Interrupts toggle is on.
+    pub fn interrupts_active(&self) -> bool {
+        self.notify_interrupts || self.warn_interrupts
     }
 
-    /// True while command output parsing is on (`parsing_off` overrides it) and an Errors toggle is on.
-    pub fn errors_active(&self, parsing_off: bool) -> bool {
-        self.forward_output && !parsing_off && (self.notify_errors || self.warn_errors)
+    /// True while an Errors toggle is on.
+    pub fn errors_active(&self) -> bool {
+        self.notify_errors || self.warn_errors
     }
 
     /// True while an active pattern field is blank.
-    pub fn patterns_missing(&self, parsing_off: bool) -> bool {
-        (self.interrupts_active(parsing_off) && self.interrupt_patterns.trim().is_empty())
-            || (self.errors_active(parsing_off) && self.error_patterns.trim().is_empty())
+    pub fn patterns_missing(&self) -> bool {
+        (self.interrupts_active() && self.interrupt_patterns.trim().is_empty())
+            || (self.errors_active() && self.error_patterns.trim().is_empty())
     }
 
     /// True while gallery-dl is the stream checker.
@@ -289,7 +287,6 @@ impl SiteDraft {
         self.growth_grace = d.growth_grace.clone();
         self.stall_window = d.stall_window.clone();
         self.file_check_interval = d.file_check_interval.clone();
-        self.forward_output = d.forward_output;
         self.interrupt_patterns = d.interrupt_patterns.clone();
         self.error_patterns = d.error_patterns.clone();
     }
@@ -305,13 +302,13 @@ impl SiteDraft {
     }
 
     /// The site this draft describes, with id 0, or `None` while the name or URL template is blank or a field is invalid.
-    pub fn to_site(&self, global_topic: &str, parsing_off: bool) -> Option<Site> {
+    pub fn to_site(&self, global_topic: &str) -> Option<Site> {
         if self.name.trim().is_empty()
             || self.url_template.trim().is_empty()
             || !self.color_ok()
             || !self.ntfy_ok(global_topic)
             || self.split_invalid()
-            || self.patterns_missing(parsing_off)
+            || self.patterns_missing()
             || self.gallery_args_missing()
         {
             return None;
@@ -327,14 +324,24 @@ impl SiteDraft {
                 checker_args: self.checker.trim().to_string(),
                 recorder_args: self.recorder.trim().to_string(),
                 stream_checker: self.stream_checker,
+                gallery_dl_exe: if self.gallery_on() { self.gallery_exe.trim().to_string() } else { String::new() },
+                gallery_dl_args: if self.gallery_on() { self.gallery_args.trim().to_string() } else { String::new() },
+            },
+            checking: SiteChecking {
+                new_priority: self.new_priority,
+                log_checker_stdout: self.log_stdout,
+                log_checker_stderr: self.log_stderr,
+                end_after_minutes: self.end_after_minutes()?,
+                paused: self.paused,
+                quick_check: self.quick_check,
+                quick_check_secs: self.quick_check_secs()?,
+            },
+            recording: SiteRecording {
+                output_dir: self.output.trim().to_string(),
+                folder_layout: self.folder_layout,
+                upgrade_quality: self.upgrade_quality,
             },
             url_template: self.url_template.trim().to_string(),
-            new_priority: self.new_priority,
-            output_dir: self.output.trim().to_string(),
-            folder_layout: self.folder_layout,
-            log_checker_stdout: self.log_stdout,
-            log_checker_stderr: self.log_stderr,
-            end_after_minutes: self.end_after_minutes()?,
             health: SiteHealth {
                 file_exists_grace_secs: self.file_exists_grace_secs()?,
                 growth_grace_secs: self.growth_grace_secs()?,
@@ -357,7 +364,6 @@ impl SiteDraft {
                 warn_stalled: self.warn_stalled,
                 warn_restarts: self.warn_restarts,
             },
-            forward_output: self.forward_output,
             color: self.site_color(),
             alerts: SiteAlerts {
                 notify: self.notify,
@@ -379,12 +385,6 @@ impl SiteDraft {
                 split_minutes: self.split_minutes()?,
                 auto_suffix: self.auto_suffix,
             },
-            paused: self.paused,
-            upgrade_quality: self.upgrade_quality,
-            quick_check: self.quick_check,
-            quick_check_secs: self.quick_check_secs()?,
-            gallery_dl_exe: if self.gallery_on() { self.gallery_exe.trim().to_string() } else { String::new() },
-            gallery_dl_args: if self.gallery_on() { self.gallery_args.trim().to_string() } else { String::new() },
             players: SitePlayers {
                 video_player: self.video_player.trim().to_string(),
                 image_player: self.image_player.trim().to_string(),
@@ -443,7 +443,6 @@ pub enum DraftField {
     EndAfter(String),
     WarningClear(String),
     RestartThreshold(String),
-    ForwardOutput(bool),
     InterruptPatterns(String),
     ErrorPatterns(String),
     WarnInterrupts(bool),

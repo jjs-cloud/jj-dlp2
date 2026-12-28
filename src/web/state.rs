@@ -62,9 +62,9 @@ impl Snapshot {
                 id: x.id,
                 name: x.name.clone(),
                 url_template: x.url_template.clone(),
-                paused: x.paused,
+                paused: x.checking.paused,
                 color: x.color.clone(),
-                logging: x.log_checker_stdout || x.log_checker_stderr,
+                logging: x.checking.log_checker_stdout || x.checking.log_checker_stderr,
                 intervals: CheckPriority::ALL.map(|p| x.interval_for(p)),
                 restart_threshold: x.restart_threshold_or_default(),
                 end_after_minutes: x.end_after_or_default(),
@@ -147,7 +147,6 @@ impl Shared {
             PolicyEvent::Posts(PostsEvent::Notice(msg)) => self.lock().push_notice(msg.clone()),
             PolicyEvent::Posts(pev) => self.lock().posts.apply(pev.clone()),
             // Frequent and not shown here, so the lock is not taken for it.
-            PolicyEvent::Output(_) => {}
             _ => self.lock().board.apply(ev),
         }
     }

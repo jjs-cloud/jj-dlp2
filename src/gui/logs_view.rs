@@ -71,8 +71,8 @@ impl App {
         };
         let mut col = Column::new().spacing(6).push(name).push(log_line(
             muted(&s, "Checker").into(),
-            checker(LogKind::Stdout, site.log_checker_stdout),
-            checker(LogKind::Stderr, site.log_checker_stderr),
+            checker(LogKind::Stdout, site.checking.log_checker_stdout),
+            checker(LogKind::Stderr, site.checking.log_checker_stderr),
         ));
         for st in self.settings.streamers.iter().filter(|x| x.site_id == site.id) {
             let sid = st.id;

@@ -112,7 +112,7 @@ impl Engine {
         };
         let Some(site) = self.settings.sites.iter().find(|s| s.id == streamer.site_id).cloned() else { return };
 
-        let out_dir = [site.output_dir.trim(), self.settings.default_output_dir.trim()]
+        let out_dir = [site.recording.output_dir.trim(), self.settings.default_output_dir.trim()]
             .into_iter()
             .find(|d| !d.is_empty())
             .unwrap_or(".")
@@ -137,7 +137,8 @@ impl Engine {
             log_stdout: log_path(streamer.options.log_stdout, "stdout"),
             log_stderr: log_path(streamer.options.log_stderr, "stderr"),
             internal: self.internal_tx.clone(),
-            forward_output: site.forward_output && !(self.settings.notifications.disable_notifications && self.settings.notifications.disable_warnings),
+            matcher: Matcher::of(&site),
+            output: self.output.clone(),
         };
         match recorder::spawn_recorder(spec, &self.tracked) {
             Ok(handle) => {

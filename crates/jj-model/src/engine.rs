@@ -76,8 +76,10 @@ pub enum Event {
     Preflight(Vec<Notice>),
     ProcessUpdate(ProcessInfo),
     ProcessRemoved(RecorderId),
-    /// One line of a recorder's output; sent only for sites with output forwarding on.
-    Output { id: StreamerId, recorder: RecorderId, line: String },
+    /// Recorder output is waiting to be taken from the tail.
+    Output(OutputTail),
+    /// Lines of a recorder's output matched its site's interrupt or error patterns.
+    Matched { id: StreamerId, recorder: RecorderId, matches: Matches },
     /// The answer to a `Command::LiveProbe`: whether the streamer is live, or why that could not be told.
     LiveProbe { id: StreamerId, live: Result<bool, String> },
     /// The streamers a checker is on right now; the full set, sent whenever it changes.

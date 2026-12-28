@@ -1,16 +1,17 @@
 # Architecture
 
-A modular monolith: the app crate, `crates/jj-model` and `crates/jj-core`, with dependencies that point downwards only. The diagram includes the modules of all three.
+A modular monolith: the app crate and the library crates under `crates/`, with dependencies that point downwards only. The diagram includes the modules of all of them.
 
 ```
 composition root   main.rs, watcher.rs
 presentation       gui/            web/
 application        policy/         resets.rs, changelog.rs
-domains            posts/          filemgr/
-execution          engine/
-foundation         api (the jj-model crate), settings, persist, logfile, template, sites/, prefs, reset_rules, notify,
-                   logwords, uilog, layout, outpath, partname, disks, disabled, checkqueue, check_priority, delay,
-                   password, netinfo, instance, crash, perf, experimental
+domains            livestreams/    posts/          filemgr/
+execution          engine (the jj-engine crate)
+foundation         jj-foundation: settings, persist, perf, logfile, template, sites/, disabled
+                   jj-model (api), jj-core, and in the app crate: prefs, reset_rules, notify,
+                   logwords, uilog, layout, outpath, partname, disks, checkqueue, check_priority, delay,
+                   password, netinfo, instance, crash, experimental
 ```
 
 ## Crates
@@ -30,7 +31,11 @@ foundation         api (the jj-model crate), settings, persist, logfile, templat
 | `engine.rs` | `Command`, `Event`, `EngineClient` |
 | `runtime.rs` | Statuses, qualities and process information |
 
-Neither crate can name the app, so the compiler enforces that direction.
+`crates/jj-foundation` holds `settings`, `persist`, `perf`, `logfile`, `template`, `sites/`, `disabled` and, for tests, `testutil`.
+
+`crates/jj-engine` holds the engine, which the app imports as `engine`.
+
+No library crate can name the app, so the compiler enforces that direction. The `test-support` feature of `jj-foundation` carries its test-only behaviour to the tests of the crates above it (ADR-007).
 
 ## State ownership
 
@@ -43,7 +48,7 @@ New state goes into the struct that owns the subject, not directly onto `Policy`
 | `updater` | `updater.rs` | App updates: what is available and the background checks and downloads |
 | `chips` | `chips.rs` | Restart, warning and stall chips, and stall restarts |
 | `notifier` | `notifier.rs` | Whether a notification is due, its targets and text |
-| `evictions` | `evictions.rs` | Recordings stopped for a higher priority |
+| `evictions` | `livestreams/evictions.rs` | Recordings stopped for a higher priority |
 | `web_server` | `web_server.rs` | The web front end and its status |
 | `jobs` | `job_channels.rs` | Channels to background tasks |
 
@@ -92,8 +97,8 @@ Where one type's methods cover several subjects, the type and its entry points s
 | `posts/monitor.rs` | `checks`, `downloads`, `accounts`, `library` |
 | `posts/runner.rs` | `listing`, `download`, `files` |
 | `posts/model.rs` | `commands`, `listing` |
-| `engine/mod.rs` | `checks`, `recording`, `setup` |
-| `engine/checker.rs` | `parse`, `gallery` |
+| `jj-engine` `lib.rs` | `checks`, `recording`, `setup` |
+| `jj-engine` `checker.rs` | `parse`, `gallery` |
 
 ## Test modules
 
@@ -105,8 +110,7 @@ A large file keeps its tests in `tests.rs` (or `e2e.rs`) in the folder named aft
 
 - Foundation and `engine` name no domain, application or presentation module.
 - Foundation does not name `engine` either.
-- `filemgr` names nothing above itself and not `posts`.
-- `posts` names no application or presentation module. It may use `filemgr`.
+- A domain names no application or presentation module, and no other domain, except that `posts` may use `filemgr`.
 - `policy` names no presentation module and not `resets`.
 - `resets` and `changelog` name no presentation module.
 - `web` does not name `gui`.
@@ -130,15 +134,27 @@ The test looks at `crate::` paths outside test modules. It cannot see `super::` 
 
 `policy::Board` holds what the policy layer reports about streamers and sites (status, checks, chips, live times). `posts::PostsBoard` does the same for Posts (sites, library, check progress). Both front ends keep one of each and pass it the events. A new kind of reported state goes there, not into `App` or the web `Snapshot`.
 
+## Livestreams domain
+
+`livestreams/` holds the Livestreams rules and state: admission, decisions, priority, schedules, restarts, stalls, warnings, quality, probing, live history, recording files and part splitting. It sends no commands or events. `policy/` calls it and acts.
+
+## Recorder output
+
+`engine::matcher` matches each line against the site's patterns. `Event::Matched` reports the matches, which `policy` counts against the live span. `Event::Output` says that lines wait in `api::OutputTail`, which a front end takes from (ADR-004).
+
+## Files in use
+
+`filemgr::claims::FileClaims` records which files have a job or deletion in progress. Both front ends get it from `PolicyClient::file_claims` and claim a file before changing it.
+
 ## Rules without side effects
 
 Decisions are kept apart from the code that acts on them, so they can be tested without the policy loop:
 
-- `policy/admission.rs`: who may record under the priority order and limit, and whether that starts or stops a recording.
-- `policy/schedule.rs` `take_due`: which schedules have come due.
-- `policy/parts_state.rs` `next_part`: which part number a starting recorder writes.
-- `policy/segments.rs` `plan`: when a recording splits into its next part.
-- `policy/check_rules.rs`: what a check result closes off, when a new live span is announced and what a restart does to the quick check.
+- `livestreams/admission.rs`: who may record under the priority order and limit, and whether that starts or stops a recording.
+- `livestreams/schedule.rs` `take_due`: which schedules have come due.
+- `livestreams/parts_state.rs` `next_part`: which part number a starting recorder writes.
+- `livestreams/segments.rs` `plan`: when a recording splits into its next part.
+- `livestreams/check_rules.rs`: what a check result closes off, when a new live span is announced and what a restart does to the quick check.
 - `policy/notifier.rs` `live_plan`: whether a live notification goes out now or waits for the file to grow.
 
 The `on_*.rs` handlers call them and then act.

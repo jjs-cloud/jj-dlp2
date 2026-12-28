@@ -278,7 +278,7 @@ impl Engine {
             let Some(streamer) = self.settings.streamers.iter().find(|s| s.id == id).cloned() else { continue };
             let Some(site) = self.settings.sites.iter().find(|s| s.id == site_id) else { continue };
             let probe = self.probe_wanted.remove(&id);
-            if site.paused || streamer.options.pause_checking || (self.recording(id) && !probe) {
+            if site.checking.paused || streamer.options.pause_checking || (self.recording(id) && !probe) {
                 if probe {
                     self.emit(Event::LiveProbe { id, live: Err("checking is paused".to_string()) });
                 }

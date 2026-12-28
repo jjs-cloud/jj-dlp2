@@ -25,7 +25,7 @@ fn derive_name(url: &str) -> String {
 }
 
 /// Adds `site` under the next free id, keyed when it is named like a built-in site.
-pub(super) fn add_site(s: &mut Settings, site: Site) {
+pub(crate) fn add_site(s: &mut Settings, site: Site) {
     let id = alloc_id(s);
     let mut site = site.with_id(id);
     site.site_key = key_for_name(&site.name);
@@ -33,7 +33,7 @@ pub(super) fn add_site(s: &mut Settings, site: Site) {
 }
 
 /// Replaces the site with `site`'s id and moves its streamers to a changed URL template; false when it is unknown.
-pub(super) fn update_site(s: &mut Settings, site: Site) -> bool {
+pub(crate) fn update_site(s: &mut Settings, site: Site) -> bool {
     let Some(slot) = s.sites.iter_mut().find(|x| x.id == site.id) else { return false };
     let site_key = if slot.site_key.is_empty() { key_for_name(&site.name) } else { slot.site_key.clone() };
     let old_template = slot.url_template.clone();
@@ -43,7 +43,7 @@ pub(super) fn update_site(s: &mut Settings, site: Site) -> bool {
 }
 
 /// Removes a custom site with all its streamers; built-in and unknown sites are kept and give false.
-pub(super) fn remove_site(s: &mut Settings, id: SiteId) -> bool {
+pub(crate) fn remove_site(s: &mut Settings, id: SiteId) -> bool {
     if !s.sites.iter().any(|x| x.id == id && x.key().is_none()) {
         return false;
     }
@@ -53,7 +53,7 @@ pub(super) fn remove_site(s: &mut Settings, id: SiteId) -> bool {
 }
 
 /// Swaps two sites in the saved list; false when either is unknown.
-pub(super) fn swap_sites(s: &mut Settings, a: SiteId, b: SiteId) -> bool {
+pub(crate) fn swap_sites(s: &mut Settings, a: SiteId, b: SiteId) -> bool {
     let (Some(i), Some(j)) = (s.sites.iter().position(|x| x.id == a), s.sites.iter().position(|x| x.id == b)) else {
         return false;
     };
@@ -62,7 +62,7 @@ pub(super) fn swap_sites(s: &mut Settings, a: SiteId, b: SiteId) -> bool {
 }
 
 /// The id of the built-in site of `preset`, adding the site first when it is missing; true when it was added.
-pub(super) fn preset_site(s: &mut Settings, preset: Preset) -> (SiteId, bool) {
+pub(crate) fn preset_site(s: &mut Settings, preset: Preset) -> (SiteId, bool) {
     let key = preset.site_key().map(|k| k.slug()).unwrap_or_default();
     if let Some(found) = s.sites.iter().find(|x| !key.is_empty() && x.site_key == key) {
         return (found.id, false);
@@ -74,7 +74,7 @@ pub(super) fn preset_site(s: &mut Settings, preset: Preset) -> (SiteId, bool) {
 
 /// Why a streamer was not added. `Display` gives the log line; it is empty when there is nothing to say.
 #[derive(Debug, PartialEq)]
-pub(super) enum NotAdded {
+pub(crate) enum NotAdded {
     UnknownSite,
     BlankUsername,
     NoUrlTemplate { site: String },
@@ -92,7 +92,7 @@ impl std::fmt::Display for NotAdded {
 }
 
 /// Adds an enabled streamer to a site and returns its name; a blank `name` uses the one in its URL.
-pub(super) fn add_streamer(s: &mut Settings, site_id: SiteId, name: &str, username: &str) -> Result<String, NotAdded> {
+pub(crate) fn add_streamer(s: &mut Settings, site_id: SiteId, name: &str, username: &str) -> Result<String, NotAdded> {
     let username = username.to_lowercase();
     let Some(site) = s.sites.iter().find(|x| x.id == site_id) else {
         return Err(NotAdded::UnknownSite);
@@ -104,7 +104,7 @@ pub(super) fn add_streamer(s: &mut Settings, site_id: SiteId, name: &str, userna
         return Err(NotAdded::NoUrlTemplate { site: site.name.clone() });
     }
     let url = build_url(&site.url_template, &username);
-    let priority = site.new_priority;
+    let priority = site.checking.new_priority;
     if s.streamers.iter().any(|x| x.site_id == site_id && x.url == url) {
         return Err(NotAdded::AlreadyMonitored { url });
     }
@@ -116,14 +116,14 @@ pub(super) fn add_streamer(s: &mut Settings, site_id: SiteId, name: &str, userna
 }
 
 /// Removes a streamer and returns its name; `None` when it is unknown.
-pub(super) fn remove_streamer(s: &mut Settings, id: StreamerId) -> Option<String> {
+pub(crate) fn remove_streamer(s: &mut Settings, id: StreamerId) -> Option<String> {
     let at = s.streamers.iter().position(|x| x.id == id)?;
     Some(s.streamers.remove(at).name)
 }
 
 /// Saves a streamer's options, keeping its always-record flag (owned by the priority order).
 /// Returns the old and new options; `None` when it is unknown.
-pub(super) fn set_options(s: &mut Settings, id: StreamerId, options: StreamerOptions) -> Option<(StreamerOptions, StreamerOptions)> {
+pub(crate) fn set_options(s: &mut Settings, id: StreamerId, options: StreamerOptions) -> Option<(StreamerOptions, StreamerOptions)> {
     let streamer = s.streamers.iter_mut().find(|x| x.id == id)?;
     let options = StreamerOptions { always_record: streamer.options.always_record, ..options };
     let old = std::mem::replace(&mut streamer.options, options.clone());
@@ -131,7 +131,7 @@ pub(super) fn set_options(s: &mut Settings, id: StreamerId, options: StreamerOpt
 }
 
 /// Renames a streamer; a blank name uses the one in its URL. False when it is unknown.
-pub(super) fn set_name(s: &mut Settings, id: StreamerId, name: &str) -> bool {
+pub(crate) fn set_name(s: &mut Settings, id: StreamerId, name: &str) -> bool {
     let Some(streamer) = s.streamers.iter_mut().find(|x| x.id == id) else { return false };
     let name = name.trim();
     streamer.name = if name.is_empty() { derive_name(&streamer.url) } else { name.to_string() };
@@ -139,7 +139,7 @@ pub(super) fn set_name(s: &mut Settings, id: StreamerId, name: &str) -> bool {
 }
 
 /// Saves the priority order (highest first), the always-record streamers and the recording limit.
-pub(super) fn set_priority(s: &mut Settings, order: &[StreamerId], always: &HashSet<StreamerId>, max: Option<u32>) {
+pub(crate) fn set_priority(s: &mut Settings, order: &[StreamerId], always: &HashSet<StreamerId>, max: Option<u32>) {
     let rank = |id: StreamerId| order.iter().position(|o| *o == id).unwrap_or(usize::MAX);
     s.streamers.sort_by_key(|x| rank(x.id));
     for streamer in &mut s.streamers {

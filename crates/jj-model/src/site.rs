@@ -165,6 +165,46 @@ pub struct SiteTools {
     /// What finds live broadcasts: yt-dlp alone, or gallery-dl listing the profile's posts first.
     #[serde(default)]
     pub stream_checker: StreamChecker,
+    /// Blank uses `DEFAULT_GALLERY_DL_EXE`; only used with the gallery-dl stream checker.
+    #[serde(default)]
+    pub gallery_dl_exe: String,
+    /// gallery-dl listing arguments (`{url}` = the profile's posts URL); no fallback, required with the gallery-dl stream checker.
+    #[serde(default)]
+    pub gallery_dl_args: String,
+}
+
+/// When a site is checked, and what is logged while it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SiteChecking {
+    /// Skip checks for this site's streamers; recordings already running continue.
+    pub paused: bool,
+    /// Minutes without a live sighting after which a stream counts as ended.
+    pub end_after_minutes: Option<u64>,
+    /// Re-check a streamer alone shortly after its recording ends, to catch a quick restart.
+    #[serde(default)]
+    pub quick_check: bool,
+    /// Seconds to wait after a recording ends before the quick check; blank uses the default.
+    #[serde(default)]
+    pub quick_check_secs: Option<u64>,
+    /// The check priority a streamer added to this site starts with.
+    #[serde(default)]
+    pub new_priority: CheckPriority,
+    /// Write the checker's stdout to this site's checker log file.
+    pub log_checker_stdout: bool,
+    /// Write the checker's stderr to this site's checker log file.
+    pub log_checker_stderr: bool,
+}
+
+/// Where and at what quality a site records.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SiteRecording {
+    /// Empty means use the global output directory.
+    pub output_dir: String,
+    /// Subfolders recordings are placed in below the output folder.
+    pub folder_layout: FolderLayout,
+    /// Restart a recording once per live span when the stream offers a higher quality than is being recorded.
+    #[serde(default)]
+    pub upgrade_quality: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -177,29 +217,20 @@ pub struct Site {
     /// Stored as keys of the site itself, not as a nested object.
     #[serde(flatten)]
     pub tools: SiteTools,
+    /// Stored as keys of the site itself, not as a nested object.
+    #[serde(flatten)]
+    pub checking: SiteChecking,
+    /// Stored as keys of the site itself, not as a nested object.
+    #[serde(flatten)]
+    pub recording: SiteRecording,
     /// Stream URL pattern; `{username}` is replaced with the name typed when adding a streamer.
     pub url_template: String,
-    /// The check priority a streamer added to this site starts with.
-    #[serde(default)]
-    pub new_priority: CheckPriority,
-    /// Empty means use the global output directory.
-    pub output_dir: String,
-    /// Subfolders recordings are placed in below the output folder.
-    pub folder_layout: FolderLayout,
-    /// Write the checker's stdout to this site's checker log file.
-    pub log_checker_stdout: bool,
-    /// Write the checker's stderr to this site's checker log file.
-    pub log_checker_stderr: bool,
-    /// Minutes without a live sighting after which a stream counts as ended.
-    pub end_after_minutes: Option<u64>,
     /// Stored as keys of the site itself, not as a nested object.
     #[serde(flatten)]
     pub health: SiteHealth,
     /// Stored as keys of the site itself, not as a nested object.
     #[serde(flatten)]
     pub warnings: SiteWarnings,
-    /// Forward recorder output to the policy layer; off saves the resources that forwarding uses.
-    pub forward_output: bool,
     /// Site colour as `#RRGGBB`; `None` uses the theme's secondary accent.
     pub color: Option<String>,
     /// Stored as keys of the site itself, not as a nested object.
@@ -208,23 +239,6 @@ pub struct Site {
     /// Stored as keys of the site itself, not as a nested object.
     #[serde(flatten)]
     pub split: SiteSplit,
-    /// Skip checks for this site's streamers; recordings already running continue.
-    pub paused: bool,
-    /// Restart a recording once per live span when the stream offers a higher quality than is being recorded.
-    #[serde(default)]
-    pub upgrade_quality: bool,
-    /// Re-check a streamer alone shortly after its recording ends, to catch a quick restart.
-    #[serde(default)]
-    pub quick_check: bool,
-    /// Seconds to wait after a recording ends before the quick check; blank uses the default.
-    #[serde(default)]
-    pub quick_check_secs: Option<u64>,
-    /// Blank uses `DEFAULT_GALLERY_DL_EXE`; only used with the gallery-dl stream checker.
-    #[serde(default)]
-    pub gallery_dl_exe: String,
-    /// gallery-dl listing arguments (`{url}` = the profile's posts URL); no fallback, required with the gallery-dl stream checker.
-    #[serde(default)]
-    pub gallery_dl_args: String,
     /// Stored as keys of the site itself, not as a nested object.
     #[serde(flatten)]
     pub players: SitePlayers,
@@ -265,7 +279,7 @@ impl Site {
     }
 
     pub fn gallery_dl_exe_or_default(&self) -> &str {
-        or_default(&self.gallery_dl_exe, DEFAULT_GALLERY_DL_EXE)
+        or_default(&self.tools.gallery_dl_exe, DEFAULT_GALLERY_DL_EXE)
     }
 
     /// Seconds between checks at priority `p`.
@@ -284,7 +298,7 @@ impl Site {
     }
 
     pub fn end_after_or_default(&self) -> u64 {
-        self.end_after_minutes.unwrap_or(DEFAULT_END_AFTER_MINUTES)
+        self.checking.end_after_minutes.unwrap_or(DEFAULT_END_AFTER_MINUTES)
     }
 
     pub fn exists_grace_or_default(&self) -> u64 {
@@ -304,7 +318,7 @@ impl Site {
     }
 
     pub fn quick_check_or_default(&self) -> u64 {
-        self.quick_check_secs.unwrap_or(DEFAULT_QUICK_CHECK_SECS)
+        self.checking.quick_check_secs.unwrap_or(DEFAULT_QUICK_CHECK_SECS)
     }
 
     pub fn warning_clear_or_default(&self) -> u64 {

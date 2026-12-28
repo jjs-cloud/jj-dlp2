@@ -144,6 +144,8 @@ fn delete_file(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionErr
     if job_map().get(id).is_some_and(|j| j.phase == Phase::Running) {
         return Err(bad(409, "That file has a Fixup running - cancel it first"));
     }
+    let claims = ctx.client.file_claims();
+    let Some(_claim) = claims.claim(&[&path]) else { return Err(bad(409, "That file has a job running - wait for it or cancel it first")) };
     let name = file_name(&path).into_owned();
     ops::delete(&path, DeleteMode::Trash).map_err(|e| bad(500, format!("Delete failed: {e}")))?;
     let message = format!("Moved to recycle bin: {name}");
@@ -173,6 +175,7 @@ fn start_fixup(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionErr
     let path = resolve(&ctx.shared, &id).ok_or_else(|| bad(404, "file not found"))?;
     let name = file_name(&path).into_owned();
     let token = Arc::new(Token::default());
+    let claim = ctx.client.file_claims().claim(&[&path]).ok_or_else(|| bad(409, "That file already has a job running"))?;
     {
         let mut map = job_map();
         if map.values().any(|j| j.phase == Phase::Running) {
@@ -188,6 +191,7 @@ fn start_fixup(ctx: &Ctx, payload: &Value, ip: &str) -> Result<String, ActionErr
             Ok(rt) => rt.block_on(jobs::fixup(spec, token)),
             Err(e) => Outcome::Failed(format!("Fixup failed: {e}")),
         };
+        drop(claim);
         let (phase, message) = match outcome {
             Outcome::Done(m) => (Phase::Done, m),
             Outcome::Cancelled(m) => (Phase::Cancelled, m),

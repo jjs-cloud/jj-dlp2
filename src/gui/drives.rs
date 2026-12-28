@@ -47,7 +47,7 @@ impl App {
         let global = &self.settings.default_output_dir;
         let mut folders = vec![("Global".to_string(), PathBuf::from(layout::base_dir("", global)))];
         for site in &self.settings.sites {
-            folders.push((site.name.clone(), PathBuf::from(layout::base_dir(&site.output_dir, global))));
+            folders.push((site.name.clone(), PathBuf::from(layout::base_dir(&site.recording.output_dir, global))));
         }
         for site in &self.posts.board.cfg.sites {
             folders.push((format!("Posts: {}", site.name), site.output_folder(global)));

@@ -3,32 +3,32 @@
 use super::{HashMap, HashSet, Instant, PartRecord, PathBuf, RecorderId, Splitter, Step, StreamerId};
 
 #[derive(Default)]
-pub(super) struct PartsState {
+pub(crate) struct PartsState {
     /// Streamers whose current part was prepared but whose recorder has not started yet.
-    pub(super) pending: HashSet<StreamerId>,
+    pub(crate) pending: HashSet<StreamerId>,
     /// Follows each streamer's recorders and the split in flight.
-    pub(super) splitter: Splitter,
+    pub(crate) splitter: Splitter,
     /// Recorders stopped on purpose by a split, so their exit is not a restart.
-    pub(super) retiring: HashSet<RecorderId>,
+    pub(crate) retiring: HashSet<RecorderId>,
     /// Part-1 files to rename once the recorder writing them has exited.
-    pub(super) rename_on_exit: HashMap<RecorderId, (StreamerId, PathBuf)>,
+    pub(crate) rename_on_exit: HashMap<RecorderId, (StreamerId, PathBuf)>,
     /// The part number in the recorder arguments last sent to the engine for each streamer.
-    pub(super) override_part: HashMap<StreamerId, u32>,
+    pub(crate) override_part: HashMap<StreamerId, u32>,
 }
 
 /// What the policy layer still has to do after a recorder has exited.
-pub(super) struct PartExit {
+pub(crate) struct PartExit {
     /// A split stopped this recorder, so the exit is not a restart.
-    pub(super) was_retiring: bool,
+    pub(crate) was_retiring: bool,
     /// The streamer and part-1 file that can be renamed now.
-    pub(super) rename: Option<(StreamerId, PathBuf)>,
+    pub(crate) rename: Option<(StreamerId, PathBuf)>,
     /// The next step of a split that was waiting for this exit.
-    pub(super) step: Option<Step>,
+    pub(crate) step: Option<Step>,
 }
 
 /// What to do about the recorder of the part that has just been replaced.
 #[derive(Debug, PartialEq)]
-pub(super) enum OldPart {
+pub(crate) enum OldPart {
     /// It is still running: stop it.
     Stop,
     /// It has already exited: rename its file now.
@@ -39,7 +39,7 @@ pub(super) enum OldPart {
 
 /// The part a starting recorder writes, given the live span's record so far, and the record to store when
 /// it changes. `continuing` is true when a restarted recording moves on to a new numbered part.
-pub(super) fn next_part(previous: Option<&PartRecord>, span: u64, continuing: bool) -> (u32, Option<PartRecord>) {
+pub(crate) fn next_part(previous: Option<&PartRecord>, span: u64, continuing: bool) -> (u32, Option<PartRecord>) {
     let fresh = |part, pending_one| PartRecord { span, part, file: None, unused: false, pending_one };
     match previous {
         None => (1, Some(fresh(1, None))),
@@ -54,13 +54,13 @@ pub(super) fn next_part(previous: Option<&PartRecord>, span: u64, continuing: bo
 
 impl PartsState {
     /// Whether the engine has to be sent new recorder arguments to record `part`.
-    pub(super) fn needs_override(&self, id: StreamerId, part: u32) -> bool {
+    pub(crate) fn needs_override(&self, id: StreamerId, part: u32) -> bool {
         self.override_part.get(&id).copied().unwrap_or(1) != part
     }
 
     /// Once the new part is confirmed: notes what has to happen to the recorder of the old one.
     /// `first` is the old file if it was part 1 and so still needs its part name.
-    pub(super) fn end_old_part(&mut self, streamer: StreamerId, old: RecorderId, running: bool, first: Option<PathBuf>) -> OldPart {
+    pub(crate) fn end_old_part(&mut self, streamer: StreamerId, old: RecorderId, running: bool, first: Option<PathBuf>) -> OldPart {
         if !running {
             return first.map_or(OldPart::Gone, OldPart::Rename);
         }
@@ -71,7 +71,7 @@ impl PartsState {
         OldPart::Stop
     }
 
-    pub(super) fn recorder_exited(&mut self, id: RecorderId, now: Instant) -> PartExit {
+    pub(crate) fn recorder_exited(&mut self, id: RecorderId, now: Instant) -> PartExit {
         PartExit {
             was_retiring: self.retiring.remove(&id),
             rename: self.rename_on_exit.remove(&id),

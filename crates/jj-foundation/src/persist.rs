@@ -49,7 +49,7 @@ fn writer() -> &'static Sender<Job> {
 }
 
 fn submit(job: Job) {
-    if cfg!(test) {
+    if cfg!(any(test, feature = "test-support")) {
         handle(vec![job]);
     } else {
         let _ = writer().send(job);

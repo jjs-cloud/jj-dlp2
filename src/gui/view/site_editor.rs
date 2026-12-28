@@ -46,7 +46,7 @@ impl App {
         };
         let cell = |e: Element<'a, Msg>, w: Length| -> Element<'a, Msg> { container(e).width(w).into() };
         let dirty = saved.is_none_or(|site| *d != SiteDraft::from_site(site));
-        let valid = d.to_site(&self.settings.notifications.ntfy_topic, self.parsing_overridden()).is_some();
+        let valid = d.to_site(&self.settings.notifications.ntfy_topic).is_some();
 
         // Labelled with the intervals as typed, so the dropdown follows the fields below it.
         let new_choices = priority_choices(|p| d.check_every[p.rank()].trim().parse().unwrap_or(LIVE_INTERVAL_DEFAULTS[p.rank()]).max(MIN_LIVE_INTERVAL_SECS));

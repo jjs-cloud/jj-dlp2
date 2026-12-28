@@ -131,11 +131,11 @@ impl StreamerOptions {
 
     /// Whether this streamer's recording is restarted when the stream offers a higher quality.
     pub fn effective_upgrade_quality(&self, site: &Site) -> bool {
-        self.upgrade_quality.unwrap_or(site.upgrade_quality)
+        self.upgrade_quality.unwrap_or(site.recording.upgrade_quality)
     }
 
     /// Whether this streamer is re-checked on its own shortly after its recording ends.
     pub fn effective_quick_check(&self, site: &Site) -> bool {
-        self.quick_check.unwrap_or(site.quick_check)
+        self.quick_check.unwrap_or(site.checking.quick_check)
     }
 }

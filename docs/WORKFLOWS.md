@@ -5,8 +5,8 @@
 1. `engine` checker workers report which streamers are live.
 2. `policy::on_engine` records the status; `policy::on_recording` decides using enabled state, delay, schedule and priority.
 3. `policy` sends `Command::StartRecording`; `engine::recorder` starts yt-dlp.
-4. `policy::files` confirms the output file and watches its growth; `policy::on_parts` numbers, splits and renames parts.
-5. `policy::on_notify` raises notifications and warning chips.
+4. `livestreams::files` confirms the output file and watches its growth; `policy::on_parts` numbers, splits and renames parts.
+5. `engine::matcher` matches the recorder's output; `policy::on_engine` counts the matches, and `policy::on_notify` raises notifications and warning chips.
 6. The front ends take in the events through `policy::Board`.
 7. Shutdown: `policy` stops preparing recordings and the engine stops recorders gracefully.
 

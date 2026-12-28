@@ -5,16 +5,16 @@ use crate::api::StreamerStatus;
 
 /// What a check result brings to an end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Closed {
+pub(crate) struct Closed {
     /// A part that was prepared is no longer waiting for its recorder.
-    pub(super) pending_part: bool,
+    pub(crate) pending_part: bool,
     /// Nothing is recording the streamer.
-    pub(super) recording: bool,
+    pub(crate) recording: bool,
     /// The live span is over: the streamer is offline and nothing is recording it.
-    pub(super) span: bool,
+    pub(crate) span: bool,
 }
 
-pub(super) fn closed_by(status: &StreamerStatus) -> Closed {
+pub(crate) fn closed_by(status: &StreamerStatus) -> Closed {
     Closed {
         pending_part: status.recording || !status.live,
         recording: !status.recording,
@@ -24,19 +24,19 @@ pub(super) fn closed_by(status: &StreamerStatus) -> Closed {
 
 /// Whether a live span that has just started is announced. A streamer already live at the first
 /// check since launch is announced only when the site asks for that.
-pub(super) fn announces_live(started: bool, first_check: bool, notify_on_launch: bool) -> bool {
+pub(crate) fn announces_live(started: bool, first_check: bool, notify_on_launch: bool) -> bool {
     started && (!first_check || notify_on_launch)
 }
 
 /// What to do about the quick check after a change of the recording flag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum QuickStep {
+pub(crate) enum QuickStep {
     Cancel,
     Schedule,
     Keep,
 }
 
-pub(super) fn quick_step(change: Change) -> QuickStep {
+pub(crate) fn quick_step(change: Change) -> QuickStep {
     match change {
         Change::Started | Change::Ended { unexpected: false } => QuickStep::Cancel,
         Change::Ended { unexpected: true } => QuickStep::Schedule,
@@ -45,7 +45,7 @@ pub(super) fn quick_step(change: Change) -> QuickStep {
 }
 
 /// True when a count has just risen to `threshold`.
-pub(super) fn reached(before: u32, after: u32, threshold: u32) -> bool {
+pub(crate) fn reached(before: u32, after: u32, threshold: u32) -> bool {
     before < threshold && after >= threshold
 }
 

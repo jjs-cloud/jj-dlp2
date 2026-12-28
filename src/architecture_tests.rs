@@ -11,7 +11,7 @@ const PRESENTATION: &[&str] = &["gui", "web"];
 /// Policy and the one-time config jobs.
 const APPLICATION: &[&str] = &["policy", "resets"];
 /// Feature domains and the file library.
-const DOMAINS: &[&str] = &["posts", "filemgr"];
+const DOMAINS: &[&str] = &["livestreams", "posts", "filemgr"];
 /// Building blocks every layer may use; they know nothing about features.
 const FOUNDATION: &[&str] = &[
     "api", "checkqueue", "crash", "delay", "disabled", "disks", "experimental", "instance", "layout", "logfile", "logwords", "netinfo", "notify", "outpath",
@@ -26,11 +26,10 @@ fn forbidden(owner: &str) -> Vec<&'static str> {
         if owner != "engine" {
             out.push("engine");
         }
-    } else if owner == "filemgr" {
+    } else if DOMAINS.contains(&owner) {
+        // Domains do not name each other, except that Posts uses the file library.
         out.extend(PRESENTATION.iter().chain(APPLICATION));
-        out.push("posts");
-    } else if owner == "posts" {
-        out.extend(PRESENTATION.iter().chain(APPLICATION));
+        out.extend(DOMAINS.iter().filter(|d| **d != owner && !(owner == "posts" && **d == "filemgr")));
     } else if owner == "policy" {
         out.extend(PRESENTATION);
         out.push("resets");

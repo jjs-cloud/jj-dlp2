@@ -1,6 +1,6 @@
 //! The warning chips on streamers' rows: restarts, output warnings and stalls.
 
-use super::{warnings, Instant, PolicyEvent, RestartTracker, StallState, StreamerId, WarnTracker, WarningChip};
+use super::{Instant, PolicyEvent, RestartTracker, StallState, StreamerId, WarnKind, WarnTracker, WarningChip};
 
 #[derive(Default)]
 pub(super) struct Chips {
@@ -65,16 +65,16 @@ impl Chips {
     pub(super) fn dismiss(&mut self, id: StreamerId, chip: WarningChip) {
         match chip {
             WarningChip::Restarted => self.restarts.clear_one(id),
-            WarningChip::Interrupt => self.warnings.clear_kind(id, warnings::WarnKind::Interrupt),
-            WarningChip::Error => self.warnings.clear_kind(id, warnings::WarnKind::Error),
+            WarningChip::Interrupt => self.warnings.clear_kind(id, WarnKind::Interrupt),
+            WarningChip::Error => self.warnings.clear_kind(id, WarnKind::Error),
             WarningChip::Stalled => self.stall.chips.clear_one(id),
         }
     }
 
-    /// Forgets streamers and sites that no longer exist.
-    pub(super) fn retain(&mut self, streamer: impl Fn(StreamerId) -> bool, site: impl Fn(u64) -> bool) {
+    /// Forgets streamers that no longer exist.
+    pub(super) fn retain(&mut self, streamer: impl Fn(StreamerId) -> bool) {
         self.restarts.retain(&streamer);
-        self.warnings.retain(&streamer, &site);
+        self.warnings.retain(&streamer);
         self.stall.chips.retain(&streamer);
         self.stall.restarts.retain(&streamer);
     }

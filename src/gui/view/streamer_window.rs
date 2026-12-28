@@ -107,7 +107,7 @@ impl App {
         };
 
         let site = self.settings.sites.iter().find(|x| x.id == st.site_id);
-        let site_layout = site.map(|x| x.folder_layout).unwrap_or_default();
+        let site_layout = site.map(|x| x.recording.folder_layout).unwrap_or_default();
         let layout_choices: Vec<LayoutChoice> = std::iter::once(LayoutChoice {
             value: None,
             label: format!("Inherit ({site_layout})"),
@@ -120,15 +120,15 @@ impl App {
         let layout_selected = layout_choices.iter().find(|c| c.value == d.folder_layout).cloned();
         let effective_layout = d.folder_layout.unwrap_or(site_layout);
         let base = layout::base_dir(
-            site.map_or("", |x| x.output_dir.as_str()),
+            site.map_or("", |x| x.recording.output_dir.as_str()),
             &self.settings.default_output_dir,
         );
         let shown_name = if d.name.trim().is_empty() { st.name.as_str() } else { d.name.trim() };
         let path = layout::preview(base, effective_layout, site.map_or("", |x| x.name.as_str()), Some(shown_name));
         let site_notify = site.is_some_and(|x| x.alerts.notify);
         let site_suffix = site.is_some_and(|x| x.split.auto_suffix);
-        let site_upgrade = site.is_some_and(|x| x.upgrade_quality);
-        let site_quick = site.is_some_and(|x| x.quick_check);
+        let site_upgrade = site.is_some_and(|x| x.recording.upgrade_quality);
+        let site_quick = site.is_some_and(|x| x.checking.quick_check);
 
         let priority_choices_list = priority_choices(|p| site.map_or(LIVE_INTERVAL_DEFAULTS[p.rank()], |x| x.interval_for(p)));
         let priority_selected = priority_choices_list.iter().find(|c| c.priority == d.priority).cloned();

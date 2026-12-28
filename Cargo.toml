@@ -6,13 +6,15 @@ rust-version = "1.89"
 repository = "https://github.com/jjs-cloud/jj-dlp2"
 
 [workspace]
-members = ["crates/jj-core", "crates/jj-model"]
+members = ["crates/jj-core", "crates/jj-model", "crates/jj-foundation", "crates/jj-engine"]
 # So that plain `cargo test` runs the tests of every crate.
-default-members = [".", "crates/jj-core", "crates/jj-model"]
+default-members = [".", "crates/jj-core", "crates/jj-model", "crates/jj-foundation", "crates/jj-engine"]
 
 [dependencies]
 jj-core = { path = "crates/jj-core" }
 jj-model = { path = "crates/jj-model" }
+jj-foundation = { path = "crates/jj-foundation" }
+jj-engine = { path = "crates/jj-engine" }
 chrono = { version = "0.4.44", default-features = false, features = ["clock", "serde"] }
 directories = "6.0.0"
 getrandom = "0.2"
@@ -32,6 +34,9 @@ tiny_http = "0.12"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "process", "sync", "time", "macros", "io-util", "signal"] }
 trash = "5.2"
 ureq = { version = "2", features = ["json"] }
+
+[dev-dependencies]
+jj-foundation = { path = "crates/jj-foundation", features = ["test-support"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

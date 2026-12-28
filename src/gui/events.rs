@@ -20,14 +20,6 @@ impl App {
             }
             PolicyEvent::Update(ev) => self.on_update_event(ev),
             PolicyEvent::RecordingFiles(map) => self.recording_files = map,
-            PolicyEvent::Output(batch) => {
-                for (id, lines) in batch.into_lines() {
-                    let log = self.output.entry(id).or_default();
-                    for line in &lines {
-                        log.push(line);
-                    }
-                }
-            }
             PolicyEvent::Engine(ev) => match ev {
                 Event::Preflight(notices) => {
                     if notices.iter().any(|n| !self.notices.contains(n)) {
@@ -45,12 +37,20 @@ impl App {
                     self.output.remove(&id);
                 }
                 Event::Log(line) => self.push_log(line),
+                Event::Output(tail) => {
+                    for (id, lines) in tail.take() {
+                        let log = self.output.entry(id).or_default();
+                        for line in &lines {
+                            log.push(line);
+                        }
+                    }
+                }
                 Event::StreamerStatus { .. }
                 | Event::SiteChecked { .. }
                 | Event::StreamerIssue { .. }
                 | Event::Checking(_)
                 | Event::Waiting(_)
-                | Event::Output { .. }
+                | Event::Matched { .. }
                 | Event::LiveProbe { .. } => {}
             },
             PolicyEvent::LiveSince(_)

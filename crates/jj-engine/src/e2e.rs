@@ -23,13 +23,24 @@ fn write_settings(dir: &std::path::Path, script: &std::path::Path, enabled: bool
                 checker_args: "--dump-json {urls}".into(),
                 recorder_args: "RECORD {url}".into(),
                 stream_checker: Default::default(),
+                gallery_dl_exe: String::new(),
+                gallery_dl_args: String::new(),
+            },
+            checking: crate::api::SiteChecking {
+                new_priority: crate::api::CheckPriority::Normal,
+                log_checker_stdout: true,
+                log_checker_stderr: true,
+                end_after_minutes: Some(30),
+                paused: false,
+                quick_check: false,
+                quick_check_secs: None,
+            },
+            recording: crate::api::SiteRecording {
+                output_dir: String::new(),
+                folder_layout: FolderLayout::default(),
+                upgrade_quality: false,
             },
             url_template: String::new(),
-            output_dir: String::new(),
-            folder_layout: FolderLayout::default(),
-            log_checker_stdout: true,
-            log_checker_stderr: true,
-            end_after_minutes: Some(30),
             health: crate::api::SiteHealth {
                 file_exists_grace_secs: Some(60),
                 growth_grace_secs: Some(60),
@@ -52,7 +63,6 @@ fn write_settings(dir: &std::path::Path, script: &std::path::Path, enabled: bool
                 warn_stalled: true,
                 warn_restarts: true,
             },
-            forward_output: false,
             color: None,
             alerts: crate::api::SiteAlerts {
                 notify: false,
@@ -74,13 +84,6 @@ fn write_settings(dir: &std::path::Path, script: &std::path::Path, enabled: bool
                 split_minutes: None,
                 auto_suffix: true,
             },
-            paused: false,
-            upgrade_quality: false,
-            quick_check: false,
-            quick_check_secs: None,
-            new_priority: crate::api::CheckPriority::Normal,
-            gallery_dl_exe: String::new(),
-            gallery_dl_args: String::new(),
             players: Default::default(),
         }],
         streamers: vec![Streamer {
@@ -206,7 +209,7 @@ fn only_site_or_priority_changes_wake_a_worker() {
     assert!(!needs_wake(&snap(&["a", "b"]), &snap(&["a"])));
     assert!(!needs_wake(&snap(&["a"]), &snap(&["a"])));
     let mut paused = snap(&["a"]);
-    paused.site.paused = true;
+    paused.site.checking.paused = true;
     assert!(needs_wake(&snap(&["a"]), &paused));
     let mut raised = snap(&["a"]);
     raised.priority = CheckPriority::High;
@@ -278,13 +281,24 @@ fn reports_problems_and_ignores_offline_errors() {
                 checker_args: "--dump-json {urls}".into(),
                 recorder_args: "RECORD {url}".into(),
                 stream_checker: Default::default(),
+                gallery_dl_exe: String::new(),
+                gallery_dl_args: String::new(),
+            },
+            checking: crate::api::SiteChecking {
+                new_priority: crate::api::CheckPriority::Normal,
+                log_checker_stdout: false,
+                log_checker_stderr: false,
+                end_after_minutes: Some(30),
+                paused: false,
+                quick_check: false,
+                quick_check_secs: None,
+            },
+            recording: crate::api::SiteRecording {
+                output_dir: String::new(),
+                folder_layout: FolderLayout::default(),
+                upgrade_quality: false,
             },
             url_template: String::new(),
-            output_dir: String::new(),
-            folder_layout: FolderLayout::default(),
-            log_checker_stdout: false,
-            log_checker_stderr: false,
-            end_after_minutes: Some(30),
             health: crate::api::SiteHealth {
                 file_exists_grace_secs: Some(60),
                 growth_grace_secs: Some(60),
@@ -307,7 +321,6 @@ fn reports_problems_and_ignores_offline_errors() {
                 warn_stalled: true,
                 warn_restarts: true,
             },
-            forward_output: false,
             color: None,
             alerts: crate::api::SiteAlerts {
                 notify: false,
@@ -329,13 +342,6 @@ fn reports_problems_and_ignores_offline_errors() {
                 split_minutes: None,
                 auto_suffix: true,
             },
-            paused: false,
-            upgrade_quality: false,
-            quick_check: false,
-            quick_check_secs: None,
-            new_priority: crate::api::CheckPriority::Normal,
-            gallery_dl_exe: String::new(),
-            gallery_dl_args: String::new(),
             players: Default::default(),
         }],
         streamers: vec![streamer(2, "offline1"), streamer(3, "broken1"), streamer(4, "live1")],

@@ -101,7 +101,7 @@ fn required_tools(sites: &[Site], others: &[ToolNeeds]) -> Vec<(Tool, String)> {
     for s in sites.iter().filter(|s| !s.is_disabled()) {
         add(Tool::YtDlp, &s.tools.exe_path, DEFAULT_EXE);
         if s.tools.stream_checker == StreamChecker::GalleryDl {
-            add(Tool::GalleryDl, &s.gallery_dl_exe, DEFAULT_GALLERY_DL_EXE);
+            add(Tool::GalleryDl, &s.tools.gallery_dl_exe, DEFAULT_GALLERY_DL_EXE);
         }
     }
     for n in others {

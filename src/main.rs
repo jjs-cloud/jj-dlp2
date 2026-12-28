@@ -4,35 +4,42 @@ mod changelog;
 mod crash;
 #[cfg(test)]
 mod architecture_tests;
-mod disabled;
-mod engine;
 // Kept under the same names so that `crate::delay` and the others still resolve.
 use jj_core::{checkqueue, delay, disks, experimental, logwords, netinfo, partname, password};
 use jj_model as api;
 use jj_model::reset_rules;
+use jj_foundation::{disabled, logfile, perf, persist, settings, sites, template};
+use jj_engine as engine;
 mod filemgr;
 mod gui;
 mod instance;
 mod layout;
-mod logfile;
+mod livestreams;
 mod notify;
 mod outpath;
-mod persist;
-mod perf;
 mod policy;
 mod posts;
 mod prefs;
 mod resets;
-mod settings;
-mod sites;
-mod template;
 #[cfg(all(test, unix))]
-mod testutil;
+use jj_foundation::testutil;
 mod uilog;
 mod watcher;
 mod web;
 
 use tokio::sync::mpsc::UnboundedReceiver;
+
+#[cfg(test)]
+mod site_key_tests {
+    use crate::api::SiteKey;
+
+    /// The key list must stay in step with the presets that create the built-in Posts sites.
+    #[test]
+    fn posts_keys_match_the_presets() {
+        let posts: Vec<SiteKey> = crate::posts::Preset::NAMED.iter().filter_map(|p| p.site_key()).collect();
+        assert!(posts.len() == SiteKey::POSTS.len() && posts.iter().all(|k| SiteKey::POSTS.contains(k)));
+    }
+}
 
 const USAGE: &str = "Usage: jj-dlp [--config-dir=<path>] [--perf] [--experimental] [--backend=<name>] [--no-watcher] [--no-gui | --engine-only | --update [--rc]]\n  --config-dir  keep config, logs and the instance lock in <path>, so several instances can run\n  --perf        write slow-operation timings to perf.log in the config folder\n  --experimental show features that are still hidden from the main UI\n  --backend     draw with dx12, vulkan, gl or software instead of the automatic choice\n  --no-watcher  run the app directly, without the watcher that relaunches it after a crash\n  (default)     engine + policy + GUI\n  --no-gui      engine + policy, no window\n  --engine-only engine only, reads the config files at launch\n  --update      install the latest release and exit (--rc includes release candidates)";
 

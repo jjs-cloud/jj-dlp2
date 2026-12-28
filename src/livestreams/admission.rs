@@ -8,12 +8,12 @@ use crate::api::{Settings, Streamer, StreamerId, StreamerStatus};
 use std::collections::{HashMap, HashSet};
 
 /// What the recording decisions are made from.
-pub(super) struct Admission<'a, F> {
-    pub(super) settings: &'a Settings,
-    pub(super) statuses: &'a HashMap<StreamerId, StreamerStatus>,
+pub(crate) struct Admission<'a, F> {
+    pub(crate) settings: &'a Settings,
+    pub(crate) statuses: &'a HashMap<StreamerId, StreamerStatus>,
     /// When a streamer's current live span started, while it has one.
-    pub(super) live_since: F,
-    pub(super) now: u64,
+    pub(crate) live_since: F,
+    pub(crate) now: u64,
 }
 
 impl<F: Fn(StreamerId) -> Option<u64>> Admission<'_, F> {
@@ -27,7 +27,7 @@ impl<F: Fn(StreamerId) -> Option<u64>> Admission<'_, F> {
     }
 
     /// Streamers that want a recording slot: enabled ones recording now, or live and past any intro delay.
-    pub(super) fn wanting(&self) -> HashSet<StreamerId> {
+    pub(crate) fn wanting(&self) -> HashSet<StreamerId> {
         let wants = |s: &&Streamer| {
             let st = self.statuses.get(&s.id).copied().unwrap_or_default();
             s.enabled && (st.recording || (st.live && self.alone(s) == Decision::Record))
@@ -36,13 +36,13 @@ impl<F: Fn(StreamerId) -> Option<u64>> Admission<'_, F> {
     }
 
     /// The streamers among `wanting` that the priority order and recording limit allow to record.
-    pub(super) fn admitted(&self, wanting: &HashSet<StreamerId>) -> HashSet<StreamerId> {
+    pub(crate) fn admitted(&self, wanting: &HashSet<StreamerId>) -> HashSet<StreamerId> {
         let order: Vec<priority::Ranked> = self.settings.streamers.iter().map(|s| (s.id, s.options.always_record)).collect();
         priority::admitted(&order, wanting, self.settings.max_recordings)
     }
 
     /// Names of the streamers recording now that the priority order no longer lets record, other than `id`.
-    pub(super) fn evicted_by(&self, id: StreamerId) -> Vec<String> {
+    pub(crate) fn evicted_by(&self, id: StreamerId) -> Vec<String> {
         let wanting = self.wanting();
         let admitted = self.admitted(&wanting);
         let out = |s: &&Streamer| s.id != id && wanting.contains(&s.id) && !admitted.contains(&s.id) && self.recording(s.id);
@@ -50,7 +50,7 @@ impl<F: Fn(StreamerId) -> Option<u64>> Admission<'_, F> {
     }
 
     /// The recording decision for a streamer.
-    pub(super) fn decision_for(&self, streamer: &Streamer) -> Decision {
+    pub(crate) fn decision_for(&self, streamer: &Streamer) -> Decision {
         let base = self.alone(streamer);
         let wanting = self.wanting();
         if base != Decision::Record || !wanting.contains(&streamer.id) || self.admitted(&wanting).contains(&streamer.id) {
@@ -62,13 +62,13 @@ impl<F: Fn(StreamerId) -> Option<u64>> Admission<'_, F> {
 
 /// What a decision asks of a streamer's recording.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Action {
+pub(crate) enum Action {
     Start,
     Stop(NotRecordingReason),
     Leave,
 }
 
-pub(super) fn action(decision: Decision, status: StreamerStatus) -> Action {
+pub(crate) fn action(decision: Decision, status: StreamerStatus) -> Action {
     match decision {
         Decision::Record if status.live && !status.recording => Action::Start,
         Decision::NotRecording(reason) if status.recording && !reason.only_delays_start() => Action::Stop(reason),
@@ -77,7 +77,7 @@ pub(super) fn action(decision: Decision, status: StreamerStatus) -> Action {
 }
 
 /// True when a live stream is being held back for a reason that will clear, so its recording notice is owed.
-pub(super) fn holds_back(decision: Decision, status: StreamerStatus) -> bool {
+pub(crate) fn holds_back(decision: Decision, status: StreamerStatus) -> bool {
     let delayed = matches!(decision, Decision::NotRecording(reason) if reason.defers_notice());
     status.live && !status.recording && delayed
 }

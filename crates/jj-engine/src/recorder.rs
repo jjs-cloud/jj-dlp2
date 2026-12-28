@@ -1,12 +1,12 @@
 //! Launches a yt-dlp recorder, captures its output, and stops it (SIGINT on Unix, Ctrl+C on Windows).
 
+use super::matcher::Matcher;
 use super::{diagnose, Internal};
 use crate::logfile;
-use crate::api::{RecorderId, StreamerId};
+use crate::api::{Matches, OutputTail, RecorderId, StreamerId};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tokio::io::AsyncReadExt;
@@ -37,8 +37,10 @@ pub struct RecorderSpec {
     pub log_stderr: Option<PathBuf>,
     /// Channel for one-off notes found in the process output.
     pub internal: UnboundedSender<Internal>,
-    /// Send every output line to the engine as `Internal::Line`.
-    pub forward_output: bool,
+    /// The site's patterns to match output lines against.
+    pub matcher: Matcher,
+    /// Where output lines are kept for front ends.
+    pub output: OutputTail,
 }
 
 /// State shared between the recorder tasks, the engine and the sampler thread.
@@ -61,6 +63,11 @@ pub struct Tracked {
     /// Current log targets for stdout and stderr, updated when the streamer's options change.
     pub log_stdout: LogSink,
     pub log_stderr: LogSink,
+    /// The site's patterns, replaced when settings change.
+    pub matcher: Arc<Matcher>,
+    /// Matches not yet reported to the engine's listener.
+    pub matches: Matches,
+    pub output: OutputTail,
 }
 
 pub type SharedTracked = Arc<Mutex<HashMap<RecorderId, Tracked>>>;
@@ -92,6 +99,7 @@ pub fn spawn_recorder(spec: RecorderSpec, tracked: &SharedTracked) -> Result<Rec
     }
     let log_stdout: LogSink = Arc::new(Mutex::new(spec.log_stdout.clone()));
     let log_stderr: LogSink = Arc::new(Mutex::new(spec.log_stderr.clone()));
+    spec.output.open(spec.id);
     tracked.lock().unwrap().insert(
         spec.id,
         Tracked {
@@ -111,16 +119,18 @@ pub fn spawn_recorder(spec: RecorderSpec, tracked: &SharedTracked) -> Result<Rec
             errors: Vec::new(),
             log_stdout: log_stdout.clone(),
             log_stderr: log_stderr.clone(),
+            matcher: Arc::new(spec.matcher),
+            matches: Matches::default(),
+            output: spec.output.clone(),
         },
     );
 
     let notes: Notes = Some((spec.internal.clone(), spec.streamer_id));
-    let forward = spec.forward_output;
     if let Some(out) = child.stdout.take() {
-        tokio::spawn(read_lines(out, spec.id, tracked.clone(), log_stdout.clone(), notes.clone(), forward));
+        tokio::spawn(read_lines(out, spec.id, tracked.clone(), log_stdout.clone(), notes.clone()));
     }
     if let Some(err) = child.stderr.take() {
-        tokio::spawn(read_lines(err, spec.id, tracked.clone(), log_stderr.clone(), notes, forward));
+        tokio::spawn(read_lines(err, spec.id, tracked.clone(), log_stderr.clone(), notes));
     }
 
     let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
@@ -192,7 +202,6 @@ async fn read_lines<R: tokio::io::AsyncRead + Unpin>(
     tracked: SharedTracked,
     log: LogSink,
     notes: Notes,
-    forward: bool,
 ) {
     let mut buf = [0u8; 4096];
     let mut line = Vec::<u8>::new();
@@ -223,7 +232,7 @@ async fn read_lines<R: tokio::io::AsyncRead + Unpin>(
                 None
             };
             if let Some(text) = finished {
-                inspect(&text, id, &tracked, &notes, forward);
+                inspect(&text, id, &tracked, &notes);
                 let path = log.lock().unwrap().clone();
                 if let Some(path) = path {
                     logfile::line(&path, &text);
@@ -236,47 +245,45 @@ async fn read_lines<R: tokio::io::AsyncRead + Unpin>(
     }
 }
 
-/// Recorder lines that may wait for the engine at once (ADR-004).
-const LINE_QUEUE: usize = 10_000;
-static QUEUED_LINES: AtomicUsize = AtomicUsize::new(0);
-
-/// A queued line's place in the count; dropping the message gives it back.
-pub(crate) struct QueueSlot(&'static AtomicUsize);
-
-impl QueueSlot {
-    fn take(count: &'static AtomicUsize, limit: usize) -> Option<Self> {
-        count.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| (n < limit).then_some(n + 1)).ok()?;
-        Some(Self(count))
-    }
-}
-
-impl Drop for QueueSlot {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::Relaxed);
-    }
-}
-
-/// Stores ERROR lines for the exit report and forwards notes, and lines when `forward` is set, to the engine.
-fn inspect(text: &str, id: RecorderId, tracked: &SharedTracked, notes: &Notes, forward: bool) {
-    if diagnose::is_error(text) {
+/// Stores ERROR lines for the exit report, matches the line against the site's patterns, keeps it for
+/// front ends, and sends the engine any notes found.
+fn inspect(text: &str, id: RecorderId, tracked: &SharedTracked, notes: &Notes) {
+    let is_error = diagnose::is_error(text);
+    let found = tracked.lock().unwrap().get(&id).map(|t| (t.matcher.clone(), t.output.clone(), t.started));
+    let Some((matcher, output, started)) = found else { return };
+    let hits = matcher.matches(text);
+    let mut report_matches = false;
+    if is_error || !hits.is_empty() {
         if let Some(t) = tracked.lock().unwrap().get_mut(&id) {
-            if t.errors.len() >= MAX_ERRORS {
-                t.errors.remove(0);
+            if is_error {
+                if t.errors.len() >= MAX_ERRORS {
+                    t.errors.remove(0);
+                }
+                t.errors.push(text.to_string());
             }
-            t.errors.push(text.to_string());
+            if !hits.is_empty() {
+                // One report is on its way while matches wait; later ones add to it.
+                report_matches = t.matches.is_empty();
+                let secs = started.elapsed().as_secs();
+                for (kind, pattern) in &hits {
+                    t.matches.add(*kind, pattern, secs);
+                }
+            }
         }
     }
-    if let (Some((tx, streamer_id)), Some(note)) = (notes, diagnose::note(text)) {
+    let report_output = output.push(id, text);
+    let Some((tx, streamer_id)) = notes else { return };
+    if report_matches {
+        let _ = tx.send(Internal::Matched(id));
+    }
+    if report_output {
+        let _ = tx.send(Internal::OutputReady);
+    }
+    if let Some(note) = diagnose::note(text) {
         let _ = tx.send(Internal::Note { streamer_id: *streamer_id, text: note });
     }
-    if let (Some((tx, streamer_id)), true) = (notes, diagnose::is_post_live(text)) {
+    if diagnose::is_post_live(text) {
         let _ = tx.send(Internal::PostLive { streamer_id: *streamer_id, recorder: id });
-    }
-    if let (true, Some((tx, streamer_id))) = (forward, notes) {
-        // A full queue drops the line here; waiting would block the recorder's pipe.
-        if let Some(slot) = QueueSlot::take(&QUEUED_LINES, LINE_QUEUE) {
-            let _ = tx.send(Internal::Line { streamer_id: *streamer_id, recorder: id, text: text.to_string(), _slot: slot });
-        }
     }
 }
 
@@ -334,6 +341,7 @@ fn force_kill(pid: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::api::Site;
 
     #[tokio::test]
     async fn logs_only_newline_ended_lines() {
@@ -341,7 +349,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
         let input: &[u8] = b"one\r\ntwo\rthree\n\nfour";
         let tracked: SharedTracked = Arc::new(Mutex::new(HashMap::new()));
-        read_lines(input, 1, tracked, Arc::new(Mutex::new(Some(path.clone()))), None, false).await;
+        read_lines(input, 1, tracked, Arc::new(Mutex::new(Some(path.clone()))), None).await;
         let text = std::fs::read_to_string(&path).unwrap();
         let lines: Vec<&str> = text.lines().map(|l| l.split_once("  ").unwrap().1).collect();
         assert_eq!(lines, ["one", "three"]);
@@ -349,30 +357,46 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn forwards_newline_ended_lines_only_when_enabled() {
-        let input: &[u8] = b"one\ntwo\rthree\n";
-        let run = |forward| async move {
-            let tracked: SharedTracked = Arc::new(Mutex::new(HashMap::new()));
-            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-            read_lines(input, 1, tracked, Arc::new(Mutex::new(None)), Some((tx, 7)), forward).await;
-            let mut lines = Vec::new();
-            while let Ok(Internal::Line { streamer_id, text, .. }) = rx.try_recv() {
-                assert_eq!(streamer_id, 7);
-                lines.push(text);
-            }
-            lines
-        };
-        assert_eq!(run(true).await, ["one", "three"]);
-        assert!(run(false).await.is_empty());
+    async fn matches_add_up_behind_one_report() {
+        let mut site = Site::default();
+        site.warnings.error_patterns = "boom".into();
+        site.warnings.warn_errors = true;
+        let output = OutputTail::default();
+        output.open(1);
+        let tracked: SharedTracked = Arc::new(Mutex::new(HashMap::from([(1, tracked_with(Matcher::of(&site), output.clone()))])));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let input: &[u8] = b"boom one\nfine\nboom two\n";
+        read_lines(input, 1, tracked.clone(), Arc::new(Mutex::new(None)), Some((tx, 7))).await;
+        let mut reports = 0;
+        while let Ok(m) = rx.try_recv() {
+            reports += usize::from(matches!(m, Internal::Matched(1)));
+        }
+        assert_eq!(reports, 1);
+        assert_eq!(tracked.lock().unwrap()[&1].matches.errors.count, 2);
+        assert_eq!(output.take()[&1], ["boom one", "fine", "boom two"]);
     }
 
-    #[test]
-    fn a_full_line_queue_frees_a_place_when_a_line_is_handled() {
-        static COUNT: AtomicUsize = AtomicUsize::new(0);
-        let first = QueueSlot::take(&COUNT, 1);
-        assert!(first.is_some());
-        assert!(QueueSlot::take(&COUNT, 1).is_none());
-        drop(first);
-        assert!(QueueSlot::take(&COUNT, 1).is_some());
+    fn tracked_with(matcher: Matcher, output: OutputTail) -> Tracked {
+        Tracked {
+            streamer_id: 7,
+            streamer_name: String::new(),
+            site_name: String::new(),
+            started: Instant::now(),
+            root_pid: 0,
+            root_name: None,
+            seen: Vec::new(),
+            root_exit: None,
+            root_exited_at: None,
+            stopping: false,
+            gone_sent: false,
+            last_line: String::new(),
+            cmdline: String::new(),
+            errors: Vec::new(),
+            log_stdout: Arc::new(Mutex::new(None)),
+            log_stderr: Arc::new(Mutex::new(None)),
+            matcher: Arc::new(matcher),
+            matches: Matches::default(),
+            output,
+        }
     }
 }

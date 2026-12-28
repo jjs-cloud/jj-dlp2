@@ -6,13 +6,9 @@ use super::*;
 impl Policy {
     /// Feeds check results to the live tracker, then forwards the event.
     pub(super) fn on_engine_event(&mut self, ev: Event) {
-        if let Event::Output { id, recorder, line } = &ev {
-            self.on_output(*id, *recorder, line);
-            self.recorders.pending_output.entry(*recorder).or_default().push(clip_line(line));
+        if let Event::Matched { id, recorder, matches } = &ev {
+            self.on_matches(*id, *recorder, matches);
             return;
-        }
-        if matches!(ev, Event::ProcessRemoved(_)) {
-            self.flush_output();
         }
         match &ev {
             Event::StreamerStatus { id, status } => {
@@ -121,29 +117,24 @@ impl Policy {
         }
     }
 
-    /// Matches a recorder output line against its site's patterns, logs the first hit of each kind per live span and notifies.
-    pub(super) fn on_output(&mut self, id: StreamerId, recorder: RecorderId, line: &str) {
+    /// Counts a recorder's pattern matches, logs the first of each kind per live span and notifies.
+    pub(super) fn on_matches(&mut self, id: StreamerId, recorder: RecorderId, matches: &Matches) {
         let settings = &self.settings;
         let site = settings.streamers.iter().find(|s| s.id == id).and_then(|st| settings.sites.iter().find(|x| x.id == st.site_id));
         let Some(site) = site else { return };
-        let hits = self.chips.warnings.on_line(id, self.live.span_start(id), site, line);
-        if hits.is_empty() {
-            return;
-        }
-        let name = self.settings.streamers.iter().find(|s| s.id == id).map(|s| s.name.clone()).unwrap_or_default();
-        let elapsed = self.recorders.started.entry(recorder).or_insert_with(Instant::now).elapsed().as_secs();
-        let at = crate::filemgr::jobs::fmt_hms(u32::try_from(elapsed).unwrap_or(u32::MAX));
+        let hits = self.chips.warnings.on_matches(id, self.live.span_start(id), site, matches);
+        let name = self.streamer_name(id);
         let times = self.recorders.hits.entry(recorder).or_insert_with(|| warnings::HitTimes { streamer: id, ..Default::default() });
-        for hit in &hits {
-            times.record(hit.kind, elapsed);
-        }
+        times.interrupts.extend(matches.interrupts.at_secs.iter().copied());
+        times.errors.extend(matches.errors.at_secs.iter().copied());
         for hit in hits {
             if hit.fresh {
-                self.log(format!("{name}: {}: {} at {at}", hit.kind.log_text(), hit.pattern));
+                let at = crate::filemgr::jobs::fmt_hms(u32::try_from(hit.secs).unwrap_or(u32::MAX));
+                self.log(format!("{name}: {}: {} at {at}", warnings::log_text(hit.kind), hit.pattern));
             }
             let kind = match hit.kind {
-                warnings::WarnKind::Interrupt => Kind::Interrupt,
-                warnings::WarnKind::Error => Kind::Error,
+                WarnKind::Interrupt => Kind::Interrupt,
+                WarnKind::Error => Kind::Error,
             };
             self.notify_event(id, kind, 0);
         }
@@ -161,19 +152,8 @@ impl Policy {
         }
     }
 
-    /// Sends the batched output lines to front ends.
-    pub(super) fn flush_output(&mut self) {
-        if !self.recorders.pending_output.is_empty() {
-            let output = std::mem::take(&mut self.recorders.pending_output);
-            if let Some(batch) = self.output_queue.admit(output) {
-                self.emit(PolicyEvent::Output(batch));
-            }
-        }
-    }
-
     pub(super) fn on_process_update(&mut self, p: &ProcessInfo) {
         let now = Instant::now();
-        self.recorders.started.entry(p.id).or_insert_with(|| now.checked_sub(Duration::from_secs(p.uptime_secs)).unwrap_or(now));
         if p.state == RecorderState::Stopping && !self.parts.retiring.contains(&p.id) {
             self.chips.restarts.stopping(p.streamer_id);
         }

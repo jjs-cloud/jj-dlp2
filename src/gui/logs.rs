@@ -358,13 +358,13 @@ impl App {
         let draft = self.site_form.drafts.get_mut(&id);
         match kind {
             LogKind::Stdout => {
-                site.log_checker_stdout = on;
+                site.checking.log_checker_stdout = on;
                 if let Some(d) = draft {
                     d.log_stdout = on;
                 }
             }
             LogKind::Stderr => {
-                site.log_checker_stderr = on;
+                site.checking.log_checker_stderr = on;
                 if let Some(d) = draft {
                     d.log_stderr = on;
                 }

@@ -1,5 +1,6 @@
 //! Logic behind the Files tab: scanning, sorting, row layout, file operations and ffmpeg jobs.
 
+pub mod claims;
 pub mod jobs;
 pub mod ops;
 pub mod owners;

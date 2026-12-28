@@ -20,7 +20,7 @@ pub struct Root {
 pub fn settings_roots(settings: &Settings) -> Vec<Root> {
     let mut roots: Vec<Root> = Vec::new();
     for site in &settings.sites {
-        let dir = layout::base_dir(&site.output_dir, &settings.default_output_dir);
+        let dir = layout::base_dir(&site.recording.output_dir, &settings.default_output_dir);
         if dir.is_empty() {
             continue;
         }

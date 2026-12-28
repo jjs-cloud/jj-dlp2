@@ -8,7 +8,7 @@ use crate::gui::StreamerMsg;
 impl App {
     /// Whether checking is off for the streamer: switched off, paused itself, or its site is paused.
     pub(super) fn checking_paused(&self, st: &Streamer) -> bool {
-        !st.enabled || st.options.pause_checking || self.settings.sites.iter().any(|x| x.id == st.site_id && x.paused)
+        !st.enabled || st.options.pause_checking || self.settings.sites.iter().any(|x| x.id == st.site_id && x.checking.paused)
     }
 
     /// The group that has the website's turn while the streamer's priority check group waits for it; `None` for a live streamer.
@@ -196,7 +196,7 @@ impl App {
 
     /// Header text for a site's checks: paused, checking, or the time until the next one.
     pub(super) fn next_check_text(&self, site: &Site, last_at: u64) -> String {
-        if site.paused {
+        if site.checking.paused {
             return "paused".to_string();
         }
         let checking = self.settings.streamers.iter().any(|x| x.site_id == site.id && self.board.checking.contains(&x.id));
@@ -237,10 +237,10 @@ impl App {
                 .size(18)
                 .color(s.site_color(site.color.as_deref())),
         );
-        if site.log_checker_stdout || site.log_checker_stderr {
+        if site.checking.log_checker_stdout || site.checking.log_checker_stderr {
             head = head.push(chip(s, "LOGGING", s.muted));
         }
-        if site.paused {
+        if site.checking.paused {
             head = head.push(chip(s, "PAUSED", s.warn));
         }
         let arrow = |label: &'static str, other: Option<SiteId>| {

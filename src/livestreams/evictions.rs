@@ -3,34 +3,34 @@
 use super::{HashMap, HashSet, StreamerId};
 
 #[derive(Default)]
-pub(super) struct Evictions {
+pub(crate) struct Evictions {
     /// Streamers already told to stop for a higher-priority one, so the stop is logged once.
-    pub(super) stopping: HashSet<StreamerId>,
+    pub(crate) stopping: HashSet<StreamerId>,
     /// Names of the streamers evicted for a held live notification, by the streamer it is for.
-    pub(super) notes: HashMap<StreamerId, Vec<String>>,
+    pub(crate) notes: HashMap<StreamerId, Vec<String>>,
 }
 
 impl Evictions {
     /// Notes that the streamer is being stopped; true the first time, which is when to log it.
-    pub(super) fn first_stop(&mut self, id: StreamerId) -> bool {
+    pub(crate) fn first_stop(&mut self, id: StreamerId) -> bool {
         self.stopping.insert(id)
     }
 
-    pub(super) fn recording_ended(&mut self, id: StreamerId) {
+    pub(crate) fn recording_ended(&mut self, id: StreamerId) {
         self.stopping.remove(&id);
     }
 
     /// Keeps the evicted names until the live notification of `id` is sent.
-    pub(super) fn hold_note(&mut self, id: StreamerId, evicted: Vec<String>) {
+    pub(crate) fn hold_note(&mut self, id: StreamerId, evicted: Vec<String>) {
         self.notes.insert(id, evicted);
     }
 
-    pub(super) fn take_note(&mut self, id: StreamerId) -> Vec<String> {
+    pub(crate) fn take_note(&mut self, id: StreamerId) -> Vec<String> {
         self.notes.remove(&id).unwrap_or_default()
     }
 
     /// Drops streamers that `keep` rejects.
-    pub(super) fn retain(&mut self, keep: impl Fn(StreamerId) -> bool) {
+    pub(crate) fn retain(&mut self, keep: impl Fn(StreamerId) -> bool) {
         self.stopping.retain(|id| keep(*id));
         self.notes.retain(|id, _| keep(*id));
     }

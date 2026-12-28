@@ -24,7 +24,7 @@ fn old_sites_json_without_gallery_dl_fields_loads_as_yt_dlp() {
     }
     let site: Site = serde_json::from_value(v).unwrap();
     assert_eq!(site.tools.stream_checker, StreamChecker::YtDlp);
-    assert!(site.gallery_dl_exe.is_empty() && site.gallery_dl_args.is_empty());
+    assert!(site.tools.gallery_dl_exe.is_empty() && site.tools.gallery_dl_args.is_empty());
     assert_eq!(site.gallery_dl_exe_or_default(), DEFAULT_GALLERY_DL_EXE);
 }
 
@@ -58,13 +58,24 @@ fn site_with(split_enabled: bool, split_minutes: Option<u64>) -> Site {
             checker_args: String::new(),
             recorder_args: String::new(),
             stream_checker: StreamChecker::default(),
+            gallery_dl_exe: String::new(),
+            gallery_dl_args: String::new(),
+        },
+        checking: crate::SiteChecking {
+            new_priority: CheckPriority::Normal,
+            log_checker_stdout: false,
+            log_checker_stderr: false,
+            end_after_minutes: None,
+            paused: false,
+            quick_check: false,
+            quick_check_secs: None,
+        },
+        recording: crate::SiteRecording {
+            output_dir: String::new(),
+            folder_layout: FolderLayout::default(),
+            upgrade_quality: false,
         },
         url_template: String::new(),
-        output_dir: String::new(),
-        folder_layout: FolderLayout::default(),
-        log_checker_stdout: false,
-        log_checker_stderr: false,
-        end_after_minutes: None,
         health: crate::SiteHealth {
             file_exists_grace_secs: None,
             growth_grace_secs: None,
@@ -87,7 +98,6 @@ fn site_with(split_enabled: bool, split_minutes: Option<u64>) -> Site {
             warn_stalled: true,
             warn_restarts: true,
         },
-        forward_output: false,
         color: None,
         alerts: crate::SiteAlerts {
             notify: false,
@@ -109,13 +119,6 @@ fn site_with(split_enabled: bool, split_minutes: Option<u64>) -> Site {
             split_minutes,
             auto_suffix: true,
         },
-        paused: false,
-        upgrade_quality: false,
-        quick_check: false,
-        quick_check_secs: None,
-        new_priority: CheckPriority::Normal,
-        gallery_dl_exe: String::new(),
-        gallery_dl_args: String::new(),
         players: Default::default(),
     }
 }
@@ -178,7 +181,7 @@ fn site_deserializes_without_the_newer_notification_fields() {
         map.remove(key);
     }
     let site: Site = serde_json::from_value(value).unwrap();
-    assert!(!site.alerts.notify_interrupts && !site.alerts.notify_errors && !site.warnings.warn_stalled && !site.warnings.warn_restarts && !site.upgrade_quality);
+    assert!(!site.alerts.notify_interrupts && !site.alerts.notify_errors && !site.warnings.warn_stalled && !site.warnings.warn_restarts && !site.recording.upgrade_quality);
 }
 
 #[test]
@@ -263,11 +266,11 @@ fn recorder_args_follow_site_unless_overridden() {
 fn upgrade_quality_follows_site_unless_overridden() {
     let mut site = site_with(false, None);
     assert!(!StreamerOptions::default().effective_upgrade_quality(&site));
-    site.upgrade_quality = true;
+    site.recording.upgrade_quality = true;
     assert!(StreamerOptions::default().effective_upgrade_quality(&site));
     let off = StreamerOptions { upgrade_quality: Some(false), ..Default::default() };
     assert!(!off.effective_upgrade_quality(&site));
-    site.upgrade_quality = false;
+    site.recording.upgrade_quality = false;
     let on = StreamerOptions { upgrade_quality: Some(true), ..Default::default() };
     assert!(on.effective_upgrade_quality(&site));
 }
@@ -276,11 +279,11 @@ fn upgrade_quality_follows_site_unless_overridden() {
 fn quick_check_follows_site_unless_overridden() {
     let mut site = site_with(false, None);
     assert!(!StreamerOptions::default().effective_quick_check(&site));
-    site.quick_check = true;
+    site.checking.quick_check = true;
     assert!(StreamerOptions::default().effective_quick_check(&site));
     let off = StreamerOptions { quick_check: Some(false), ..Default::default() };
     assert!(!off.effective_quick_check(&site));
-    site.quick_check = false;
+    site.checking.quick_check = false;
     let on = StreamerOptions { quick_check: Some(true), ..Default::default() };
     assert!(on.effective_quick_check(&site));
 }
@@ -307,7 +310,7 @@ fn old_sites_json_without_check_every_live_still_loads() {
 fn quick_check_delay_defaults_when_blank() {
     let mut site = site_with(false, None);
     assert_eq!(site.quick_check_or_default(), DEFAULT_QUICK_CHECK_SECS);
-    site.quick_check_secs = Some(12);
+    site.checking.quick_check_secs = Some(12);
     assert_eq!(site.quick_check_or_default(), 12);
 }
 
@@ -318,7 +321,7 @@ fn old_settings_deserialize_without_the_quick_check_fields() {
         value.as_object_mut().unwrap().remove(key);
     }
     let site: Site = serde_json::from_value(value).unwrap();
-    assert!(!site.quick_check && site.quick_check_secs.is_none());
+    assert!(!site.checking.quick_check && site.checking.quick_check_secs.is_none());
     let mut opts = serde_json::to_value(StreamerOptions::default()).unwrap();
     opts.as_object_mut().unwrap().remove("quick_check");
     let opts: StreamerOptions = serde_json::from_value(opts).unwrap();

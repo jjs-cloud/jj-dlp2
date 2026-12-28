@@ -2,11 +2,12 @@
 
 use crate::api::{
     now_secs, Command, Control, EngineClient, Event, GlobalNotify, Players, ProcessInfo, Quality, RecorderId, RecorderState,
-    Settings, Site, SiteId, SiteKey, StartupDelay, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, WebStatus, LOG_HISTORY_MAX,
+    Settings, Site, SiteId, SiteKey, StartupDelay, Streamer, StreamerId, StreamerOptions, StreamerStatus, WebConfig, WebStatus, LOG_HISTORY_MAX, Matches, WarnKind,
 };
 use crate::disabled::{SettingsSwitch, SiteSwitch};
 use crate::engine::EngineParts;
 use crate::logfile;
+use crate::filemgr::claims::FileClaims;
 use crate::filemgr::player;
 use crate::settings;
 use std::collections::{HashMap, HashSet};
@@ -15,15 +16,12 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::sync::oneshot;
 
-mod admission;
 mod board;
-mod catalog;
-mod check_rules;
-mod decision;
-mod files;
-mod gql;
-pub mod live;
 pub mod logtail;
+use crate::livestreams::{
+    admission, catalog, check_rules, decision, evictions, files, gql, live, parts_state, priority, probe, quality, quick,
+    restarts, schedule, segments, stalls, warnings,
+};
 mod on_background;
 mod on_commands;
 mod on_engine;
@@ -31,31 +29,17 @@ mod on_notify;
 mod on_parts;
 mod on_recording;
 mod chips;
-mod evictions;
 mod notifier;
-mod output_queue;
 mod job_channels;
-mod parts_state;
-mod priority;
-mod probe;
-mod quality;
-mod quick;
 mod recorder_state;
 mod web_server;
 mod updater;
-mod restarts;
-mod schedule;
-mod segments;
-mod stalls;
 pub mod update;
-mod warnings;
 mod web_host;
 use crate::{layout, netinfo, notify, outpath, partname, password, posts, uilog};
 use crate::sites::{new_site, Preset};
 pub use web_host::{EventObserver, WebFactory, WebHost};
 pub use board::Board;
-pub use output_queue::OutputBatch;
-use output_queue::OutputQueue;
 use decision::Decision;
 use files::{FileTracker, Thresholds};
 pub use files::RecordingFile;
@@ -179,8 +163,6 @@ pub enum PolicyEvent {
     Stalls(HashMap<StreamerId, u32>),
     /// Streamer id to its interrupt and error counts; streamers with no showing chip are absent.
     Warnings(HashMap<StreamerId, Warnings>),
-    /// New output lines, batched and sent only for sites with output on; dropped while too many wait.
-    Output(OutputBatch),
     /// A state change of the Posts monitor.
     Posts(posts::PostsEvent),
     /// What the web UI server is doing; sent when it changes.
@@ -222,11 +204,17 @@ struct GqlJob {
 #[derive(Clone)]
 pub struct PolicyClient {
     tx: UnboundedSender<PolicyCommand>,
+    claims: FileClaims,
 }
 
 impl PolicyClient {
     pub fn send(&self, cmd: PolicyCommand) {
         let _ = self.tx.send(cmd);
+    }
+
+    /// The files that have a job or deletion in progress, shared by every front end.
+    pub fn file_claims(&self) -> FileClaims {
+        self.claims.clone()
     }
 }
 
@@ -242,7 +230,8 @@ pub fn start(web: WebFactory, startup_log: Vec<String>) -> PolicyParts {
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let (ev_tx, ev_rx) = mpsc::unbounded_channel();
     let (raw_ev_tx, mut raw_ev_rx) = mpsc::unbounded_channel::<PolicyEvent>();
-    let web_client = PolicyClient { tx: cmd_tx.clone() };
+    let claims = FileClaims::default();
+    let web_client = PolicyClient { tx: cmd_tx.clone(), claims: claims.clone() };
     let thread = std::thread::Builder::new()
         .name("policy".into())
         .spawn(move || {
@@ -274,7 +263,7 @@ pub fn start(web: WebFactory, startup_log: Vec<String>) -> PolicyParts {
             update::finish_pending();
         })
         .expect("spawn policy thread");
-    PolicyParts { client: PolicyClient { tx: cmd_tx }, events: ev_rx, thread }
+    PolicyParts { client: PolicyClient { tx: cmd_tx, claims }, events: ev_rx, thread }
 }
 
 struct Policy {
@@ -282,7 +271,6 @@ struct Policy {
     live: LiveTracker,
     engine: EngineClient,
     events: UnboundedSender<PolicyEvent>,
-    output_queue: OutputQueue,
     updater: Updater,
     files: FileTracker,
     chips: Chips,
@@ -305,17 +293,6 @@ struct Policy {
     web_server: WebServer,
     /// Lines left by the startup config resets, logged once the loop starts.
     startup_log: Vec<String>,
-}
-
-/// Longest output line, in characters, passed on to front ends.
-const MAX_OUTPUT_LINE_CHARS: usize = 2000;
-
-/// The line cut to `MAX_OUTPUT_LINE_CHARS` characters.
-fn clip_line(line: &str) -> String {
-    match line.char_indices().nth(MAX_OUTPUT_LINE_CHARS) {
-        Some((end, _)) => line[..end].to_string(),
-        None => line.to_string(),
-    }
 }
 
 impl Policy {
@@ -347,7 +324,6 @@ impl Policy {
             live,
             engine,
             events,
-            output_queue: OutputQueue::default(),
             updater: Updater::new(update::load_config(), upd_tx),
             files: FileTracker::default(),
             chips: Chips::default(),
@@ -431,7 +407,6 @@ impl Policy {
                         }
                         self.flush_live();
                         self.flush_warnings();
-                        self.flush_output();
                     }
                     None => break,
                 },
@@ -530,7 +505,7 @@ fn warning_clear_minutes(settings: &Settings, id: StreamerId) -> u64 {
 
 /// The site's output folder, or the global one when the site has none.
 fn output_dir(settings: &Settings, site_id: SiteId) -> &str {
-    let site_dir = settings.sites.iter().find(|s| s.id == site_id).map_or("", |s| s.output_dir.as_str());
+    let site_dir = settings.sites.iter().find(|s| s.id == site_id).map_or("", |s| s.recording.output_dir.as_str());
     layout::base_dir(site_dir, &settings.default_output_dir)
 }
 

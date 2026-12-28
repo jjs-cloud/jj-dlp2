@@ -1,13 +1,6 @@
 use super::*;
 use crate::api::{CheckEvery, FolderLayout, StreamChecker};
 
-#[test]
-fn clip_line_cuts_on_a_char_boundary() {
-    let long = "é".repeat(MAX_OUTPUT_LINE_CHARS + 5);
-    assert_eq!(clip_line(&long).chars().count(), MAX_OUTPUT_LINE_CHARS);
-    assert_eq!(clip_line("short"), "short");
-}
-
 pub(super) fn site(id: SiteId, output_dir: &str) -> Site {
     Site {
         id,
@@ -20,13 +13,24 @@ pub(super) fn site(id: SiteId, output_dir: &str) -> Site {
             checker_args: String::new(),
             recorder_args: String::new(),
             stream_checker: StreamChecker::default(),
+            gallery_dl_exe: String::new(),
+            gallery_dl_args: String::new(),
+        },
+        checking: crate::api::SiteChecking {
+            new_priority: crate::api::CheckPriority::Normal,
+            log_checker_stdout: false,
+            log_checker_stderr: false,
+            end_after_minutes: Some(30),
+            paused: false,
+            quick_check: false,
+            quick_check_secs: None,
+        },
+        recording: crate::api::SiteRecording {
+            output_dir: output_dir.into(),
+            folder_layout: FolderLayout::default(),
+            upgrade_quality: false,
         },
         url_template: String::new(),
-        output_dir: output_dir.into(),
-        folder_layout: FolderLayout::default(),
-        log_checker_stdout: false,
-        log_checker_stderr: false,
-        end_after_minutes: Some(30),
         health: crate::api::SiteHealth {
             file_exists_grace_secs: Some(60),
             growth_grace_secs: Some(60),
@@ -49,7 +53,6 @@ pub(super) fn site(id: SiteId, output_dir: &str) -> Site {
             warn_stalled: true,
             warn_restarts: true,
         },
-        forward_output: false,
         color: None,
         alerts: crate::api::SiteAlerts {
             notify: false,
@@ -71,13 +74,6 @@ pub(super) fn site(id: SiteId, output_dir: &str) -> Site {
             split_minutes: None,
             auto_suffix: true,
         },
-        paused: false,
-        upgrade_quality: false,
-        quick_check: false,
-        quick_check_secs: None,
-        new_priority: crate::api::CheckPriority::Normal,
-        gallery_dl_exe: String::new(),
-        gallery_dl_args: String::new(),
         players: Default::default(),
     }
 }

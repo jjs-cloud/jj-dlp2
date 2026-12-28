@@ -50,23 +50,23 @@ fn reset_site(site: &mut Site, field: LiveField, when: &When) -> Option<String> 
         LiveField::RecorderArgs => {
             reset_preset(&mut site.tools.recorder_args, p.map(|p| p.tools.recorder_args), "recorder_args", when)
         }
-        LiveField::GalleryDlArgs => reset_preset(&mut site.gallery_dl_args, p.map(|p| p.gallery_dl_args), "gallery_dl_args", when),
+        LiveField::GalleryDlArgs => reset_preset(&mut site.tools.gallery_dl_args, p.map(|p| p.tools.gallery_dl_args), "gallery_dl_args", when),
         LiveField::CheckEveryLive => {
             reset_preset(&mut site.tools.check_every_live, p.map(|p| p.tools.check_every_live), "check_every_live", when)
         }
-        LiveField::QuickCheck => describe("quick_check", reset_field(&mut site.quick_check, true, when)),
+        LiveField::QuickCheck => describe("quick_check", reset_field(&mut site.checking.quick_check, true, when)),
         LiveField::UrlTemplate => reset_preset(&mut site.url_template, p.map(|p| p.url_template), "url_template", when),
         LiveField::Color => reset_preset(&mut site.color, p.map(|p| p.color), "color", when),
         LiveField::FlashErrors => reset_preset(&mut site.warnings.flash_errors, p.map(|p| p.warnings.flash_errors), "flash_errors", when),
         LiveField::WarnStalled => reset_preset(&mut site.warnings.warn_stalled, p.map(|p| p.warnings.warn_stalled), "warn_stalled", when),
         LiveField::FlashStalled => reset_preset(&mut site.warnings.flash_stalled, p.map(|p| p.warnings.flash_stalled), "flash_stalled", when),
-        LiveField::OutputDir => describe("output_dir", reset_field(&mut site.output_dir, String::new(), when)),
+        LiveField::OutputDir => describe("output_dir", reset_field(&mut site.recording.output_dir, String::new(), when)),
         LiveField::FolderLayout => {
-            describe("folder_layout", reset_field(&mut site.folder_layout, FolderLayout::default(), when))
+            describe("folder_layout", reset_field(&mut site.recording.folder_layout, FolderLayout::default(), when))
         }
-        LiveField::LogCheckerStdout => describe("log_checker_stdout", reset_field(&mut site.log_checker_stdout, false, when)),
-        LiveField::LogCheckerStderr => describe("log_checker_stderr", reset_field(&mut site.log_checker_stderr, false, when)),
-        LiveField::EndAfterMinutes => describe("end_after_minutes", reset_field(&mut site.end_after_minutes, None, when)),
+        LiveField::LogCheckerStdout => describe("log_checker_stdout", reset_field(&mut site.checking.log_checker_stdout, false, when)),
+        LiveField::LogCheckerStderr => describe("log_checker_stderr", reset_field(&mut site.checking.log_checker_stderr, false, when)),
+        LiveField::EndAfterMinutes => describe("end_after_minutes", reset_field(&mut site.checking.end_after_minutes, None, when)),
         LiveField::FileExistsGraceSecs => {
             describe("file_exists_grace_secs", reset_field(&mut site.health.file_exists_grace_secs, None, when))
         }

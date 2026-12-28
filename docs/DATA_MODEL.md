@@ -10,7 +10,7 @@ JSON files in the config folder.
 | `update.json` | `policy::update` | Updater settings |
 | `disabled_sites.json` | `disabled` | Switched-off built-in sites |
 | `config_rev.json` | `resets` | Last applied reset revision |
-| `live.json` | `policy::live` | Live history |
+| `live.json` | `livestreams::live` | Live history |
 | `file_owners.json` | `filemgr::owners` | Which streamer a file belongs to |
 | `rates.json` | `engine::rates` | Check rate statistics |
 | `recorders.json` | `engine::pidfile` | Running recorder processes |

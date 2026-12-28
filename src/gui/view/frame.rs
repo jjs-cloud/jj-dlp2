@@ -55,7 +55,7 @@ impl App {
             .settings
             .streamers
             .iter()
-            .filter(|st| st.enabled && !self.settings.sites.iter().any(|site| site.id == st.site_id && site.paused))
+            .filter(|st| st.enabled && !self.settings.sites.iter().any(|site| site.id == st.site_id && site.checking.paused))
             .count();
         let p = self.pulse();
         let title = row![

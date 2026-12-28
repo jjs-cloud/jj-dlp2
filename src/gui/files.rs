@@ -2,6 +2,7 @@
 
 use super::{App, Msg, Reply, Tab, prefs};
 use crate::api::{now_secs, Settings};
+use crate::filemgr::claims::{Claim, FileClaims};
 use crate::filemgr::jobs::{self, FixupSpec, MoveSpec, Outcome, Token, TrimSpec};
 use crate::filemgr::ops::{self, DeleteMode};
 use crate::filemgr::owners::{self, Who};
@@ -68,6 +69,8 @@ pub struct RunningJob {
     pub kind: JobKind,
     pub target: PathBuf,
     pub token: Arc<Token>,
+    /// Keeps the files to this job until it is reported done.
+    _claim: Claim,
 }
 
 /// The inline action panel under the header.
@@ -126,6 +129,8 @@ pub struct FilesState {
     pub move_dir: String,
     pub panel: Option<Panel>,
     pub jobs: Vec<RunningJob>,
+    /// Files with a job or deletion in progress in either front end.
+    pub claims: FileClaims,
     pub moving: Option<Moving>,
     status: Option<(String, u64)>,
     scanning: bool,
@@ -154,6 +159,7 @@ impl FilesState {
             move_dir: p.move_dir,
             panel: None,
             jobs: Vec::new(),
+            claims: FileClaims::default(),
             moving: None,
             status: None,
             scanning: false,
@@ -463,6 +469,10 @@ impl FilesState {
             self.say("That file has a job running - cancel it first");
             return Task::none();
         }
+        let Some(_claim) = self.claims.claim(&[&path]) else {
+            self.say("That file has a job running in the Web UI");
+            return Task::none();
+        };
         let mode = if permanent { DeleteMode::Permanent } else { DeleteMode::Trash };
         let root = self.records.get(&path).map(|r| r.root.clone());
         let name = file_name(&path).into_owned();
@@ -503,7 +513,16 @@ impl FilesState {
         true
     }
 
-    fn launch<F, Fut>(&mut self, kind: JobKind, target: PathBuf, make: F) -> Task<Msg>
+    /// Holds `paths` for a job; says why in the status line when the Web UI has one of them.
+    fn hold(&mut self, paths: &[&Path]) -> Option<Claim> {
+        let claim = self.claims.claim(paths);
+        if claim.is_none() {
+            self.say("That file has a job running in the Web UI");
+        }
+        claim
+    }
+
+    fn launch<F, Fut>(&mut self, kind: JobKind, target: PathBuf, claim: Claim, make: F) -> Task<Msg>
     where
         F: FnOnce(Arc<Token>) -> Fut,
         Fut: Future<Output = Outcome> + Send + 'static,
@@ -512,7 +531,7 @@ impl FilesState {
         self.next_job += 1;
         let token = Arc::new(Token::default());
         let fut = make(token.clone());
-        self.jobs.push(RunningJob { id, kind, target, token });
+        self.jobs.push(RunningJob { id, kind, target, token, _claim: claim });
         Task::perform(fut, move |o| Msg::Files(FilesMsg::JobDone(id, o)))
     }
 
@@ -659,10 +678,11 @@ impl FilesState {
                 if !self.can_start(JobKind::Fixup, &target) {
                     return reply;
                 }
+                let Some(claim) = self.hold(&[&target]) else { return reply };
                 self.panel = None;
                 self.say(format!("Fixup started: {}", file_name(&target)));
                 let spec = FixupSpec { path: target.clone(), delete_original, convert_mp4 };
-                task = self.launch(JobKind::Fixup, target, move |t| jobs::fixup(spec, t));
+                task = self.launch(JobKind::Fixup, target, claim, move |t| jobs::fixup(spec, t));
             }
             FilesMsg::RunTrim => {
                 let Some(Panel::Trim { target, start, end, delete_original, convert_mp4 }) = self.panel.clone() else { return reply };
@@ -680,10 +700,11 @@ impl FilesState {
                 if !self.can_start(JobKind::Trim, &target) {
                     return reply;
                 }
+                let Some(claim) = self.hold(&[&target]) else { return reply };
                 self.panel = None;
                 self.say(format!("Trim started: {}", file_name(&target)));
                 let spec = TrimSpec { path: target.clone(), start: jobs::fmt_hms(s), end: jobs::fmt_hms(e), delete_original, convert_mp4 };
-                task = self.launch(JobKind::Trim, target, move |t| jobs::trim(spec, t));
+                task = self.launch(JobKind::Trim, target, claim, move |t| jobs::trim(spec, t));
             }
             FilesMsg::ChooseMoveDest => {
                 let Some(Panel::Move { target, .. }) = &self.panel else { return reply };
@@ -706,6 +727,7 @@ impl FilesState {
                 if !self.can_start(JobKind::Move, &target) {
                     return reply;
                 }
+                let Some(claim) = self.hold(&[&target, &dest]) else { return reply };
                 self.panel = None;
                 if let Some(dir) = dest.parent() {
                     self.move_dir = dir.to_string_lossy().into_owned();
@@ -720,7 +742,7 @@ impl FilesState {
                 self.moving = Some(Moving { name: file_name(&dest).into_owned(), tmp: jobs::move_tmp(&dest), size: 0, rate: 0.0, last_poll: Instant::now() });
                 self.say(format!("Move started: {}", file_name(&target)));
                 let spec = MoveSpec { src: target.clone(), dest, fixup, cleanup };
-                task = self.launch(JobKind::Move, target, move |t| jobs::move_file(spec, t));
+                task = self.launch(JobKind::Move, target, claim, move |t| jobs::move_file(spec, t));
             }
             FilesMsg::CancelJob(id) => {
                 let cancelled = self.jobs.iter().find(|j| j.id == id).is_some_and(|j| j.token.cancel());

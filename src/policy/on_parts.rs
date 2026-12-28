@@ -6,7 +6,7 @@ use super::*;
 impl Policy {
     /// The recorder arguments for a streamer's `part`, including its subfolders and the sidecar options.
     pub(super) fn override_args(&self, streamer: &Streamer, site: &Site, part: u32) -> Option<String> {
-        let layout = streamer.options.folder_layout.unwrap_or(site.folder_layout);
+        let layout = streamer.options.folder_layout.unwrap_or(site.recording.folder_layout);
         let dirs = layout::dirs(layout, &site.name, &streamer.name);
         outpath::recorder_override(streamer.options.recorder_or_site(site), &dirs, &outpath::sidecar_path(streamer.id), part)
     }

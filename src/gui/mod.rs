@@ -381,6 +381,7 @@ impl App {
 
     fn new(client: PolicyClient) -> (App, Task<Msg>) {
         client.send(PolicyCommand::RequestSnapshot);
+        let file_claims = client.file_claims();
         let (row_min, row_max) = prefs::load_row_range();
         let (win_w, win_h) = prefs::startup_window_size();
         let (ui_scale_auto, ui_scale, auto_scale) = prefs::load_ui_scale();
@@ -476,6 +477,7 @@ impl App {
             },
             default_out: crate::settings::default_output_dir(),
         };
+        app.files.claims = file_claims;
         disks::set_limits(app.disk_panel.limits);
         if let Some(e) = crate::policy::update::take_last_error() {
             app.note(e);
@@ -598,10 +600,6 @@ impl App {
         choice
     }
 
-    pub(crate) fn parsing_overridden(&self) -> bool {
-        parsing_overridden(&self.settings)
-    }
-
     /// The Settings > Livestreams dropdown entries: each named preset (its site once created), then custom sites, then New site.
     pub(crate) fn settings_site_options(&self) -> Vec<SiteSelOption> {
         let mut out: Vec<SiteSelOption> = self
@@ -630,12 +628,6 @@ impl App {
         self.log_seq = self.log_seq.wrapping_add(1);
         self.log.truncate(self.log_panel.lines as usize);
     }
-}
-
-/// True while both global disable switches are on, which turns command output parsing off at run time.
-fn parsing_overridden(settings: &Settings) -> bool {
-    let g = &settings.notifications;
-    g.disable_notifications && g.disable_warnings
 }
 
 /// What a screen component asks the app to do after a message.
@@ -790,15 +782,15 @@ mod tests {
     fn gallery_checker_needs_arguments_and_yt_dlp_keeps_its_fields_blank() {
         let mut d = SiteDraft::from_defaults("Mine", Preset::Blank);
         d.url_template = "https://x.com/{username}".into();
-        assert!(!d.gallery_on() && d.to_site("", false).is_some());
+        assert!(!d.gallery_on() && d.to_site("").is_some());
         d.stream_checker = StreamChecker::GalleryDl;
-        assert!(d.gallery_args_missing() && d.to_site("", false).is_none());
+        assert!(d.gallery_args_missing() && d.to_site("").is_none());
         d.gallery_args = " --dump-json {url} ".into();
-        let site = d.to_site("", false).unwrap();
-        assert_eq!((site.tools.stream_checker, site.gallery_dl_args.as_str()), (StreamChecker::GalleryDl, "--dump-json {url}"));
+        let site = d.to_site("").unwrap();
+        assert_eq!((site.tools.stream_checker, site.tools.gallery_dl_args.as_str()), (StreamChecker::GalleryDl, "--dump-json {url}"));
         d.stream_checker = StreamChecker::YtDlp;
-        let site = d.to_site("", false).unwrap();
-        assert!(site.gallery_dl_args.is_empty() && site.gallery_dl_exe.is_empty());
+        let site = d.to_site("").unwrap();
+        assert!(site.tools.gallery_dl_args.is_empty() && site.tools.gallery_dl_exe.is_empty());
     }
 
     #[test]

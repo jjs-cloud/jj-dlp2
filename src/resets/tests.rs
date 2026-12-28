@@ -398,15 +398,15 @@ fn gallery_dl_args_reset_moves_old_profile_placeholders_to_url() {
 fn live_gallery_dl_args_reset_restores_the_template_only_on_the_twitter_x_site() {
     let mut x = site("My X");
     x.site_key = SiteKey::TwitterX.slug().into();
-    x.gallery_dl_args = "--dump-json {url}".into();
+    x.tools.gallery_dl_args = "--dump-json {url}".into();
     let mut mine = site("Mine");
-    mine.gallery_dl_args = "custom".into();
+    mine.tools.gallery_dl_args = "custom".into();
     let mut s = settings_with(vec![x, mine]);
     let r = Reset::always(7, Key::Live(LiveField::GalleryDlArgs)).site(SiteKey::TwitterX);
     let log = reset_settings(&mut s, &[&r]);
-    assert_eq!(s.sites[0].gallery_dl_args, new_site(Preset::TwitterX).gallery_dl_args);
-    assert!(s.sites[0].gallery_dl_args.ends_with("{url}/tweets"));
-    assert_eq!(s.sites[1].gallery_dl_args, "custom");
+    assert_eq!(s.sites[0].tools.gallery_dl_args, new_site(Preset::TwitterX).tools.gallery_dl_args);
+    assert!(s.sites[0].tools.gallery_dl_args.ends_with("{url}/tweets"));
+    assert_eq!(s.sites[1].tools.gallery_dl_args, "custom");
     assert_eq!(log.len(), 1);
 }
 
@@ -414,16 +414,16 @@ fn live_gallery_dl_args_reset_restores_the_template_only_on_the_twitter_x_site()
 fn rev_18_turns_quick_check_on_everywhere_and_sets_the_x_live_interval() {
     let mut x = site("My X");
     x.site_key = SiteKey::TwitterX.slug().into();
-    x.quick_check = false;
+    x.checking.quick_check = false;
     let mut mine = site("Mine");
-    mine.quick_check = false;
-    mine.quick_check_secs = Some(10);
+    mine.checking.quick_check = false;
+    mine.checking.quick_check_secs = Some(10);
     let mut s = settings_with(vec![x, mine]);
     let rs: Vec<&Reset> = RESETS.iter().filter(|r| r.rev == 18).collect();
     let log = reset_settings(&mut s, &rs);
-    assert!(s.sites.iter().all(|x| x.quick_check));
+    assert!(s.sites.iter().all(|x| x.checking.quick_check));
     assert_eq!((s.sites[0].tools.check_every_live, s.sites[1].tools.check_every_live), (Some(900), None));
-    assert_eq!((s.sites[0].quick_check_secs, s.sites[1].quick_check_secs), (None, Some(10)));
+    assert_eq!((s.sites[0].checking.quick_check_secs, s.sites[1].checking.quick_check_secs), (None, Some(10)));
     assert_eq!(log.len(), 3);
 }
 

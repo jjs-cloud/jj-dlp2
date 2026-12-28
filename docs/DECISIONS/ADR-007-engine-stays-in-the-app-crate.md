@@ -1,9 +1,9 @@
-# ADR-007: The engine stays in the app crate
+# ADR-007: The engine is its own crate
 
-**Decision.** Do not move `engine` into a crate of its own.
+**Decision.** `engine` is `jj-engine`, above `jj-foundation`, which holds settings, saving, logs, templates, site presets and the off switches.
 
-**Why.** It needs `settings`, `persist`, `disabled` and `sites`, and `disabled` in turn needs the built-in site presets. All of these would have to move first, and `persist` writes synchronously under `cfg!(test)`, which another crate would not see. The architecture test already enforces the direction.
+**Why.** The compiler now stops the engine from naming a domain or the application.
 
-**Consequence.** `cargo test`, not the compiler, keeps the engine below the domains. Revisit if the engine gets a second user.
+**Consequence.** `cfg!(test)` in a lower crate is not set for the tests of a crate above it, so those switches also accept the `test-support` feature, which only dev-dependencies turn on.
 
-`logfile` and `template` moved out of `engine` into the foundation, which used to reach up for them.
+**Still open.** The engine loads settings from disk itself, and holds the X broadcast and TikTok plugin logic.

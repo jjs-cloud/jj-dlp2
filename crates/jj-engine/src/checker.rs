@@ -121,11 +121,11 @@ async fn worker_loop(mut rx: watch::Receiver<SiteSnapshot>, internal: UnboundedS
     }
     loop {
         let snap = rx.borrow_and_update().clone();
-        if !snap.urls.is_empty() && !snap.site.paused {
+        if !snap.urls.is_empty() && !snap.site.checking.paused {
             // One check per website runs at a time; the snapshot is read again once the turn comes.
             let turn = crate::checkqueue::acquire(&snap.site.queue_key(), snap.priority, snap.interval_secs(), group_of(&snap).to_string(), waiting_notice(&internal, &snap)).await;
             let snap = rx.borrow_and_update().clone();
-            if !snap.urls.is_empty() && !snap.site.paused {
+            if !snap.urls.is_empty() && !snap.site.checking.paused {
                 let started = now_secs();
                 let result = run_check(&snap, snap.slot(), &internal).await;
                 let (site_id, at) = (snap.site.id, now_secs());
@@ -184,9 +184,9 @@ fn live_plugin_seen(site: &Site, stderr: &[String], report: &CheckReport) -> plu
 }
 
 /// The Rates row of a livestream check made by `tool`.
-fn live_key(snap: &SiteSnapshot, slot: Slot, tool: crate::engine::rates::Tool) -> crate::engine::rates::Key {
-    let check = if slot == Slot::Quick { crate::engine::rates::Check::Quick } else { crate::engine::rates::Check::Normal };
-    crate::engine::rates::Key { area: crate::engine::rates::Area::Live, site_id: snap.site.id, check, tool }
+fn live_key(snap: &SiteSnapshot, slot: Slot, tool: crate::rates::Tool) -> crate::rates::Key {
+    let check = if slot == Slot::Quick { crate::rates::Check::Quick } else { crate::rates::Check::Normal };
+    crate::rates::Key { area: crate::rates::Area::Live, site_id: snap.site.id, check, tool }
 }
 
 /// What one yt-dlp checker process reported.
@@ -210,7 +210,7 @@ fn report_of(entries: Vec<LiveEntry>, stderr: &[String], success: bool, code: Op
 
 /// The checker log of a site.
 fn checker_log(site: &Site) -> logfile::CmdLog {
-    logfile::CmdLog::new(site.log_checker_stdout, site.log_checker_stderr, |k| logfile::checker_path(&site.name, k))
+    logfile::CmdLog::new(site.checking.log_checker_stdout, site.checking.log_checker_stderr, |k| logfile::checker_path(&site.name, k))
 }
 
 /// Tells the engine which streamer URL a check is on now; `None` when it is between steps.
@@ -334,7 +334,7 @@ async fn exec_ytdlp(
     internal: &UnboundedSender<Internal>,
 ) -> Result<YtdlpRun, String> {
     let args = exepath::expand_yt_dlp_dir(template::expand(snap.site.checker_or_default(), "urls", urls));
-    let track = crate::engine::rates::begin(live_key(snap, slot, crate::engine::rates::Tool::YtDlp), urls.len());
+    let track = crate::rates::begin(live_key(snap, slot, crate::rates::Tool::YtDlp), urls.len());
     let exe = exepath::resolve(snap.site.exe_or_default());
     if let Some(note) = exe.note {
         let _ = internal.send(Internal::Log(note));
@@ -378,7 +378,7 @@ async fn exec_ytdlp(
             }
         };
         let line = String::from_utf8_lossy(&bytes);
-        if !crate::engine::verbose::is_verbose_line(&line) {
+        if !crate::verbose::is_verbose_line(&line) {
             sweep.feed(kind, is_err, &line);
         }
         let now = sweep.owner().map(str::to_string);
@@ -415,7 +415,7 @@ async fn exec_ytdlp(
         log.failure(&exe.exe, &args, &format!("no output for {}s; stopped", STALL_TIMEOUT.as_secs()));
     }
     report_progress(internal, snap, slot, None);
-    let tidy = crate::engine::verbose::tidy(crate::engine::rates::Tool::YtDlp, output);
+    let tidy = crate::verbose::tidy(crate::rates::Tool::YtDlp, output);
     log.output(&exe.exe, &args, &tidy.raw, started.elapsed());
     track.finish(tidy.requests);
     let output = tidy.clean;
@@ -430,8 +430,8 @@ async fn exec_ytdlp(
 async fn list_broadcasts(snap: &SiteSnapshot, slot: Slot, profile_url: &str, internal: &UnboundedSender<Internal>) -> Result<Vec<String>, String> {
     let user = broadcast::user_of(profile_url).ok_or("not an X profile URL")?;
     let profile = broadcast::profile_url(profile_url);
-    let args: Vec<String> = template::tokenize(&snap.site.gallery_dl_args).into_iter().map(|t| t.replace("{url}", &profile)).collect();
-    let track = crate::engine::rates::begin(live_key(snap, slot, crate::engine::rates::Tool::GalleryDl), 1);
+    let args: Vec<String> = template::tokenize(&snap.site.tools.gallery_dl_args).into_iter().map(|t| t.replace("{url}", &profile)).collect();
+    let track = crate::rates::begin(live_key(snap, slot, crate::rates::Tool::GalleryDl), 1);
     let exe = exepath::resolve(snap.site.gallery_dl_exe_or_default());
     if let Some(note) = exe.note {
         let _ = internal.send(Internal::Log(note));
@@ -452,7 +452,7 @@ async fn list_broadcasts(snap: &SiteSnapshot, slot: Slot, profile_url: &str, int
             return Err(format!("gallery-dl timed out after {}s", GALLERY_TIMEOUT.as_secs()));
         }
     };
-    let tidy = crate::engine::verbose::tidy(crate::engine::rates::Tool::GalleryDl, output);
+    let tidy = crate::verbose::tidy(crate::rates::Tool::GalleryDl, output);
     log.output(&exe.exe, &args, &tidy.raw, started.elapsed());
     track.finish(tidy.requests);
     let output = tidy.clean;

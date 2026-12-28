@@ -23,7 +23,7 @@ impl App {
             for check in [Check::Normal, Check::Quick] {
                 for &tool in tools {
                     let key = Key { area: Area::Live, site_id: site.id, check, tool };
-                    if check == Check::Normal || site.quick_check || store::stats(&key).is_some() {
+                    if check == Check::Normal || site.checking.quick_check || store::stats(&key).is_some() {
                         rows.push(RateRow { key, site: site.name.clone() });
                     }
                 }

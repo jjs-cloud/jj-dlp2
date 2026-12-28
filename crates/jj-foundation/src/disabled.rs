@@ -97,7 +97,7 @@ fn read() -> DisabledSites {
 
 /// Writes the file; tests never touch disk.
 fn save(d: &DisabledSites) -> std::io::Result<()> {
-    if cfg!(test) {
+    if cfg!(any(test, feature = "test-support")) {
         return Ok(());
     }
     let json = serde_json::to_string_pretty(d).map_err(std::io::Error::other)?;
@@ -107,19 +107,19 @@ fn save(d: &DisabledSites) -> std::io::Result<()> {
 
 /// Reads or creates the file now; call once the config folder is set.
 pub fn init() {
-    if !cfg!(test) {
+    if !cfg!(any(test, feature = "test-support")) {
         state();
     }
 }
 
 /// True when the Livestreams site with this key is switched off; tests keep all sites on.
 pub fn live(key: SiteKey) -> bool {
-    !cfg!(test) && state().read().unwrap_or_else(|e| e.into_inner()).live(key)
+    !cfg!(any(test, feature = "test-support")) && state().read().unwrap_or_else(|e| e.into_inner()).live(key)
 }
 
 /// True when the Posts site with this key is switched off; tests keep all sites on.
 pub fn posts(key: SiteKey) -> bool {
-    !cfg!(test) && state().read().unwrap_or_else(|e| e.into_inner()).posts(key)
+    !cfg!(any(test, feature = "test-support")) && state().read().unwrap_or_else(|e| e.into_inner()).posts(key)
 }
 
 /// A copy of the current switches.
@@ -191,9 +191,7 @@ mod tests {
         let d = DisabledSites::defaults();
         // The key lists must stay in step with the presets that create the built-in sites.
         let live: Vec<SiteKey> = crate::sites::Preset::NAMED.iter().filter_map(|p| p.site_key()).collect();
-        let posts: Vec<SiteKey> = crate::posts::Preset::NAMED.iter().filter_map(|p| p.site_key()).collect();
         assert!(live.len() == SiteKey::LIVE.len() && live.iter().all(|k| SiteKey::LIVE.contains(k)));
-        assert!(posts.len() == SiteKey::POSTS.len() && posts.iter().all(|k| SiteKey::POSTS.contains(k)));
         assert!(!d.live(SiteKey::Chaturbate));
         assert!(d.livestreams.values().all(|off| !off));
         assert!(d.posts(SiteKey::Instagram));

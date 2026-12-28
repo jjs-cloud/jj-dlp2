@@ -1,16 +1,28 @@
 //! The engine: owns settings, per-site checker workers and recorder processes.
 
+// The names the modules below use for what comes from the lower crates.
+use jj_core::{checkqueue, delay};
+use jj_foundation::{disabled, logfile, persist, settings, template};
+#[cfg(test)]
+use jj_foundation::sites;
+#[cfg(all(test, unix))]
+use jj_foundation::testutil;
+use jj_model as api;
+
 mod broadcast;
 mod checker;
 mod diagnose;
-pub(crate) mod exepath;
-pub(crate) mod pidfile;
-pub(crate) mod plugins;
+mod matcher;
+pub mod exepath;
+pub mod pidfile;
+pub mod plugins;
 mod preflight;
-pub(crate) mod rates;
+pub mod rates;
 mod recorder;
 mod sampler;
-pub(crate) mod verbose;
+pub mod verbose;
+
+pub use matcher::Matcher;
 
 use crate::api::*;
 use crate::disabled::SettingsSwitch;
@@ -19,7 +31,7 @@ use crate::{logfile, template};
 use checker::{CheckReport, LiveEntry, SiteSnapshot, SiteWorker, Slot};
 use diagnose::Problem;
 #[cfg(windows)]
-pub(crate) use recorder::send_ctrl_c;
+pub use recorder::send_ctrl_c;
 use recorder::{RecorderHandle, RecorderSpec, SharedTracked, Tracked};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -48,8 +60,10 @@ pub(crate) enum Internal {
     Log(String),
     /// An informational line from a recorder, logged once per live session.
     Note { streamer_id: StreamerId, text: String },
-    /// One line of a recorder's output, sent only when the site has output forwarding on.
-    Line { streamer_id: StreamerId, recorder: RecorderId, text: String, _slot: recorder::QueueSlot },
+    /// A recorder has pattern matches waiting; sent once until they are taken.
+    Matched(RecorderId),
+    /// Output lines are waiting in the tail; sent once until they are taken.
+    OutputReady,
     Preflight { report: preflight::Report, manual: bool },
 }
 
@@ -67,7 +81,7 @@ fn streamers_to_recheck<'a>(old: &[Streamer], new: &'a [Streamer]) -> Vec<&'a St
 }
 
 /// Prevents a console window from flashing up on Windows.
-pub(crate) fn hide_window(cmd: &mut tokio::process::Command) {
+pub fn hide_window(cmd: &mut tokio::process::Command) {
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000 | 0x0000_0200);
     #[cfg(not(windows))]
@@ -151,6 +165,7 @@ struct Engine {
     recorders: HashMap<RecorderId, RecorderHandle>,
     states: HashMap<StreamerId, StreamState>,
     tracked: SharedTracked,
+    output: OutputTail,
     shutting_down: bool,
     next_recorder_id: RecorderId,
     checker_overrides: HashMap<SiteId, String>,
@@ -196,6 +211,7 @@ impl Engine {
             recorders: HashMap::new(),
             states: HashMap::new(),
             tracked: Arc::new(Mutex::new(HashMap::new())),
+            output: OutputTail::default(),
             shutting_down: false,
             next_recorder_id: 1,
             checker_overrides: HashMap::new(),
@@ -361,7 +377,7 @@ impl Engine {
         self.start_preflight(false, None);
         let streamers = self.settings.streamers.clone();
         for s in streamers.iter().filter(|s| kept.contains(&s.id)) {
-            self.apply_log_options(s);
+            self.apply_recorder_options(s);
             self.follow_enabled(s.id);
             self.emit_status(s.id);
         }
@@ -378,11 +394,14 @@ impl Engine {
         self.workers.contains_key(&(s.site_id, s.options.priority))
     }
 
-    /// Points a streamer's running recorders at the log files its options currently ask for.
-    fn apply_log_options(&self, streamer: &Streamer) {
+    /// Points a streamer's running recorders at the log files its options ask for, and at its site's
+    /// current patterns.
+    fn apply_recorder_options(&self, streamer: &Streamer) {
         let Some(site) = self.settings.sites.iter().find(|s| s.id == streamer.site_id) else { return };
         let path = |on: bool, kind: &str| on.then(|| logfile::stream_path(&site.name, &streamer.name, kind));
-        for t in self.tracked.lock().unwrap().values().filter(|t| t.streamer_id == streamer.id) {
+        let matcher = Arc::new(Matcher::of(site));
+        for t in self.tracked.lock().unwrap().values_mut().filter(|t| t.streamer_id == streamer.id) {
+            t.matcher = matcher.clone();
             *t.log_stdout.lock().unwrap() = path(streamer.options.log_stdout, "stdout");
             *t.log_stderr.lock().unwrap() = path(streamer.options.log_stderr, "stderr");
         }
@@ -419,12 +438,18 @@ impl Engine {
                     self.log(format!("{}: {text}", name.unwrap_or_default()));
                 }
             }
-            Internal::Line { streamer_id, recorder, text, .. } => self.emit(Event::Output { id: streamer_id, recorder, line: text }),
+            Internal::Matched(recorder) => {
+                let waiting = self.tracked.lock().unwrap().get_mut(&recorder).map(|t| (t.streamer_id, std::mem::take(&mut t.matches)));
+                self.emit_matches(recorder, waiting);
+            }
+            Internal::OutputReady => self.emit(Event::Output(self.output.clone())),
             Internal::Preflight { report, manual } => self.on_preflight(report, manual),
             Internal::RecorderGone(id) => {
                 let streamer = self.recorders.remove(&id).map(|h| h.streamer_id);
                 let done = self.tracked.lock().unwrap().remove(&id);
                 let stopped = done.as_ref().is_some_and(|t| t.stopping);
+                self.emit_matches(id, done.as_ref().map(|t| (t.streamer_id, t.matches.clone())));
+                self.output.close(id);
                 self.emit(Event::ProcessRemoved(id));
                 if let (Some(sid), Some(t)) = (streamer, done) {
                     self.on_recorder_exit(sid, t);
@@ -439,6 +464,12 @@ impl Engine {
                     self.sync_live_lanes();
                 }
             }
+        }
+    }
+
+    fn emit_matches(&self, recorder: RecorderId, waiting: Option<(StreamerId, Matches)>) {
+        if let Some((id, matches)) = waiting.filter(|(_, m)| !m.is_empty()) {
+            self.emit(Event::Matched { id, recorder, matches });
         }
     }
 

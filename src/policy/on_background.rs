@@ -94,7 +94,7 @@ impl Policy {
     pub(super) fn prune_live(&mut self) {
         let settings = &self.settings;
         self.live.retain(|id| live::lookup(settings, id).is_some());
-        self.chips.retain(|id| live::lookup(settings, id).is_some(), |id| settings.sites.iter().any(|s| s.id == id));
+        self.chips.retain(|id| live::lookup(settings, id).is_some());
         self.quick.retain(|id| live::lookup(settings, id).is_some());
         self.notifier.gate.retain(|id| live::lookup(settings, id).is_some());
         self.statuses.retain(|id, _| live::lookup(settings, *id).is_some());

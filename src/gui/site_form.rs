@@ -104,7 +104,6 @@ impl SiteForm {
                         DraftField::EndAfter(v) => d.end_after = v,
                         DraftField::WarningClear(v) => d.warning_clear = v,
                         DraftField::RestartThreshold(v) => d.restart_threshold = v,
-                        DraftField::ForwardOutput(v) => d.forward_output = v,
                         DraftField::InterruptPatterns(v) => d.interrupt_patterns = v,
                         DraftField::ErrorPatterns(v) => d.error_patterns = v,
                         DraftField::WarnInterrupts(v) => d.warn_interrupts = v,
@@ -178,8 +177,7 @@ impl SiteForm {
             }
             SiteMsg::SaveSite(id) => {
                 let topic = settings.notifications.ntfy_topic.as_str();
-                let parsing_off = parsing_overridden(settings);
-                if let Some(site) = self.drafts.get(&id).and_then(|d| d.to_site(topic, parsing_off)) {
+                if let Some(site) = self.drafts.get(&id).and_then(|d| d.to_site(topic)) {
                     if id == NEW_SITE_ID {
                         self.drafts.remove(&NEW_SITE_ID);
                         self.pending_jump = Some(site.name.clone());
