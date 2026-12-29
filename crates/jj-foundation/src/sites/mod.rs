@@ -1,5 +1,6 @@
 //! The Livestreams site model: what a new site is made of, the built-in presets and stream URL rules.
 
+pub mod plugins;
 mod presets;
 
 pub use presets::{key_for_name, new_site, preset_for_name, Preset, DEFAULT_SITE_COLOR};

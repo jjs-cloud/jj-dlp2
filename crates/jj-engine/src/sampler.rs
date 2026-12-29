@@ -1,6 +1,6 @@
 //! Samples each recorder's process tree once a second and confirms when it is fully gone.
 
-use super::pidfile;
+use super::pidfile::PidFile;
 use super::recorder::SharedTracked;
 use super::Internal;
 use crate::api::{Event, ProcSample, ProcessInfo, RecorderId, RecorderState};
@@ -69,6 +69,7 @@ fn describe_alive(fresh: &System, alive: &[Pid]) -> String {
 
 fn sampler_loop(tracked: SharedTracked, events: UnboundedSender<Event>, internal: UnboundedSender<Internal>) {
     let mut sys = System::new();
+    let mut pid_file = PidFile::default();
     let mut primed = false;
     let mut tick: u64 = 0;
     let mut last_state: HashMap<RecorderId, RecorderState> = HashMap::new();
@@ -83,7 +84,7 @@ fn sampler_loop(tracked: SharedTracked, events: UnboundedSender<Event>, internal
         }
         tick += 1;
         if !any_tracked(&tracked) && leftovers.is_empty() {
-            pidfile::update(std::iter::empty());
+            pid_file.update(std::iter::empty());
             primed = false;
             continue;
         }
@@ -91,7 +92,7 @@ fn sampler_loop(tracked: SharedTracked, events: UnboundedSender<Event>, internal
         // The first refresh after idling only seeds CPU readings.
         if !primed {
             primed = true;
-            register(&tracked);
+            register(&tracked, &mut pid_file);
             continue;
         }
         let fresh = fresh_system();
@@ -184,21 +185,21 @@ fn sampler_loop(tracked: SharedTracked, events: UnboundedSender<Event>, internal
                 cmdline: t.cmdline.clone(),
             }));
         }
-        pidfile::update(
+        pid_file.update(
             map.values().filter(|t| !t.gone_sent).flat_map(|t| t.seen.iter().copied()).chain(leftovers.values().flatten().copied()),
         );
     }
 }
 
 /// Saves the processes of the running recorders so a relaunch can clean up after a crash.
-fn register(tracked: &SharedTracked) {
+fn register(tracked: &SharedTracked, pid_file: &mut PidFile) {
     let fresh = fresh_system();
     let children = children_map(&fresh);
     let mut map = tracked.lock().unwrap();
     for t in map.values_mut().filter(|t| !t.gone_sent) {
         alive_tree(&fresh, &children, t.root_pid, &mut t.seen);
     }
-    pidfile::update(map.values().filter(|t| !t.gone_sent).flat_map(|t| t.seen.iter().copied()));
+    pid_file.update(map.values().filter(|t| !t.gone_sent).flat_map(|t| t.seen.iter().copied()));
 }
 
 /// A new `System` read from scratch, so a reused pid never keeps the old process's start time or name.

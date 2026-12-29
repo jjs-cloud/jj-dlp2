@@ -1,20 +1,25 @@
-[package]
-name = "jj-dlp"
+[workspace]
+members = ["crates/jj-core", "crates/jj-model", "crates/jj-foundation", "crates/jj-engine", "crates/jj-files", "crates/jj-posts", "crates/jj-livestreams", "crates/jj-app", "crates/jj-web", "crates/jj-desktop"]
+# So that plain `cargo test` runs the tests of every crate.
+default-members = [".", "crates/jj-core", "crates/jj-model", "crates/jj-foundation", "crates/jj-engine", "crates/jj-files", "crates/jj-posts", "crates/jj-livestreams", "crates/jj-app", "crates/jj-web", "crates/jj-desktop"]
+resolver = "3"
+
+[workspace.package]
 version = "2.0.6-rc1"
 edition = "2024"
 rust-version = "1.89"
-repository = "https://github.com/jjs-cloud/jj-dlp2"
 
-[workspace]
-members = ["crates/jj-core", "crates/jj-model", "crates/jj-foundation", "crates/jj-engine"]
-# So that plain `cargo test` runs the tests of every crate.
-default-members = [".", "crates/jj-core", "crates/jj-model", "crates/jj-foundation", "crates/jj-engine"]
-
-[dependencies]
+[workspace.dependencies]
 jj-core = { path = "crates/jj-core" }
 jj-model = { path = "crates/jj-model" }
 jj-foundation = { path = "crates/jj-foundation" }
 jj-engine = { path = "crates/jj-engine" }
+jj-files = { path = "crates/jj-files" }
+jj-posts = { path = "crates/jj-posts" }
+jj-livestreams = { path = "crates/jj-livestreams" }
+jj-app = { path = "crates/jj-app" }
+jj-web = { path = "crates/jj-web" }
+jj-desktop = { path = "crates/jj-desktop" }
 chrono = { version = "0.4.44", default-features = false, features = ["clock", "serde"] }
 directories = "6.0.0"
 getrandom = "0.2"
@@ -34,19 +39,38 @@ tiny_http = "0.12"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "process", "sync", "time", "macros", "io-util", "signal"] }
 trash = "5.2"
 ureq = { version = "2", features = ["json"] }
-
-[dev-dependencies]
-jj-foundation = { path = "crates/jj-foundation", features = ["test-support"] }
-
-[target.'cfg(unix)'.dependencies]
 libc = "0.2"
 flate2 = "1"
 tar = "0.4"
-
-[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 tauri-winrt-notification = "0.7"
+
+[package]
+name = "jj-dlp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository = "https://github.com/jjs-cloud/jj-dlp2"
+
+[dependencies]
+jj-core.workspace = true
+jj-model.workspace = true
+jj-foundation.workspace = true
+jj-engine.workspace = true
+jj-posts.workspace = true
+jj-livestreams.workspace = true
+jj-app.workspace = true
+jj-web.workspace = true
+jj-desktop.workspace = true
+sysinfo.workspace = true
+tokio.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
 
 [build-dependencies]
 winresource = "0.1"

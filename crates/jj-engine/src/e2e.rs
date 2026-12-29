@@ -2,7 +2,7 @@ use super::*;
 use crate::testutil::{Sandbox, FAKE_FAILING};
 use std::time::Duration;
 
-fn write_settings(dir: &std::path::Path, script: &std::path::Path, enabled: bool) {
+fn write_settings(dir: &std::path::Path, script: &std::path::Path, enabled: bool) -> Settings {
     let settings = Settings {
         next_id: 10,
         default_output_dir: dir.join("out").to_string_lossy().into(),
@@ -97,6 +97,7 @@ fn write_settings(dir: &std::path::Path, script: &std::path::Path, enabled: bool
         }],
     };
     settings::save(&settings).unwrap();
+    settings
 }
 
 async fn wait_for(p: &mut EngineParts, secs: u64, mut pred: impl FnMut(&Event) -> bool) -> Event {
@@ -115,11 +116,11 @@ async fn wait_for(p: &mut EngineParts, secs: u64, mut pred: impl FnMut(&Event) -
 fn records_reloads_and_confirms_exit() {
     let sb = Sandbox::new("engine");
     let (dir, script) = (sb.dir.clone(), sb.script.clone());
-    write_settings(&dir, &script, true);
+    let first = write_settings(&dir, &script, true);
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        let mut p = start(Control::Autonomous, Vec::new);
+        let mut p = start(Control::Autonomous, first, SiteRules::NONE, Vec::new);
         let mut seen_pids: Vec<u32> = Vec::new();
         let full = |info: &ProcessInfo| info.has_bootloader && info.ytdlp.is_some() && !info.ffmpeg.is_empty();
         let ev = wait_for(&mut p, 60, |e| matches!(e, Event::ProcessUpdate(i) if full(i))).await;
@@ -134,8 +135,7 @@ fn records_reloads_and_confirms_exit() {
         assert!(checker_out.contains("(exit ") && checker_out.contains("vid1"), "{checker_out}");
         assert!(logs.join("fake.checker.stderr.log").exists());
 
-        write_settings(&dir, &script, false);
-        p.client.send(Command::Reload);
+        p.client.send(Command::Reload(Box::new(write_settings(&dir, &script, false))));
         wait_for(&mut p, 30, |e| matches!(e, Event::ProcessRemoved(_))).await;
         for kind in ["stdout", "stderr"] {
             let path = logs.join(format!("fake.live1.{kind}.log"));
@@ -154,12 +154,7 @@ fn records_reloads_and_confirms_exit() {
             assert!(matches!(state, None | Some('Z')), "pid {pid} still alive at removal (state {state:?})");
         }
 
-        std::fs::write(settings::settings_path(), "{ not json").unwrap();
-        p.client.send(Command::Reload);
-        wait_for(&mut p, 10, |e| matches!(e, Event::Log(m) if m.contains("reload failed"))).await;
-
-        write_settings(&dir, &script, true);
-        p.client.send(Command::Reload);
+        p.client.send(Command::Reload(Box::new(write_settings(&dir, &script, true))));
         wait_for(&mut p, 40, |e| matches!(e, Event::ProcessUpdate(i) if full(i))).await;
 
         p.client.send(Command::Shutdown);
@@ -171,11 +166,11 @@ fn records_reloads_and_confirms_exit() {
 #[test]
 fn managed_engine_records_only_when_told() {
     let sb = Sandbox::new("engine-managed");
-    write_settings(&sb.dir, &sb.script, true);
+    let settings = write_settings(&sb.dir, &sb.script, true);
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        let mut p = start(Control::Managed, Vec::new);
+        let mut p = start(Control::Managed, settings, SiteRules::NONE, Vec::new);
         let ev = wait_for(&mut p, 40, |e| matches!(e, Event::StreamerStatus { status, .. } if status.live)).await;
         let Event::StreamerStatus { id, status } = ev else { unreachable!() };
         assert!(!status.recording);
@@ -350,7 +345,7 @@ fn reports_problems_and_ignores_offline_errors() {
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
-        let mut p = start(Control::Autonomous, Vec::new);
+        let mut p = start(Control::Autonomous, settings, SiteRules::NONE, Vec::new);
         let ev = wait_for(&mut p, 30, |e| matches!(e, Event::SiteChecked { ok: false, .. })).await;
         let Event::SiteChecked { problem, .. } = ev else { unreachable!() };
         assert!(problem.unwrap().contains("Something unexpected"));

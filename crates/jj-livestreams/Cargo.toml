@@ -1,0 +1,20 @@
+[package]
+name = "jj-livestreams"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+jj-model.workspace = true
+jj-foundation.workspace = true
+jj-engine.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sysinfo.workspace = true
+tokio.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+jj-foundation = { workspace = true, features = ["test-support"] }

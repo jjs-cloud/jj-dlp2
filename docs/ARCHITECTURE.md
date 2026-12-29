@@ -1,24 +1,39 @@
 # Architecture
 
-A modular monolith: the app crate and the library crates under `crates/`, with dependencies that point downwards only. The diagram includes the modules of all of them.
+A modular monolith built as a Cargo workspace. Each layer is its own crate, so the compiler enforces that dependencies point downwards only.
 
 ```
-composition root   main.rs, watcher.rs
-presentation       gui/            web/
-application        policy/         resets.rs, changelog.rs
-domains            livestreams/    posts/          filemgr/
-execution          engine (the jj-engine crate)
-foundation         jj-foundation: settings, persist, perf, logfile, template, sites/, disabled
-                   jj-model (api), jj-core, and in the app crate: prefs, reset_rules, notify,
-                   logwords, uilog, layout, outpath, partname, disks, checkqueue, check_priority, delay,
-                   password, netinfo, instance, crash, experimental
+composition root   jj-dlp (main.rs, watcher.rs)
+presentation       jj-desktop (gui/)    jj-web (web/)
+application        jj-app (policy/, resets, changelog)
+domains            jj-livestreams       jj-posts
+files              jj-files (filemgr/)
+execution          jj-engine
+foundation         jj-foundation
+model and basics   jj-model (api), jj-core
 ```
 
 ## Crates
 
-`crates/jj-core` holds `check_priority`, `checkqueue`, `delay`, `disks`, `experimental`, `logwords`, `netinfo`, `partname` and `password`.
+| Crate | Holds | May use, of the crates here |
+|---|---|---|
+| `jj-core` | `check_priority`, `checkqueue`, `delay`, `disks`, `experimental`, `logwords`, `netinfo`, `partname`, `password` | none |
+| `jj-model` | The shared model (imported as `api`) and `reset_rules` | `jj-core` |
+| `jj-foundation` | `settings`, `prefs`, `persist`, `perf`, `logfile`, `uilog`, `template`, `layout`, `outpath`, `notify`, `instance`, `crash`, `sites/`, `disabled`, `testutil` | the two above |
+| `jj-engine` | The engine (imported as `engine`) | foundation and below |
+| `jj-files` | `filemgr/` | engine and below |
+| `jj-posts` | `posts/` | `jj-files` and below |
+| `jj-livestreams` | `livestreams/` | engine and below |
+| `jj-app` | `policy/`, `resets`, `changelog` | domains and below |
+| `jj-web` | `web/` | `jj-app` and below |
+| `jj-desktop` | `gui/` | `jj-app` and below |
+| `jj-dlp` | `main.rs`, `watcher.rs` | all |
 
-`crates/jj-model` holds the shared model, which the app imports as `api`, and `reset_rules`. It may use `jj-core`.
+Each `lib.rs` imports the lower modules under their own names, so code says `crate::settings` or `crate::posts` whichever crate it is in. Add the `use` there, and the dependency in `Cargo.toml`, when a crate starts using another.
+
+Versions of the app and of every dependency are set once, in the root `Cargo.toml` (`workspace.package`, `workspace.dependencies`). The updater and the crash report read `CARGO_PKG_VERSION`, so every crate takes `version.workspace = true`.
+
+`cfg!(test)` in a lower crate is not set for the tests of the crates above it. The `test-support` feature of `jj-foundation` carries its test-only behaviour to them, and only dev-dependencies turn it on.
 
 | File in `jj-model` | Holds |
 |---|---|
@@ -29,13 +44,8 @@ foundation         jj-foundation: settings, persist, perf, logfile, template, si
 | `checking.rs` | Check intervals and priority groups |
 | `defaults.rs` | What a blank setting falls back to |
 | `engine.rs` | `Command`, `Event`, `EngineClient` |
+| `rules.rs` | `SiteRules`: the site knowledge the engine is given |
 | `runtime.rs` | Statuses, qualities and process information |
-
-`crates/jj-foundation` holds `settings`, `persist`, `perf`, `logfile`, `template`, `sites/`, `disabled` and, for tests, `testutil`.
-
-`crates/jj-engine` holds the engine, which the app imports as `engine`.
-
-No library crate can name the app, so the compiler enforces that direction. The `test-support` feature of `jj-foundation` carries its test-only behaviour to the tests of the crates above it, because `cfg!(test)` in a lower crate is not set for them. Only dev-dependencies turn the feature on.
 
 Every settings group of `Site` is `#[serde(flatten)]`, so the stored keys are those of the site itself.
 
@@ -43,16 +53,25 @@ Every settings group of `Site` is `#[serde(flatten)]`, so the stored keys are th
 
 New state goes into the struct that owns the subject, not directly onto `Policy` or the GUI's `App`.
 
+`Policy` (`policy/mod.rs`) is the coordinator. It takes commands and messages and passes each to the part that owns the subject.
+
 | `Policy` field | File in `policy/` | Holds |
 |---|---|---|
-| `parts` | `parts_state.rs` | Splitting recordings into parts |
-| `recorders` | `recorder_state.rs` | Recorder processes and their output |
-| `updater` | `updater.rs` | App updates: what is available and the background checks and downloads |
-| `chips` | `chips.rs` | Restart, warning and stall chips, and stall restarts |
-| `notifier` | `notifier.rs` | Whether a notification is due, its targets and text |
-| `evictions` | `livestreams/evictions.rs` | Recordings stopped for a higher priority |
+| `rec` | `recording.rs` | Recording control, and the loaded settings |
+| `updater` | `updater.rs` | App updates: what is available, the background checks and the downloaded update |
+| `posts` | (`jj-posts`) | The Posts monitor |
 | `web_server` | `web_server.rs` | The web front end and its status |
-| `jobs` | `job_channels.rs` | Channels to background tasks |
+
+`Recording` handles the engine's events and every recording decision. It cannot reach Posts, the updater or the web server.
+
+| `Recording` field | File | Holds |
+|---|---|---|
+| `parts` | `jj-livestreams` `parts_state.rs` | Splitting recordings into parts |
+| `recorders` | `policy/recorder_state.rs` | Recorder processes and their output |
+| `chips` | `policy/chips.rs` | Restart, warning and stall chips, and stall restarts |
+| `notifier` | `policy/notifier.rs` | Whether a notification is due, its targets and text |
+| `evictions` | `jj-livestreams` `evictions.rs` | Recordings stopped for a higher priority |
+| `jobs` | `policy/job_channels.rs` | Channels to background tasks |
 
 | `App` field | File in `gui/` | Holds |
 |---|---|---|
@@ -92,7 +111,7 @@ A handler on a screen component changes only that component. When `App` has to a
 
 ## Large modules
 
-Where one type's methods cover several subjects, the type and its entry points stay in the parent file and each subject has a file in the folder of the same name. The child starts with `use super::*;`. A method it offers to its siblings is `pub(super)`.
+Where one type's methods cover several subjects, the type and its entry points stay in the parent file and each subject has a file in the folder of the same name. The child starts with `use super::*;`. A method it offers to its siblings is `pub(super)`; in `recording/`, where `Policy` calls it too, `pub(in crate::policy)`.
 
 | Parent | Children |
 |---|---|
@@ -101,6 +120,7 @@ Where one type's methods cover several subjects, the type and its entry points s
 | `posts/model.rs` | `commands`, `listing` |
 | `jj-engine` `lib.rs` | `checks`, `recording`, `setup` |
 | `jj-engine` `checker.rs` | `parse`, `gallery` |
+| `policy/recording.rs` | `on_engine`, `on_recording`, `on_parts`, `on_notify`, `on_background` |
 
 ## Test modules
 
@@ -108,27 +128,22 @@ A large file keeps its tests in `tests.rs` (or `e2e.rs`) in the folder named aft
 
 ## Rules
 
-`src/architecture_tests.rs` checks these on every `cargo test`.
+The compiler enforces the direction between crates. Within a crate, these are kept by review:
 
-- Foundation and `engine` name no domain, application or presentation module.
-- Foundation does not name `engine` either.
-- A domain names no application or presentation module, and no other domain, except that `posts` may use `filemgr`.
-- `policy` names no presentation module and not `resets`.
-- `resets` and `changelog` name no presentation module.
-- `web` does not name `gui`.
-
-The test looks at `crate::` paths outside test modules. It cannot see `super::` paths that climb out of a module, so do not use them for that.
+- `engine` takes no application decisions and knows no particular site. What depends on a site is passed in as `SiteRules`.
+- `policy` does not call `resets`.
+- A domain does not use the other domain. `posts` may use `filemgr`.
 
 ## Ownership
 
 | Module | Owns |
 | --- | --- |
 | `api` (`jj-model`) | The stored settings types and the engine contract. No I/O. |
-| `engine` | Running checkers and recorders, process health, setup checks. It takes no application decisions. |
+| `engine` | Running checkers and recorders, process health, setup checks, for the settings it is handed. |
 | `policy` | Settings edits, when to record, priority, schedules, splits, warnings, notifications, updates. |
 | `posts` | Post discovery, the download queue, the library and `posts.json`. |
 | `filemgr` | Scanning, sorting, file operations and ffmpeg jobs. |
-| `sites` | Built-in Livestreams presets and stream URL rules. |
+| `sites` | Built-in Livestreams presets, stream URL rules and the bundled plugins. |
 | `prefs` | `gui.json`, read by both front ends. |
 | `gui`, `web` | Presentation. They send `PolicyCommand`s and show `PolicyEvent`s. |
 
@@ -138,7 +153,7 @@ The test looks at `crate::` paths outside test modules. It cannot see `super::` 
 
 ## Livestreams domain
 
-`livestreams/` holds the Livestreams rules and state: admission, decisions, priority, schedules, restarts, stalls, warnings, quality, probing, live history, recording files and part splitting. It sends no commands or events. `policy/` calls it and acts.
+`livestreams/` holds the Livestreams rules and state: admission, decisions, priority, schedules, restarts, stalls, warnings, quality, probing, live history, recording files and part splitting. It sends no commands or events. `policy/recording/` calls it and acts. It also holds the X broadcast parsing (`xbroadcast.rs`) and supplies `site_rules()`.
 
 ## Recorder output
 
@@ -169,13 +184,13 @@ Decisions are kept apart from the code that acts on them, so they can be tested 
 - `livestreams/check_rules.rs`: what a check result closes off, when a new live span is announced and what a restart does to the quick check.
 - `policy/notifier.rs` `live_plan`: whether a live notification goes out now or waits for the file to grow.
 
-The `on_*.rs` handlers call them and then act.
+The handlers in `policy/recording/` call them and then act.
 
 ## Settings edits
 
 `policy/catalog.rs` changes sites, streamers and their order. They are plain functions on `Settings`; `on_commands.rs` calls them, then saves and applies.
 
-Inside `policy`, `mod.rs` holds the state and event loop; `on_commands`, `on_engine`, `on_recording`, `on_parts`, `on_notify` and `on_background` hold the handlers.
+Inside `policy`, `mod.rs` holds the event loop, `on_commands.rs` handles commands and updates, and `recording/` holds the recording handlers.
 
 ## Web server
 
@@ -198,3 +213,23 @@ Where a lower layer needs something from a higher one, the higher one supplies i
 | Somewhere for the Posts monitor to report | `posts::PostsSink` | `policy` |
 | A web server for the policy layer to drive | `policy::WebHost` | `web::host`, from `main.rs` |
 | Log lines from the startup config resets | argument of `policy::start` | `main.rs` |
+| The saved settings | argument of `engine::start`, then `Command::Reload(settings)` | `policy` or `main.rs` |
+| Which site loads a live plugin, and how broadcasts are listed | `api::SiteRules` | `livestreams::site_rules()` |
+| Whether the web UI's files are there | `gui::Launch::web_bundle_ready` | `web::static_ready`, from `main.rs` |
+| Policy events and whether to show the changelog | `gui::Launch` | `main.rs` |
+
+## Static variables
+
+State that belongs to a component is a field of it. A `static` is used only where one instance per process is the point:
+
+| Where | What | Why it is process-wide |
+|---|---|---|
+| `settings` | Config folder, the save guard | Set once at launch; every writer must see that saving is paused |
+| `posts/store.rs` | The save guard for `posts.json` | As above |
+| `disabled` | Sites switched off | Read by every layer on each use |
+| `persist`, `perf`, `uilog`, `logfile`, `crash` | Writer thread, counters, logs, session record | One file or thread each; `crash` is reached from the panic hook |
+| `experimental`, `disks`, `notify` | Launch flag, space limits, log-once flag | Read from anywhere |
+| `checkqueue`, `engine/rates.rs` | Per-website turns and request counts | Livestreams and Posts must share them |
+| `filemgr/owners.rs` | Cache of `file_owners.json` | Two caches would overwrite each other |
+| `posts/runner.rs` | Log notes from background downloads | A mailbox the monitor empties |
+| `watcher.rs`, `gui` image handles | Signal flag, decoded image cache | Reached from a signal handler or the view functions |

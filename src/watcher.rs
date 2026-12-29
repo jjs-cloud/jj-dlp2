@@ -7,8 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
-/// Set in the child process so it knows a watcher is supervising it.
-pub const CHILD_ENV: &str = "JJ_DLP_CHILD";
+use crate::instance::CHILD_ENV;
 
 /// Set in the child to the watcher's pid, so the child can notice if the watcher disappears.
 const WATCHER_PID_ENV: &str = "JJ_DLP_WATCHER_PID";

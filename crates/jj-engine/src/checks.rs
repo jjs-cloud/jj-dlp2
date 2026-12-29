@@ -45,7 +45,7 @@ impl Engine {
         for (site_id, priority) in wanted {
             let Some(site) = self.settings.sites.iter().find(|x| x.id == site_id) else { continue };
             let snap = self.snapshot_for(site, Slot::Group(priority));
-            Self::sync_worker(&mut self.workers, (site_id, priority), snap, &self.internal_tx, self.first_start);
+            Self::sync_worker(&mut self.workers, (site_id, priority), snap, &self.checks, &self.internal_tx, self.first_start);
         }
         self.sync_live_workers();
     }
@@ -69,7 +69,7 @@ impl Engine {
         for site_id in wanted {
             let Some(site) = self.settings.sites.iter().find(|x| x.id == site_id) else { continue };
             let snap = self.snapshot_for(site, Slot::Live);
-            Self::sync_worker(&mut self.live_workers, site_id, snap, &self.internal_tx, self.first_start);
+            Self::sync_worker(&mut self.live_workers, site_id, snap, &self.checks, &self.internal_tx, self.first_start);
         }
     }
 
@@ -131,6 +131,7 @@ impl Engine {
         workers: &mut HashMap<K, SiteWorker>,
         key: K,
         snap: SiteSnapshot,
+        checks: &checker::Checks,
         internal: &UnboundedSender<Internal>,
         start: crate::delay::Start,
     ) {
@@ -146,7 +147,7 @@ impl Engine {
                 });
             }
             None => {
-                let w = checker::spawn_worker(snap, internal.clone(), start);
+                let w = checker::spawn_worker(snap, checks.clone(), internal.clone(), start);
                 workers.insert(key, w);
             }
         }
@@ -290,7 +291,7 @@ impl Engine {
                 self.probe_running.insert(id);
             }
             self.quick_running.insert(site_id);
-            checker::spawn_quick_check(snap, id, self.internal_tx.clone());
+            checker::spawn_quick_check(snap, self.checks.clone(), id, self.internal_tx.clone());
             return;
         }
     }

@@ -3,7 +3,6 @@
 use crate::settings;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use std::sync::Mutex;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System};
 
 /// A recorder process, identified by pid and start time so a reused pid is never mistaken for it.
@@ -13,23 +12,32 @@ struct Entry {
     start: u64,
 }
 
-static LAST: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
-
 fn path() -> PathBuf {
     settings::config_dir().join("recorders.json")
 }
 
-/// Saves the given `(pid, start time)` pairs when they differ from the last save.
-pub fn update(pids: impl Iterator<Item = (u32, u64)>) {
-    let mut entries: Vec<Entry> = pids.filter(|(_, start)| *start != 0).map(|(pid, start)| Entry { pid, start }).collect();
-    entries.sort_by_key(|e| (e.pid, e.start));
-    entries.dedup();
-    let mut last = LAST.lock().unwrap();
-    if *last == entries {
-        return;
+/// The record as last saved, so it is only written when it changes.
+#[derive(Default)]
+pub(crate) struct PidFile {
+    last: Vec<Entry>,
+}
+
+impl PidFile {
+    /// Saves the given `(pid, start time)` pairs when they differ from the last save.
+    pub(crate) fn update(&mut self, pids: impl Iterator<Item = (u32, u64)>) {
+        let mut entries: Vec<Entry> = pids.filter(|(_, start)| *start != 0).map(|(pid, start)| Entry { pid, start }).collect();
+        entries.sort_by_key(|e| (e.pid, e.start));
+        entries.dedup();
+        if self.last != entries {
+            self.last = entries.clone();
+            crate::persist::save_json(path(), entries, false);
+        }
     }
-    *last = entries.clone();
-    crate::persist::save_json(path(), entries, false);
+}
+
+/// Records that no recorder is running, once the engine has ended with none.
+pub(crate) fn clear() {
+    crate::persist::save_json(path(), Vec::<Entry>::new(), false);
 }
 
 /// Kills recorder processes still running from a session that never shut down, clears the record, and returns how many were killed.
@@ -73,8 +81,8 @@ mod tests {
 
     #[test]
     fn entries_without_a_start_time_are_not_recorded() {
-        let before = LAST.lock().unwrap().clone();
-        update([(4242, 0)].into_iter());
-        assert_eq!(*LAST.lock().unwrap(), before);
+        let mut file = PidFile::default();
+        file.update([(4242, 0)].into_iter());
+        assert!(file.last.is_empty());
     }
 }

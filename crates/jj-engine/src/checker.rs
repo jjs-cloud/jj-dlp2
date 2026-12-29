@@ -1,10 +1,11 @@
 //! Per-site checker: runs yt-dlp for all of a site's URLs and detects live streams.
 
-use super::{broadcast, diagnose, exepath, hide_window, plugins, Internal};
+use super::{diagnose, exepath, hide_window, links, plugins, Internal};
 use crate::{logfile, template};
-use crate::api::{now_secs, CheckGroup, CheckOutput, CheckPriority, Quality, Site, StreamChecker, StreamerId};
+use crate::api::{now_secs, CheckGroup, CheckOutput, CheckPriority, Quality, Site, SiteRules, StreamChecker, StreamerId};
 use serde_json::Value;
 use std::process::{Output, Stdio};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::Command;
@@ -19,6 +20,13 @@ use gallery::run_gallery_check;
 /// Longest a checker process may go without output before it is stopped.
 pub const STALL_TIMEOUT: Duration = Duration::from_secs(120);
 const GALLERY_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// What every check shares: the site rules and the broadcasts remembered between checks.
+#[derive(Clone)]
+pub struct Checks {
+    pub rules: SiteRules,
+    pub links: Arc<links::LinkMemory>,
+}
 
 /// Everything a worker needs for one check cycle.
 #[derive(Debug, Clone, PartialEq)]
@@ -96,25 +104,25 @@ pub struct SiteWorker {
     pub handle: JoinHandle<()>,
 }
 
-pub fn spawn_worker(snap: SiteSnapshot, internal: UnboundedSender<Internal>, start: crate::delay::Start) -> SiteWorker {
+pub fn spawn_worker(snap: SiteSnapshot, checks: Checks, internal: UnboundedSender<Internal>, start: crate::delay::Start) -> SiteWorker {
     // The live lane never checks at once: its streamers were just checked when they were found live.
     let first_wait = if snap.live { Some(Duration::from_secs(snap.interval_secs())) } else { start.wait(snap.interval_secs()) };
     let (tx, rx) = watch::channel(snap);
-    let handle = tokio::spawn(worker_loop(rx, internal, first_wait));
+    let handle = tokio::spawn(worker_loop(rx, checks, internal, first_wait));
     SiteWorker { tx, handle }
 }
 
 /// Runs one check for a single streamer's URL and reports it as a quick `StreamerCheckResult`.
-pub fn spawn_quick_check(snap: SiteSnapshot, streamer_id: StreamerId, internal: UnboundedSender<Internal>) {
+pub fn spawn_quick_check(snap: SiteSnapshot, checks: Checks, streamer_id: StreamerId, internal: UnboundedSender<Internal>) {
     tokio::spawn(async move {
         let started = now_secs();
-        let result = run_check(&snap, Slot::Quick, &internal).await;
+        let result = run_check(&snap, &checks, Slot::Quick, &internal).await;
         let msg = Internal::StreamerCheckResult { site_id: snap.site.id, streamer_id, started, at: now_secs(), result };
         let _ = internal.send(msg);
     });
 }
 
-async fn worker_loop(mut rx: watch::Receiver<SiteSnapshot>, internal: UnboundedSender<Internal>, first_wait: Option<Duration>) {
+async fn worker_loop(mut rx: watch::Receiver<SiteSnapshot>, checks: Checks, internal: UnboundedSender<Internal>, first_wait: Option<Duration>) {
     // Waits out the first-check wait; the loop then uses the latest snapshot.
     if let Some(wait) = first_wait {
         tokio::time::sleep(wait).await;
@@ -127,7 +135,7 @@ async fn worker_loop(mut rx: watch::Receiver<SiteSnapshot>, internal: UnboundedS
             let snap = rx.borrow_and_update().clone();
             if !snap.urls.is_empty() && !snap.site.checking.paused {
                 let started = now_secs();
-                let result = run_check(&snap, snap.slot(), &internal).await;
+                let result = run_check(&snap, &checks, snap.slot(), &internal).await;
                 let (site_id, at) = (snap.site.id, now_secs());
                 let msg = Internal::CheckResult { site_id, slot: snap.slot(), urls: snap.urls.clone(), started, at, result };
                 if internal.send(msg).is_err() {
@@ -158,25 +166,25 @@ fn waiting_notice(internal: &UnboundedSender<Internal>, snap: &SiteSnapshot) -> 
     }
 }
 
-async fn run_check(snap: &SiteSnapshot, slot: Slot, internal: &UnboundedSender<Internal>) -> Result<CheckReport, String> {
+async fn run_check(snap: &SiteSnapshot, checks: &Checks, slot: Slot, internal: &UnboundedSender<Internal>) -> Result<CheckReport, String> {
     if snap.site.tools.stream_checker == StreamChecker::GalleryDl {
-        return run_gallery_check(snap, slot, internal).await;
+        return run_gallery_check(snap, checks, slot, internal).await;
     }
     let Some(kind) = CheckOutput::detect(snap.site.checker_or_default()) else {
         return Ok(CheckReport { entries: Vec::new(), problem: Some(diagnose::missing_output_flag()), errors: Vec::new(), stall: None, plugin: plugins::Seen::Unknown });
     };
     let run = exec_ytdlp(snap, slot, &snap.urls, &snap.urls, kind, internal).await?;
     let report = report_of(run.entries, &run.stderr, run.success, run.code, run.stall);
-    let plugin = live_plugin_seen(&snap.site, &run.stderr, &report);
+    let plugin = live_plugin_seen(checks.rules, &snap.site, &run.stderr, &report);
     Ok(CheckReport { plugin, ..report })
 }
 
 /// Whether the TikTok live plugin ran in a finished check; unknown when the check cannot tell.
-fn live_plugin_seen(site: &Site, stderr: &[String], report: &CheckReport) -> plugins::Seen {
-    if !plugins::live_expected(site) {
+fn live_plugin_seen(rules: SiteRules, site: &Site, stderr: &[String], report: &CheckReport) -> plugins::Seen {
+    let Some(plugin) = (rules.live_plugin)(site) else {
         return plugins::Seen::Unknown;
-    }
-    match plugins::seen_version(stderr, plugins::Plugin::TiktokLive) {
+    };
+    match plugins::seen_version(stderr, plugin) {
         Some(v) => plugins::Seen::Loaded(v),
         None if report.problem.is_none() && report.stall.is_none() => plugins::judge(None),
         None => plugins::Seen::Unknown,
@@ -193,7 +201,7 @@ fn live_key(snap: &SiteSnapshot, slot: Slot, tool: crate::rates::Tool) -> crate:
 struct YtdlpRun {
     entries: Vec<LiveEntry>,
     stderr: Vec<String>,
-    /// Ids of the X broadcasts the output reports as over.
+    /// Ids of the broadcasts the output reports as over.
     finished: Vec<String>,
     /// True when the process exited cleanly or was stopped after going quiet.
     success: bool,
@@ -422,14 +430,14 @@ async fn exec_ytdlp(
     let stdout = String::from_utf8_lossy(&output.stdout);
     let entries = parse_output(kind, &stdout);
     let stderr: Vec<String> = String::from_utf8_lossy(&output.stderr).lines().map(str::to_string).collect();
-    let finished = broadcast::finished_ids(&stdout);
+    let finished = links::finished_ids(&stdout);
     Ok(YtdlpRun { entries, stderr, finished, success: stalled || output.status.success(), code: output.status.code(), stall })
 }
 
 /// Lists a profile's newest posts with gallery-dl and returns the broadcast links in them, newest first.
-async fn list_broadcasts(snap: &SiteSnapshot, slot: Slot, profile_url: &str, internal: &UnboundedSender<Internal>) -> Result<Vec<String>, String> {
-    let user = broadcast::user_of(profile_url).ok_or("not an X profile URL")?;
-    let profile = broadcast::profile_url(profile_url);
+async fn list_broadcasts(snap: &SiteSnapshot, checks: &Checks, slot: Slot, streamer_url: &str, internal: &UnboundedSender<Internal>) -> Result<Vec<String>, String> {
+    let listing = checks.rules.broadcasts;
+    let (profile, user) = listing.profile(streamer_url)?;
     let args: Vec<String> = template::tokenize(&snap.site.tools.gallery_dl_args).into_iter().map(|t| t.replace("{url}", &profile)).collect();
     let track = crate::rates::begin(live_key(snap, slot, crate::rates::Tool::GalleryDl), 1);
     let exe = exepath::resolve(snap.site.gallery_dl_exe_or_default());
@@ -458,11 +466,11 @@ async fn list_broadcasts(snap: &SiteSnapshot, slot: Slot, profile_url: &str, int
     let output = tidy.clean;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    match broadcast::listing_links(&stdout, &user) {
+    match listing.links(&stdout, &user) {
         Ok(links) if !links.is_empty() || output.status.success() => Ok(links),
-        Ok(_) => Err(broadcast::error_line(&stderr)
+        Ok(_) => Err(links::error_line(&stderr)
             .unwrap_or_else(|| format!("gallery-dl failed ({}) and printed no error", diagnose::describe_exit(output.status.code())))),
-        Err(e) => Err(broadcast::error_line(&stderr).unwrap_or(e)),
+        Err(e) => Err(links::error_line(&stderr).unwrap_or(e)),
     }
 }
 
@@ -473,16 +481,17 @@ mod tests {
     #[test]
     fn live_plugin_is_judged_from_its_marker() {
         use crate::sites::{new_site, Preset};
+        let rules = SiteRules { live_plugin: crate::sites::plugins::live_plugin, ..SiteRules::NONE };
         let mut tiktok = new_site(Preset::Tiktok).with_id(1);
         tiktok.site_key = crate::api::SiteKey::Tiktok.slug().into();
         let marker = vec![r#"[jj-tiktoklive] {"plugin":1}"#.to_string()];
         let clean = report_of(Vec::new(), &[], true, Some(0), None);
-        assert_eq!(live_plugin_seen(&tiktok, &marker, &clean), plugins::Seen::Loaded(1));
-        assert_eq!(live_plugin_seen(&tiktok, &[], &clean), plugins::Seen::Absent);
+        assert_eq!(live_plugin_seen(rules, &tiktok, &marker, &clean), plugins::Seen::Loaded(1));
+        assert_eq!(live_plugin_seen(rules, &tiktok, &[], &clean), plugins::Seen::Absent);
         let failed = report_of(Vec::new(), &["ERROR: boom".to_string()], false, Some(1), None);
-        assert_eq!(live_plugin_seen(&tiktok, &[], &failed), plugins::Seen::Unknown);
+        assert_eq!(live_plugin_seen(rules, &tiktok, &[], &failed), plugins::Seen::Unknown);
         let kick = new_site(Preset::Kick).with_id(2);
-        assert_eq!(live_plugin_seen(&kick, &[], &clean), plugins::Seen::Unknown);
+        assert_eq!(live_plugin_seen(rules, &kick, &[], &clean), plugins::Seen::Unknown);
     }
 
     #[test]

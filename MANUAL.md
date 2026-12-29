@@ -2579,5 +2579,5 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 For people working on the code; nothing here changes how the app behaves.
 
 - `CLAUDE.md` is the starting point for a development session.
-- `docs/ARCHITECTURE.md` lists the layers, what each module owns and which modules may depend on which. `cargo test` checks those rules.
-- `docs/DATA_MODEL.md`, `docs/WORKFLOWS.md` and `docs/DECISIONS/` describe the stored files, the main flows and the reasons behind the design.
+- `docs/ARCHITECTURE.md` lists the crates, what each module owns and which may depend on which. The compiler enforces the direction between crates.
+- `docs/DATA_MODEL.md` and `docs/WORKFLOWS.md` describe the stored files and the main flows.

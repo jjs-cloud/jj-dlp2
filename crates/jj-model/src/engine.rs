@@ -10,10 +10,8 @@ pub struct ToolNeeds {
     pub yt_dlp: Option<String>,
     /// The gallery-dl path as typed (blank is the default one); `None` when gallery-dl is not run.
     pub gallery_dl: Option<String>,
-    /// Uses the `jjtiktokfeed:` yt-dlp plugin.
-    pub tiktok_feed_plugin: bool,
-    /// Uses the bundled gallery-dl plugin.
-    pub snapchat_rsc_plugin: bool,
+    /// The bundled plugins it uses.
+    pub plugins: Vec<&'static Plugin>,
 }
 
 /// Reads the saved tool needs of the workloads outside the engine; called off the engine's loop.
@@ -30,8 +28,8 @@ pub enum Control {
 
 #[derive(Debug, Clone)]
 pub enum Command {
-    /// Re-reads the config files and applies them; keeps the current settings if the file is invalid.
-    Reload,
+    /// Applies these settings, which the sender has saved.
+    Reload(Box<Settings>),
     /// The tools needed outside the engine changed; runs the setup checks against these.
     ToolNeedsChanged(Vec<ToolNeeds>),
     /// Starts recording a live streamer that has no recorder running.

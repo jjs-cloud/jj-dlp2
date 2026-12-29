@@ -1,4 +1,4 @@
-//! The engine: owns settings, per-site checker workers and recorder processes.
+//! The engine: runs per-site checker workers and recorder processes for the settings it is handed.
 
 // The names the modules below use for what comes from the lower crates.
 use jj_core::{checkqueue, delay};
@@ -9,11 +9,11 @@ use jj_foundation::sites;
 use jj_foundation::testutil;
 use jj_model as api;
 
-mod broadcast;
 mod checker;
 mod diagnose;
 mod matcher;
 pub mod exepath;
+mod links;
 pub mod pidfile;
 pub mod plugins;
 mod preflight;
@@ -93,7 +93,7 @@ pub struct EngineParts {
 }
 
 /// Starts the engine on its own thread and runtime.
-pub fn start(control: Control, tool_needs: ToolNeedsSource) -> EngineParts {
+pub fn start(control: Control, settings: Settings, rules: SiteRules, tool_needs: ToolNeedsSource) -> EngineParts {
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let (ev_tx, ev_rx) = mpsc::unbounded_channel();
     let thread = std::thread::Builder::new()
@@ -104,7 +104,7 @@ pub fn start(control: Control, tool_needs: ToolNeedsSource) -> EngineParts {
                 .enable_all()
                 .build()
                 .expect("tokio runtime");
-            rt.block_on(Engine::new(ev_tx, control, tool_needs).run(cmd_rx));
+            rt.block_on(Engine::new(ev_tx, control, settings, rules, tool_needs).run(cmd_rx));
         })
         .expect("spawn engine thread");
     EngineParts { client: EngineClient::new(cmd_tx), events: ev_rx, thread }
@@ -153,6 +153,9 @@ struct Engine {
     /// Where the setup checks learn what the workloads outside the engine need.
     tool_needs: ToolNeedsSource,
     settings: Settings,
+    checks: checker::Checks,
+    /// Plugin states already logged.
+    plugin_states: plugins::Reported,
     events: UnboundedSender<Event>,
     internal_tx: UnboundedSender<Internal>,
     internal_rx: Option<UnboundedReceiver<Internal>>,
@@ -191,16 +194,15 @@ struct Engine {
 }
 
 impl Engine {
-    fn new(events: UnboundedSender<Event>, control: Control, tool_needs: ToolNeedsSource) -> Self {
+    fn new(events: UnboundedSender<Event>, control: Control, mut settings: Settings, rules: SiteRules, tool_needs: ToolNeedsSource) -> Self {
+        settings.strip_disabled();
         let (internal_tx, internal_rx) = mpsc::unbounded_channel();
         Self {
             control,
             tool_needs,
-            settings: {
-                let mut s = settings::load();
-                s.strip_disabled();
-                s
-            },
+            settings,
+            checks: checker::Checks { rules, links: Default::default() },
+            plugin_states: Default::default(),
             events,
             internal_tx,
             internal_rx: Some(internal_rx),
@@ -262,7 +264,7 @@ impl Engine {
             w.handle.abort();
         }
         if self.recorders.is_empty() {
-            pidfile::update(std::iter::empty());
+            pidfile::clear();
         }
     }
 
@@ -290,7 +292,7 @@ impl Engine {
 
     fn handle_command(&mut self, cmd: Command) {
         match cmd {
-            Command::Reload => self.reload(),
+            Command::Reload(settings) => self.reload(*settings),
             Command::ToolNeedsChanged(needs) => self.start_preflight(false, Some(needs)),
             Command::StartRecording { id } => self.start_recording(id, false),
             Command::StartSegment { id } => self.start_recording(id, true),
@@ -332,18 +334,9 @@ impl Engine {
         }
     }
 
-    /// Applies the config files: stops recorders for removed or disabled streamers and resyncs checkers.
-    fn reload(&mut self) {
-        let new = match settings::try_load() {
-            Ok(mut s) => {
-                s.strip_disabled();
-                s
-            }
-            Err(e) => {
-                self.log(format!("reload failed, keeping current settings: {e}"));
-                return;
-            }
-        };
+    /// Applies new settings: stops recorders for removed or disabled streamers and resyncs checkers.
+    fn reload(&mut self, mut new: Settings) {
+        new.strip_disabled();
         let kept: HashSet<StreamerId> = new
             .streamers
             .iter()

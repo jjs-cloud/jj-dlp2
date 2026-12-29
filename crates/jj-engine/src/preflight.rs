@@ -1,9 +1,9 @@
 //! Setup checks for what the configured sites need: ffmpeg, yt-dlp, gallery-dl, a Firefox profile and the bundled plugins.
 
-use super::plugins::{self, Plugin};
+use super::plugins;
 use super::{exepath, hide_window};
 use crate::template;
-use crate::api::{Notice, Site, StreamChecker, ToolNeeds, DEFAULT_EXE, DEFAULT_GALLERY_DL_EXE};
+use crate::api::{Notice, Plugin, Site, SiteRules, StreamChecker, ToolNeeds, DEFAULT_EXE, DEFAULT_GALLERY_DL_EXE};
 use crate::disabled::SiteSwitch;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -19,7 +19,7 @@ pub struct Report {
 }
 
 /// Checks the environment against the configured sites and returns what the user must fix.
-pub async fn run(sites: Vec<Site>, others: Vec<ToolNeeds>) -> Report {
+pub async fn run(sites: Vec<Site>, others: Vec<ToolNeeds>, rules: SiteRules) -> Report {
     let mut notices = Vec::new();
     if !ffmpeg_available(&sites).await {
         notices.push(ffmpeg_notice());
@@ -32,35 +32,32 @@ pub async fn run(sites: Vec<Site>, others: Vec<ToolNeeds>) -> Report {
     if uses_firefox_cookies(&sites) && !has_firefox_profile(&firefox_roots()) {
         notices.push(firefox_notice());
     }
-    let (missing, found) = plugin_checks(&expected_plugins(&sites, &others));
+    let (missing, found) = plugin_checks(&expected_plugins(&sites, &others, rules));
     notices.extend(missing);
     Report { notices, plugins: found }
 }
 
 /// The bundled plugins the configured sites and the other workloads rely on.
-fn expected_plugins(sites: &[Site], others: &[ToolNeeds]) -> Vec<Plugin> {
-    let mut out = Vec::new();
-    if sites.iter().any(|s| !s.is_disabled() && plugins::live_expected(s)) {
-        out.push(Plugin::TiktokLive);
-    }
-    if others.iter().any(|n| n.tiktok_feed_plugin) {
-        out.push(Plugin::TiktokFeed);
-    }
-    if others.iter().any(|n| n.snapchat_rsc_plugin) {
-        out.push(Plugin::SnapchatRsc);
+fn expected_plugins(sites: &[Site], others: &[ToolNeeds], rules: SiteRules) -> Vec<&'static Plugin> {
+    let own = sites.iter().filter(|s| !s.is_disabled()).filter_map(|s| (rules.live_plugin)(s));
+    let mut out: Vec<&'static Plugin> = Vec::new();
+    for plugin in own.chain(others.iter().flat_map(|n| n.plugins.iter().copied())) {
+        if !out.contains(&plugin) {
+            out.push(plugin);
+        }
     }
     out
 }
 
 /// A notice for each expected plugin that is not installed, and a log line for each that is.
-fn plugin_checks(expected: &[Plugin]) -> (Vec<Notice>, Vec<String>) {
+fn plugin_checks(expected: &[&Plugin]) -> (Vec<Notice>, Vec<String>) {
     let (mut notices, mut found) = (Vec::new(), Vec::new());
     for p in expected {
-        if p.installed() {
-            found.push(format!("plugin {}: found at {}", p.name(), p.file().display()));
+        if plugins::installed(p) {
+            found.push(format!("plugin {}: found at {}", p.name, plugins::file(p).display()));
         } else {
-            let steps = format!("Without it, {}. {}, then press Re-check.", p.fallback(), p.fix());
-            notices.push(Notice { title: format!("Plugin {} is missing", p.name()), steps, command: None });
+            let steps = format!("Without it, {}. {}, then press Re-check.", p.fallback, plugins::fix(p));
+            notices.push(Notice { title: format!("Plugin {} is missing", p.name), steps, command: None });
         }
     }
     (notices, found)
@@ -305,6 +302,7 @@ fn contains_file(dir: &Path, name: &str, depth: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sites::plugins::{SNAPCHAT_RSC, TIKTOK_FEED, TIKTOK_LIVE};
 
     fn temp(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("jj-preflight-{tag}-{}", std::process::id()));
@@ -315,7 +313,7 @@ mod tests {
 
     #[test]
     fn only_installed_plugins_are_logged_as_found() {
-        let (notices, found) = plugin_checks(&[Plugin::TiktokLive]);
+        let (notices, found) = plugin_checks(&[&TIKTOK_LIVE]);
         assert_eq!(notices.len() + found.len(), 1);
         if let Some(n) = notices.first() {
             assert!(n.title.contains("jj-tiktok-live") && n.steps.contains("Re-check"));
@@ -324,12 +322,12 @@ mod tests {
 
     #[test]
     fn plugins_are_expected_only_where_something_uses_them() {
-        assert!(expected_plugins(&[], &[]).is_empty());
-        assert!(expected_plugins(&[], &[ToolNeeds::default()]).is_empty());
-        let feed = ToolNeeds { tiktok_feed_plugin: true, ..Default::default() };
-        assert_eq!(expected_plugins(&[], &[feed]), vec![Plugin::TiktokFeed]);
-        let rsc = ToolNeeds { snapchat_rsc_plugin: true, ..Default::default() };
-        assert_eq!(expected_plugins(&[], &[rsc]), vec![Plugin::SnapchatRsc]);
+        assert!(expected_plugins(&[], &[], SiteRules::NONE).is_empty());
+        assert!(expected_plugins(&[], &[ToolNeeds::default()], SiteRules::NONE).is_empty());
+        let feed = ToolNeeds { plugins: vec![&TIKTOK_FEED], ..Default::default() };
+        assert_eq!(expected_plugins(&[], &[feed], SiteRules::NONE), vec![&TIKTOK_FEED]);
+        let rsc = ToolNeeds { plugins: vec![&SNAPCHAT_RSC], ..Default::default() };
+        assert_eq!(expected_plugins(&[], &[rsc], SiteRules::NONE), vec![&SNAPCHAT_RSC]);
     }
 
     #[test]
