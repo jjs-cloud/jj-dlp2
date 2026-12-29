@@ -1,6 +1,6 @@
 Metadata-Version: 2.4
 Name: curl_cffi
-Version: 0.17.0
+Version: 0.17.1
 Summary: libcurl ffi bindings for Python, with impersonation support.
 Author-email: lexiforest <infinitesheldon@gmail.com>
 License-Expression: MIT
@@ -88,7 +88,7 @@ Python 3.10 is the minimum supported version since v0.14.
 ## Recent highlights
 
 - 🧭 Our new toy, [brimp](https://github.com/lexiforest/brimp), a lightweight browser, works like curl_cffi with JavaScript enabled. Try it out today!
-- 🆕 **0.17.0** updates to curl-impersonate 2.3.0 (curl 8.23.0), with Chrome 151/152, Safari 27, and Firefox 153–155 profiles.
+- 🆕 **0.17.1** adds Chrome 154 on macOS with HTTP/3 fingerprints and Firefox 160 on Windows via curl-impersonate 2.4.2.
 
 ## Recall.ai - API for meeting recordings
 
@@ -126,7 +126,7 @@ No browser automation. Just simple API calls that return the exact cookies and h
 
 <a href="https://cloro.dev/?utm_source=referral&utm_medium=curl_cffi" target="_blank"><img src="https://raw.githubusercontent.com/lexiforest/curl_cffi/main/assets/cloro.png" height="55" width="149"></a>
 
-<a href="https://cloro.dev/?utm_source=referral&utm_medium=curl_cffi">cloro</a>: SERP and AI search API for Google, ChatGPT, Perplexity, Gemini, Copilot and Grok
+<a href="https://cloro.dev/?utm_source=referral&utm_medium=curl_cffi">cloro</a>: SERP and AI search API for Google, Bing, ChatGPT, Gemini, Google AI Mode, Google AI Overviews and Bing AI Mode.
 
 ------
 
@@ -285,7 +285,7 @@ We offer the Safari, Chrome, Firefox updates for free and others as part of the 
 
 The current number of fingerprints:
 
-![Preset](https://img.shields.io/badge/Preset_Fingerprints-47-blue)
+![Preset](https://img.shields.io/badge/Preset_Fingerprints-48-blue)
 ![Free](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.impersonate.pro%2Fv1%2Fcounts&query=%24.free&label=Free%20Fingerprints)
 ![Pro](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fapi.impersonate.pro%2Fv1%2Fcounts&query=%24.all&label=Pro%20Fingerprints)
 
@@ -415,6 +415,7 @@ When submitting an PR, please use a different branch other than `main` and check
 
 ### AI Policy
 
+- Any PR with AI tools listed as co-author will be closed immediately.
 - Using AI is neither encouraged nor discouraged, use it by your own choice.
 - The bottom line here is that every line of code should be **reviewed by human**, and should be [proven to work](https://simonwillison.net/2025/Dec/18/code-proven-to-work/).
 - It's not guaranteed that AI will come up with the cleanest solution, you are responsible to guide it to the right way you know.
