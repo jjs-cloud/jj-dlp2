@@ -303,7 +303,7 @@ fn url_name(url: &str) -> String {
     norm.split('?').next().unwrap_or("").rsplit('/').next().unwrap_or("").trim_start_matches('@').to_string()
 }
 
-/// Lines of checker output that may wait to be read (ADR-004).
+/// Lines of checker output that may wait to be read (`docs/ARCHITECTURE.md`, "Channels").
 const OUTPUT_QUEUE_LINES: usize = 256;
 
 /// Sends each line a pipe produces, as raw bytes, until the pipe closes.

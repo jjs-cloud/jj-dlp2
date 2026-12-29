@@ -46,6 +46,9 @@ impl App {
                     }
                 }
                 Event::StreamerStatus { .. }
+                | Event::RecordingStarted { .. }
+                | Event::StopRequested { .. }
+                | Event::RecordingEnded { .. }
                 | Event::SiteChecked { .. }
                 | Event::StreamerIssue { .. }
                 | Event::Checking(_)

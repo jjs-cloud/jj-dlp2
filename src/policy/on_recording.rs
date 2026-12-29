@@ -69,7 +69,6 @@ impl Policy {
         let Some(up) = self.quality.upgrade(id) else { return };
         self.live.mark_upgraded(id);
         self.log(format!("{}: upgrading quality {} -> {}; restarting the recording", streamer.name, up.from, up.to));
-        self.chips.restarts.stopping(id);
         self.parts.splitter.cancel(id);
         self.engine.send(Command::StopRecording { id });
         self.flush_live();
@@ -171,7 +170,6 @@ impl Policy {
                 if reason == notify::NotRecordingReason::LowerPriority && self.evictions.first_stop(id) {
                     self.log(format!("Priority: stopped {} (lower priority)", streamer.name));
                 }
-                self.chips.restarts.stopping(id);
                 self.parts.splitter.cancel(id);
                 self.engine.send(Command::StopRecording { id });
             }

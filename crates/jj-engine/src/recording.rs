@@ -143,8 +143,12 @@ impl Engine {
         match recorder::spawn_recorder(spec, &self.tracked) {
             Ok(handle) => {
                 self.log(format!("recording started for {}", streamer.name));
+                let first = !self.recording(streamer_id);
                 self.recorders.insert(id, handle);
                 self.emit_status(streamer_id);
+                if first {
+                    self.emit(Event::RecordingStarted { id: streamer_id });
+                }
             }
             Err(e) => self.log(format!("could not record {}: {e}", streamer.name)),
         }
@@ -152,7 +156,11 @@ impl Engine {
 
     pub(super) fn stop_recorder(&mut self, id: RecorderId) {
         if let Some(h) = self.recorders.get_mut(&id) {
+            let (streamer_id, first) = (h.streamer_id, h.stop_tx.is_some());
             recorder::request_stop(h, id, &self.tracked);
+            if first {
+                self.emit(Event::StopRequested { id: streamer_id, recorder: id });
+            }
         }
     }
 

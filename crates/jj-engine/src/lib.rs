@@ -459,6 +459,9 @@ impl Engine {
                         }
                     }
                     self.emit_status(sid);
+                    if !self.recording(sid) {
+                        self.emit(Event::RecordingEnded { id: sid });
+                    }
                     self.sync_live_lanes();
                 }
             }

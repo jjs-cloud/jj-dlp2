@@ -68,7 +68,14 @@ pub struct Notice {
 
 #[derive(Debug, Clone)]
 pub enum Event {
+    /// How a streamer is now. Only the latest matters; what happened is reported by the events below.
     StreamerStatus { id: StreamerId, status: StreamerStatus },
+    /// A streamer that had no recorder now has one.
+    RecordingStarted { id: StreamerId },
+    /// The engine asked a recorder to stop, so its exit is on purpose.
+    StopRequested { id: StreamerId, recorder: RecorderId },
+    /// A streamer's last recorder is gone.
+    RecordingEnded { id: StreamerId },
     SiteChecked { id: SiteId, at: u64, ok: bool, problem: Option<String> },
     /// A setup problem blocking a streamer's recording; `None` clears it.
     StreamerIssue { id: StreamerId, issue: Option<String> },

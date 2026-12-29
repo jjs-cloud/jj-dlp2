@@ -46,9 +46,16 @@ impl Policy {
                     self.chips.warnings.end_span(*id);
                     self.quality.end_span(*id);
                 }
-                self.on_restart_status(*id, status.recording);
                 self.reconcile(*id);
                 self.maybe_upgrade(*id);
+            }
+            Event::RecordingStarted { id } => self.on_recording_changed(*id, true),
+            Event::RecordingEnded { id } => self.on_recording_changed(*id, false),
+            // Stopping the old part of a split does not end the recording on purpose.
+            Event::StopRequested { id, recorder } => {
+                if !self.parts.retiring.contains(recorder) {
+                    self.chips.restarts.stopping(*id);
+                }
             }
             Event::ProcessUpdate(p) => self.on_process_update(p),
             Event::LiveProbe { id, live } => self.on_live_probe(*id, live.clone()),
@@ -79,13 +86,17 @@ impl Policy {
         self.emit(PolicyEvent::Engine(ev));
     }
 
-    /// Feeds a streamer's recording flag to the restart tracker.
-    pub(super) fn on_restart_status(&mut self, id: StreamerId, recording: bool) {
+    /// Tells the restart tracker and the quick check that a streamer's recording started or ended.
+    fn on_recording_changed(&mut self, id: StreamerId, started: bool) {
         let Some((_, end_after_secs)) = live::lookup(&self.settings, id) else { return };
         let enabled = self.settings.streamers.iter().any(|s| s.id == id && s.enabled);
         let before = self.chips.restarts.count(id);
         let span = self.live.span_start(id);
-        let change = self.chips.restarts.on_status(id, recording, enabled, Duration::from_secs(end_after_secs), Instant::now(), span);
+        let change = if started {
+            self.chips.restarts.started(id, Duration::from_secs(end_after_secs), Instant::now(), span)
+        } else {
+            self.chips.restarts.ended(id, enabled, Instant::now())
+        };
         if matches!(change, Change::Ended { .. }) && self.quick.is_armed(id) {
             self.live.stamp_live(id, now_secs());
             self.flush_live();
@@ -153,9 +164,6 @@ impl Policy {
     }
 
     pub(super) fn on_process_update(&mut self, p: &ProcessInfo) {
-        if p.state == RecorderState::Stopping && !self.parts.retiring.contains(&p.id) {
-            self.chips.restarts.stopping(p.streamer_id);
-        }
         if matches!(p.state, RecorderState::Starting | RecorderState::Running) {
             self.parts.splitter.on_running(p.streamer_id, p.id, Instant::now());
         }
@@ -252,7 +260,6 @@ impl Policy {
         match self.chips.stall.restarts.fire(id, span) {
             Restart::Go(n) => {
                 self.log(format!("{}: restarting stalled recording ({n}/{}): {reason}", streamer.name, stalls::MAX_RESTARTS_PER_SPAN));
-                self.chips.restarts.stopping(id);
                 self.parts.splitter.cancel(id);
                 self.engine.send(Command::StopRecording { id });
             }

@@ -4,7 +4,7 @@ use crate::api::StreamerId;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-/// What a status update changed about a streamer's recording flag.
+/// What a report of a recording starting or ending changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Change {
     None,
@@ -33,33 +33,38 @@ pub struct RestartTracker {
 }
 
 impl RestartTracker {
-    /// Feeds a streamer's recording flag and reports the change; `window` is how soon after an exit a new recorder counts,
-    /// and a restart in a new live `span` starts the count over.
-    pub fn on_status(&mut self, id: StreamerId, recording: bool, enabled: bool, window: Duration, now: Instant, span: Option<u64>) -> Change {
+    /// A recording began; `window` is how soon after an unexpected exit it counts as a restart, and a
+    /// restart in a new live `span` starts the count over.
+    pub fn started(&mut self, id: StreamerId, window: Duration, now: Instant, span: Option<u64>) -> Change {
         let e = self.entries.entry(id).or_default();
-        if recording == e.recording {
+        if e.recording {
             return Change::None;
         }
-        e.recording = recording;
-        if recording {
-            let recent = e.exited_at.take().is_some_and(|at| now.duration_since(at) < window);
-            if recent {
-                if e.span != span {
-                    e.span = span;
-                    e.count = 0;
-                }
-                e.count += 1;
-                e.shown = true;
-                e.last_restart = Some(now);
-                self.dirty = true;
+        e.recording = true;
+        if e.exited_at.take().is_some_and(|at| now.duration_since(at) < window) {
+            if e.span != span {
+                e.span = span;
+                e.count = 0;
             }
-            Change::Started
-        } else {
-            let unexpected = enabled && !e.user_stop;
-            e.user_stop = false;
-            e.exited_at = unexpected.then_some(now);
-            Change::Ended { unexpected }
+            e.count += 1;
+            e.shown = true;
+            e.last_restart = Some(now);
+            self.dirty = true;
         }
+        Change::Started
+    }
+
+    /// A recording ended; it is unexpected unless it was stopped on purpose or the streamer is disabled.
+    pub fn ended(&mut self, id: StreamerId, enabled: bool, now: Instant) -> Change {
+        let e = self.entries.entry(id).or_default();
+        if !e.recording {
+            return Change::None;
+        }
+        e.recording = false;
+        let unexpected = enabled && !e.user_stop;
+        e.user_stop = false;
+        e.exited_at = unexpected.then_some(now);
+        Change::Ended { unexpected }
     }
 
     /// Marks the streamer's running recorder as stopped on purpose, so its exit is not counted.
@@ -134,14 +139,23 @@ mod tests {
     fn clear_one_resets_only_that_streamer() {
         let (mut t, t0) = (RestartTracker::default(), Instant::now());
         for id in [1, 2] {
-            t.on_status(id, true, true, WINDOW, t0, None);
-            t.on_status(id, false, true, WINDOW, secs(t0, 5), None);
-            t.on_status(id, true, true, WINDOW, secs(t0, 65), None);
+            feed(&mut t, id, true, true, WINDOW, t0, None);
+            feed(&mut t, id, false, true, WINDOW, secs(t0, 5), None);
+            feed(&mut t, id, true, true, WINDOW, secs(t0, 65), None);
         }
         t.take_dirty();
         t.clear_one(1);
         assert_eq!((t.count(1), t.count(2)), (0, 1));
         assert!(t.take_dirty());
+    }
+
+    /// Reports a recording starting or ending, as the policy layer does.
+    fn feed(t: &mut RestartTracker, id: StreamerId, recording: bool, enabled: bool, window: Duration, now: Instant, span: Option<u64>) {
+        if recording {
+            t.started(id, window, now, span);
+        } else {
+            t.ended(id, enabled, now);
+        }
     }
 
     fn secs(t0: Instant, n: u64) -> Instant {
@@ -151,9 +165,9 @@ mod tests {
     #[test]
     fn a_respawn_within_the_window_counts() {
         let (mut t, t0) = (RestartTracker::default(), Instant::now());
-        t.on_status(1, true, true, WINDOW, t0, None);
-        t.on_status(1, false, true, WINDOW, secs(t0, 5), None);
-        t.on_status(1, true, true, WINDOW, secs(t0, 65), None);
+        feed(&mut t, 1, true, true, WINDOW, t0, None);
+        feed(&mut t, 1, false, true, WINDOW, secs(t0, 5), None);
+        feed(&mut t, 1, true, true, WINDOW, secs(t0, 65), None);
         assert_eq!(t.counts().get(&1), Some(&1));
         assert!(t.take_dirty());
     }
@@ -161,29 +175,29 @@ mod tests {
     #[test]
     fn a_respawn_after_the_window_does_not_count() {
         let (mut t, t0) = (RestartTracker::default(), Instant::now());
-        t.on_status(1, true, true, WINDOW, t0, None);
-        t.on_status(1, false, true, WINDOW, secs(t0, 5), None);
-        t.on_status(1, true, true, WINDOW, secs(t0, 5 + 1860), None);
+        feed(&mut t, 1, true, true, WINDOW, t0, None);
+        feed(&mut t, 1, false, true, WINDOW, secs(t0, 5), None);
+        feed(&mut t, 1, true, true, WINDOW, secs(t0, 5 + 1860), None);
         assert!(t.counts().is_empty());
     }
 
     #[test]
     fn exits_without_a_respawn_do_not_count() {
         let (mut t, t0) = (RestartTracker::default(), Instant::now());
-        t.on_status(1, true, true, WINDOW, t0, None);
-        t.on_status(1, false, true, WINDOW, secs(t0, 5), None);
+        feed(&mut t, 1, true, true, WINDOW, t0, None);
+        feed(&mut t, 1, false, true, WINDOW, secs(t0, 5), None);
         assert!(t.counts().is_empty());
     }
 
     #[test]
     fn user_stops_and_disabled_streamers_do_not_count() {
         let (mut t, t0) = (RestartTracker::default(), Instant::now());
-        t.on_status(1, true, true, WINDOW, t0, None);
+        feed(&mut t, 1, true, true, WINDOW, t0, None);
         t.stopping(1);
-        t.on_status(1, false, true, WINDOW, secs(t0, 5), None);
-        t.on_status(1, true, true, WINDOW, secs(t0, 10), None);
-        t.on_status(1, false, false, WINDOW, secs(t0, 15), None);
-        t.on_status(1, true, true, WINDOW, secs(t0, 20), None);
+        feed(&mut t, 1, false, true, WINDOW, secs(t0, 5), None);
+        feed(&mut t, 1, true, true, WINDOW, secs(t0, 10), None);
+        feed(&mut t, 1, false, false, WINDOW, secs(t0, 15), None);
+        feed(&mut t, 1, true, true, WINDOW, secs(t0, 20), None);
         assert!(t.counts().is_empty());
     }
 
@@ -191,10 +205,10 @@ mod tests {
     fn hidden_counts_continue_in_the_same_span_and_start_over_in_a_new_one() {
         let (mut t, t0) = (RestartTracker::default(), Instant::now());
         let restart = |t: &mut RestartTracker, at: u64, span: Option<u64>| {
-            t.on_status(1, false, true, WINDOW, secs(t0, at), span);
-            t.on_status(1, true, true, WINDOW, secs(t0, at + 5), span);
+            feed(t, 1, false, true, WINDOW, secs(t0, at), span);
+            feed(t, 1, true, true, WINDOW, secs(t0, at + 5), span);
         };
-        t.on_status(1, true, true, WINDOW, t0, Some(100));
+        feed(&mut t, 1, true, true, WINDOW, t0, Some(100));
         restart(&mut t, 10, Some(100));
         restart(&mut t, 30, Some(100));
         assert_eq!(t.counts().get(&1), Some(&2));
@@ -210,13 +224,13 @@ mod tests {
     #[test]
     fn auto_clear_hides_the_count_without_resetting_it() {
         let (mut t, t0) = (RestartTracker::default(), Instant::now());
-        t.on_status(1, true, true, WINDOW, t0, Some(100));
-        t.on_status(1, false, true, WINDOW, secs(t0, 5), Some(100));
-        t.on_status(1, true, true, WINDOW, secs(t0, 10), Some(100));
+        feed(&mut t, 1, true, true, WINDOW, t0, Some(100));
+        feed(&mut t, 1, false, true, WINDOW, secs(t0, 5), Some(100));
+        feed(&mut t, 1, true, true, WINDOW, secs(t0, 10), Some(100));
         t.expire(secs(t0, 10 + 600), |_| 10);
         assert!(t.counts().is_empty());
-        t.on_status(1, false, true, WINDOW, secs(t0, 700), Some(100));
-        t.on_status(1, true, true, WINDOW, secs(t0, 710), Some(100));
+        feed(&mut t, 1, false, true, WINDOW, secs(t0, 700), Some(100));
+        feed(&mut t, 1, true, true, WINDOW, secs(t0, 710), Some(100));
         assert_eq!(t.counts().get(&1), Some(&2));
     }
 
@@ -224,17 +238,17 @@ mod tests {
     fn clear_and_auto_clear_hide_counts() {
         let (mut t, t0) = (RestartTracker::default(), Instant::now());
         for i in 0..3 {
-            t.on_status(1, true, true, WINDOW, secs(t0, i * 10), None);
-            t.on_status(1, false, true, WINDOW, secs(t0, i * 10 + 5), None);
+            feed(&mut t, 1, true, true, WINDOW, secs(t0, i * 10), None);
+            feed(&mut t, 1, false, true, WINDOW, secs(t0, i * 10 + 5), None);
         }
-        t.on_status(1, true, true, WINDOW, secs(t0, 40), None);
+        feed(&mut t, 1, true, true, WINDOW, secs(t0, 40), None);
         assert_eq!(t.counts().get(&1), Some(&3));
         t.expire(secs(t0, 100), |_| 0);
         assert_eq!(t.counts().get(&1), Some(&3));
         t.expire(secs(t0, 40 + 600), |_| 10);
         assert!(t.counts().is_empty());
-        t.on_status(1, false, true, WINDOW, secs(t0, 700), None);
-        t.on_status(1, true, true, WINDOW, secs(t0, 710), None);
+        feed(&mut t, 1, false, true, WINDOW, secs(t0, 700), None);
+        feed(&mut t, 1, true, true, WINDOW, secs(t0, 710), None);
         t.clear();
         assert!(t.counts().is_empty());
     }

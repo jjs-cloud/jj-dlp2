@@ -57,7 +57,6 @@ impl Policy {
         };
         s.enabled = enabled;
         if !enabled {
-            self.chips.restarts.stopping(id);
             self.notifier.gate.take_held(id);
         } else if self.live.unskip(id) {
             self.flush_live();

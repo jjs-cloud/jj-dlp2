@@ -35,7 +35,9 @@ foundation         jj-foundation: settings, persist, perf, logfile, template, si
 
 `crates/jj-engine` holds the engine, which the app imports as `engine`.
 
-No library crate can name the app, so the compiler enforces that direction. The `test-support` feature of `jj-foundation` carries its test-only behaviour to the tests of the crates above it (ADR-007).
+No library crate can name the app, so the compiler enforces that direction. The `test-support` feature of `jj-foundation` carries its test-only behaviour to the tests of the crates above it, because `cfg!(test)` in a lower crate is not set for them. Only dev-dependencies turn the feature on.
+
+Every settings group of `Site` is `#[serde(flatten)]`, so the stored keys are those of the site itself.
 
 ## State ownership
 
@@ -140,7 +142,17 @@ The test looks at `crate::` paths outside test modules. It cannot see `super::` 
 
 ## Recorder output
 
-`engine::matcher` matches each line against the site's patterns. `Event::Matched` reports the matches, which `policy` counts against the live span. `Event::Output` says that lines wait in `api::OutputTail`, which a front end takes from (ADR-004).
+`engine::matcher` matches each line against the site's patterns. `Event::Matched` reports the matches, which `policy` counts against the live span. `Event::Output` says that lines wait in `api::OutputTail`, which a front end takes from.
+
+## Events and state
+
+The engine reports what happened and how things are as separate events. `RecordingStarted`, `StopRequested` and `RecordingEnded` say what happened, and each must be delivered. `StreamerStatus` and `ProcessUpdate` say how things are now. Do not work out a start or an end by comparing statuses.
+
+## Channels
+
+- Checker output is bounded: a full queue pauses the pipe readers, so no line is lost.
+- Recorder output waits in `api::OutputTail`, which keeps the newest 1,000 lines per recorder. Pattern matches add up behind one report.
+- Command, event and job channels are unbounded. They carry little traffic, so they grow only if the receiver has stopped working, and a sender that waited could deadlock two parts that send to each other.
 
 ## Files in use
 
