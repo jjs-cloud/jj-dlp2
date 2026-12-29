@@ -1,0 +1,25 @@
+[package]
+name = "jj-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+jj-core.workspace = true
+jj-model.workspace = true
+jj-foundation.workspace = true
+directories.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sysinfo.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+jj-foundation = { workspace = true, features = ["test-support"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true

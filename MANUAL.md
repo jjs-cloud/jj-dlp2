@@ -594,15 +594,9 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 - Output warnings - Show when a recorder's output has lines that match patterns, so an interruption or an error in a recording is noticed 
     - Shown as `INTERRUPT N×` and `ERROR N×` chips on the streamer row and in Compact view (see [Livestreams tab](#livestreams-tab) and [Compact view](#compact-view))
-    - The patterns, the **Warn** and **Notify** switches and the **Enable command output parsing** switch are set per site, on the Notifications page (see [Settings tab](#settings-tab))
-- Enable command output parsing - Sends the recorder's output to be scanned for the patterns. Turn it off to stop the output from being sent at all and save resources, which also stops the chips from appearing
-    - It is a separate switch from the patterns, so blank patterns no longer stop the output from being sent
-    - While **Disable all notifications globally** and **Disable all warnings globally** are both on, it is turned off for every site, without changing the sites' own settings. The switch is shown off and cannot be changed, and the two pattern boxes are shown blank and greyed out and cannot be edited. It applies to recorders that start afterward (see [Notifications](#notifications))
-    - While it is off, the **Interrupt patterns** and **Error patterns** boxes are shown blank and greyed out, and cannot be edited, and the **Interrupts** and **Errors** switches are greyed out. The patterns are kept, and shown again when it is turned on
-    - The same output also fills the **Output** panel in the expanded recorder card on the Processes tab, so turning it off removes that panel (see [Process panel](#process-panel-1))
+    - The patterns and the **Warn** and **Notify** switches are set per site, on the Notifications page (see [Settings tab](#settings-tab))
 - Warn switches - The **Warn** switches of the **Interrupts** and **Errors** rows turn `INTERRUPT N×` and `ERROR N×` on or off for the site, without having to clear the patterns
     - While the **Warn** switch of a row is off, no lines are counted for its chip. No chip is shown while all warnings are disabled globally
-    - The switches are greyed out and shown off while **Enable command output parsing** is off
     - While both the **Warn** and **Notify** switches of a row are off, no lines are matched for it, no Log tab message is written, and its pattern box is shown blank and greyed out and cannot be edited. The patterns are kept, and shown again when a switch is turned on
     - Chips that are already showing are not removed. Use **Clear warnings** to clear them (see below)
     - The switches apply from the next line of output, including to recordings that are already running
@@ -612,8 +606,9 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Separate the patterns with `|`
     - A line matches when it contains any of the patterns, in any upper or lower case, anywhere in the line. A pattern is plain text, not a regular expression
     - Spaces around a pattern, and empty entries, are ignored
-    - While **Enable command output parsing** is on and the **Notify** or **Warn** switch of the row is on, the pattern box is required. It has a red border while it is blank, and **Save changes** is unavailable until it has a value
+    - While the **Notify** or **Warn** switch of the row is on, the pattern box is required. It has a red border while it is blank, and **Save changes** is unavailable until it has a value
     - A blank field is only possible while both switches of its row are off, and it is not replaced by a default (see [Site defaults](#site-defaults))
+- What is shown - The **Output** panel of a recorder card on the Processes tab shows the same lines (see [Process panel](#process-panel-1)). If jj-dlp falls behind, the panel skips the oldest waiting lines. Matching happens before that, so no match is missed
 - What is scanned - Every line of the recorder's stdout and stderr, which includes the lines ffmpeg prints, because yt-dlp passes them through
     - Progress lines that ffmpeg rewrites in place are not scanned
     - The checker's output is not scanned
@@ -639,7 +634,6 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - It is checked about every 30 seconds, so a count can stay a little longer than the time set
     - A cleared count is kept, so the next matching line of that kind in the same live time carries on from it and shows the chip again. A matching line in a new live time starts the count again from 1 (see [Live time](#live-time))
 - Changing the patterns applies from the next line of output, including to recordings that are already running
-    - Turning **Enable command output parsing** on or off applies to recorders that start afterward. A recorder that is already running keeps its earlier setting until it starts again
 - The counts are not saved, so they are gone after jj-dlp restarts
 - Removing a streamer removes its counts
 
@@ -657,7 +651,6 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Global switches - Set on the **General** sub-page of the Notifications page (see [Settings tab](#settings-tab))
         - **Disable all notifications globally** - Sends no notification of any kind for any site, Livestreams or Posts, without changing the sites' own settings. The notification controls of every site are greyed out while it is on
         - **Disable all warnings globally** - Shows no warning chip for any site, without changing the sites' own settings. The **Warn** controls of every site are greyed out while it is on. Notifications are not affected
-        - While both switches are on, **Enable command output parsing** is turned off for every site as well, without changing the sites' own settings (see [Output warnings](#output-warnings))
         - Global ntfy topic - The topic used by every site, Livestreams or Posts, whose own ntfy topic is blank. A site's own topic is used when it has one
             - The site's topic box shows the global topic as hint text while it is blank. Nothing is shown when no global topic is set
             - A site can be saved with a blank topic while the global topic is valid, and **Send test** uses the global topic in the same way
@@ -674,10 +667,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Restarted - Sent when the restart count reaches **Warning threshold (restarts)** (see [Restart warnings](#restart-warnings)). Needs the **Notify** switch of the **Restarts** row on the site
         - Later restarts are not sent while the chip is showing. The first restart after the chip has been cleared is sent again, because the chip is shown again
         - The title is `<streamer>: recording restarted`, and the body shows the site and the number of restarts
-    - Interrupt - Sent when a line of the recorder's output matches an interrupt pattern (see [Output warnings](#output-warnings)). Needs the **Notify** switch of the **Interrupts** row on the site, and **Enable command output parsing**
+    - Interrupt - Sent when a line of the recorder's output matches an interrupt pattern (see [Output warnings](#output-warnings)). Needs the **Notify** switch of the **Interrupts** row on the site
         - It follows the cooldown, so a recording that prints many matching lines sends one notification for each cooldown period
         - The title is `<streamer>: recording interrupted`, and the body shows the site
-    - Error - Sent when a line of the recorder's output matches an error pattern. Needs the **Notify** switch of the **Errors** row on the site, and **Enable command output parsing**
+    - Error - Sent when a line of the recorder's output matches an error pattern. Needs the **Notify** switch of the **Errors** row on the site
         - The title is `<streamer>: recording error`, and the body shows the site
 - Free space line - A last line added to every notification, with the free space left on the drive of the output folder the notification is about (example: `💾 412 GB free on D:`) (see [Disk space](#disk-space))
     - The line follows the **Show percentage** and **Show free** switches (example: `💾 412 GB 9% free on D:`)
@@ -1533,7 +1526,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - State - A red `STALLED N×` chip is shown next to the state when the recording file is missing or has stopped growing, and the status dot turns red too (see [Recording file checks](#recording-file-checks))
         - Clicking the `STALLED N×` chip clears it for that streamer, in the same way as on the Livestreams tab (see [Livestreams tab](#livestreams-tab))
     - Open button - Opens the file the recorder is writing, in the site's **Video player**, else the global one, else your default app (see [Player commands](#player-commands)). Disabled until the file is verified and exists
-    - Expanded card - Shows the recorder's full output in an **Output** panel while **Enable command output parsing** is on, above the **Last line** panel (see [Process panel](#process-panel-1))
+    - Expanded card - Shows the recorder's full output in an **Output** panel above the **Last line** panel (see [Process panel](#process-panel-1))
 - Leaving the tab - Every expanded card is collapsed when you switch to another tab, so the output of the recorders is not drawn while the tab is not shown
 
 ## Files tab
@@ -1713,7 +1706,6 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
                 - While it is off for a kind, the tab button and the rows do not change color for that kind, and the chip and the **Clear warnings** button work as normal
             - Every new site except one made from the **Twitter/X** template starts with **Warn** and **Flash** on in the **Stalled** row. Existing sites keep their saved choices
             - A new site made from the **Twitter/X** template starts with **Flash** off in the **Errors** row, and **Warn** and **Flash** off in the **Stalled** row. Every other new site has them on
-            - The **Interrupts** and **Errors** switches are also greyed out and shown off while **Enable command output parsing** is off, or while all notifications and all warnings are both disabled globally
             - **Notify**, **Warn** and **Flash** are separate, so a kind can send notifications without showing its chip, and the other way round
         - Clear warnings after (minutes, 0 = never) - How many minutes after a warning's latest trigger its chip is cleared, from 0 up. It applies to the restart, interrupt, error and stalled warnings, and the count is kept when a chip is cleared. 0 never clears them, and is different from leaving the field blank. Save changes is unavailable until it is blank or a whole number of at least 0 (see [Restart warnings](#restart-warnings), [Output warnings](#output-warnings) and [Recording file checks](#recording-file-checks))
         - Warning threshold (restarts) - How many restarts a streamer needs before the `RESTARTED N×` chip is shown, from 1 up. Save changes is unavailable until it is blank or a whole number of at least 1
@@ -1722,7 +1714,6 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Warn if file doesn't start growing after (seconds) - How many seconds after the file is verified before it must start growing, from 1 up
         - Warn if file stops growing for (seconds) - How many seconds the file may go without growing before the recording is marked `STALLED`, from 1 up
         - Check for growth every (seconds) - How often the recording file is checked, in seconds (minimum 5)
-        - Enable command output parsing - Sends the recorder's output to be scanned for the patterns. Shown at the left of the row that holds the two pattern boxes. While it is off, the two pattern boxes are shown blank and greyed out and cannot be edited, and their text is kept and shown again when it is turned on. It is also shown off and cannot be changed while both **Disable all notifications globally** and **Disable all warnings globally** are on, without changing the saved choice. It also decides whether the expanded recorder card on the Processes tab shows an **Output** panel (see [Output warnings](#output-warnings) and [Process panel](#process-panel-1))
         - Interrupt patterns (separate with |) - The phrases that make a line of the recorder's output count toward the `INTERRUPT N×` chip and send the interrupt notification, separated with `|` and matched in any upper or lower case. The box is required while the **Notify** or **Warn** switch of the **Interrupts** row is on, and has a red border while it is blank, and **Save changes** is unavailable until it has a value. It is shown blank and greyed out, and cannot be edited, while both switches are off. A blank field is not replaced by a default (see [Output warnings](#output-warnings))
         - Error patterns (separate with |) - The phrases that make a line of the recorder's output count toward the `ERROR N×` chip and send the error notification, in the same way. It is shown beside **Interrupt patterns**, in one row. Both fields apply from the next line of output
         - Save changes button - Saves your edits. Unavailable while there are no edits, or while the draft is not valid
@@ -2035,7 +2026,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - other - Each remaining live process of the recorder's tree, whatever its name, so no process that keeps a card on the Processes tab is hidden
     - Latest output line - The latest line of yt-dlp output. The collapsed card shows it as a single line, cut off at the edge of the card. The expanded card shows it in its own **Last line** panel
 - Expanded card - The expanded view of a recorder card. The panels are shown in this order
-    - **Output** panel - Shown while **Enable command output parsing** is on for the site and the recorder has printed at least one line (see [Output warnings](#output-warnings))
+    - **Output** panel - Shown once the recorder has printed at least one line (see [Output warnings](#output-warnings))
         - Shows the full output of the recorder, which is every line of its stdout and stderr, oldest first
         - Only complete lines are shown. Progress lines that are rewritten in place are not, and are only shown in the **Last line** panel
         - Keeps the newest 500 lines of each recorder, and the oldest lines are dropped. A very long line is cut off
@@ -2043,8 +2034,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - **Wrap** switch - Wraps long lines. With it off, long lines stay on one line and the panel also scrolls sideways. It is saved, and applies to every recorder card
         - **Copy** button - Copies the whole output to the clipboard
         - The output is removed when the recorder card is removed
-        - Turning **Enable command output parsing** on or off applies to recorders that start afterward. A recorder that is already running keeps its earlier setting
-    - **Last line** panel - Shown below the **Output** panel. While **Enable command output parsing** is off, or before any line has been printed, it is shown without the **Output** panel
+    - **Last line** panel - Shown below the **Output** panel. Before any line has been printed, it is shown without the **Output** panel
     - The full command line
 - A card is removed only after the launched process and every child seen in its tree have exited
 - If stray children linger 20 seconds after the main process exits, they are killed
@@ -2583,3 +2573,11 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - Available while no file is open
     - The open file stays selected when you switch to another tab
 - Settings - The **Wrap** switch is saved in `gui.json`. The **Start with logging enabled for newly added accounts** switch is saved in `settings.json` (see [Settings](#settings))
+
+## Source layout
+
+For people working on the code; nothing here changes how the app behaves.
+
+- `CLAUDE.md` is the starting point for a development session.
+- `docs/ARCHITECTURE.md` lists the crates, what each module owns and which may depend on which. The compiler enforces the direction between crates.
+- `docs/DATA_MODEL.md` and `docs/WORKFLOWS.md` describe the stored files and the main flows.

@@ -1,0 +1,22 @@
+[package]
+name = "jj-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+jj-core.workspace = true
+jj-model.workspace = true
+jj-foundation.workspace = true
+jj-files.workspace = true
+jj-posts.workspace = true
+jj-app.workspace = true
+getrandom.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tiny_http.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+jj-foundation = { workspace = true, features = ["test-support"] }

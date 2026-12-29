@@ -2,8 +2,7 @@
 /dev*
 *.lock
 jj-dlp*.zip
-AGENTS.md
+CLAUDE.md
+ANALYSIS.md
 node_modules/
 out/
-APP_PARTS.md
-

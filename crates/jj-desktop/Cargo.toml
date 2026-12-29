@@ -1,0 +1,29 @@
+[package]
+name = "jj-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+jj-core.workspace = true
+jj-model.workspace = true
+jj-foundation.workspace = true
+jj-engine.workspace = true
+jj-files.workspace = true
+jj-posts.workspace = true
+jj-app.workspace = true
+chrono.workspace = true
+directories.workspace = true
+iced.workspace = true
+iced_aw.workspace = true
+image.workspace = true
+open.workspace = true
+rfd.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+jj-foundation = { workspace = true, features = ["test-support"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true

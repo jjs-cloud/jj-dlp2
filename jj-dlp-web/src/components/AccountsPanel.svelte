@@ -62,6 +62,7 @@
     return map;
   });
 
+  const dismissedCount = $derived((status.dismissed ?? []).reduce((n, d) => n + d.count, 0));
   const totalCount = $derived(status.posts.filter((p) => inSection(p, counted)).length);
 
   function formatCountdown(nextAt: number | null, paused: boolean, checking: boolean, now: number): string {
@@ -160,7 +161,7 @@
   </div>
 
   <!-- Library section filter -->
-  <PostSectionTabs posts={status.posts} {section} account={null} onChange={onSectionChange} />
+  <PostSectionTabs posts={status.posts} {section} account={null} onChange={onSectionChange} {dismissedCount} />
 
   <!-- All accounts filter row -->
   <div class="overflow-hidden rounded-xl border border-[var(--jj-border)] bg-[var(--jj-surface)]">

@@ -1,26 +1,16 @@
 #![cfg_attr(all(not(debug_assertions), windows), windows_subsystem = "windows")]
 
-mod api;
-mod changelog;
-mod checkqueue;
-mod crash;
-mod delay;
-mod disabled;
-mod engine;
-mod experimental;
-mod filemgr;
-mod gui;
-mod instance;
-mod persist;
-mod perf;
-mod policy;
-mod rates;
-mod resets;
-mod settings;
-#[cfg(all(test, unix))]
-mod testutil;
+// Kept under these names so that `crate::settings` and the others resolve.
+use jj_core::experimental;
+use jj_model as api;
+use jj_foundation::{crash, disabled, instance, perf, persist, settings, uilog};
+use jj_engine as engine;
+use jj_posts::posts;
+use jj_livestreams::livestreams;
+use jj_app::{changelog, policy, resets};
+use jj_web::web;
+use jj_desktop::gui;
 mod watcher;
-mod web;
 
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -139,18 +129,19 @@ fn main() {
             }
         }
     };
+    let (mut startup_log, mut changelog_open) = (Vec::new(), false);
     if !matches!(mode, Mode::Update(_)) {
         policy::update::cleanup_stale();
-        resets::run();
-        rates::init();
+        startup_log = resets::run();
+        engine::rates::init();
         if matches!(mode, Mode::Gui) {
-            changelog::init();
+            changelog_open = changelog::init();
         }
         let reaped = engine::pidfile::reap();
         if reaped > 0 {
             let msg = format!("Stopped {reaped} recorder process(es) left running by the previous session.");
             crash::note(&msg);
-            policy::uilog::append(&msg);
+            uilog::append(&msg);
         }
     }
     let tracked = !matches!(mode, Mode::Update(_));
@@ -163,9 +154,9 @@ fn main() {
     }
     let mut gui_failed = false;
     match mode {
-        Mode::Gui => gui_failed = !run_gui(),
-        Mode::NoGui => run_no_gui(),
-        Mode::EngineOnly => run_engine_only(),
+        Mode::Gui => gui_failed = !run_gui(startup_log, changelog_open),
+        Mode::NoGui => run_no_gui(startup_log),
+        Mode::EngineOnly => run_engine_only(startup_log),
         Mode::Update(rc) => run_update(rc),
     }
     if tracked {
@@ -177,11 +168,11 @@ fn main() {
 }
 
 /// Runs the GUI; returns false if it ended with an error.
-fn run_gui() -> bool {
-    let policy = policy::start();
-    gui::install_event_stream(policy.events);
+fn run_gui(startup_log: Vec<String>, changelog_open: bool) -> bool {
+    let policy = policy::start(web::host, startup_log);
     let mut ok = true;
-    if let Err(e) = gui::run(policy.client.clone()) {
+    let launch = gui::Launch { client: policy.client.clone(), events: policy.events, changelog_open, web_bundle_ready: web::static_ready };
+    if let Err(e) = gui::run(launch) {
         eprintln!("GUI error: {e}");
         crash::note(&format!("GUI error: {e}"));
         ok = false;
@@ -192,9 +183,9 @@ fn run_gui() -> bool {
     ok
 }
 
-fn run_no_gui() {
+fn run_no_gui(startup_log: Vec<String>) {
     attach_console();
-    let policy = policy::start();
+    let policy = policy::start(web::host, startup_log);
     let client = policy.client.clone();
     drive(
         policy.events,
@@ -216,12 +207,12 @@ fn run_update(rc: bool) {
     std::process::exit(policy::update::run_cli(rc));
 }
 
-fn run_engine_only() {
+fn run_engine_only(startup_log: Vec<String>) {
     attach_console();
-    for line in resets::take_log() {
+    for line in startup_log {
         println!("{line}");
     }
-    let engine = engine::start(api::Control::Autonomous);
+    let engine = engine::start(api::Control::Autonomous, settings::load(), livestreams::site_rules(), posts::tool_needs_from_disk);
     let client = engine.client.clone();
     drive(
         engine.events,
