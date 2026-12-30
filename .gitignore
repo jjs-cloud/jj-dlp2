@@ -1,6 +1,5 @@
 /target
 /dev*
-*.lock
 jj-dlp*.zip
 CLAUDE.md
 ANALYSIS.md
