@@ -1,3 +1,10 @@
+<script module lang="ts">
+  import { sessionSet } from '../lib/jjdlp-session.svelte';
+
+  // Every group starts collapsed in a new session.
+  const expanded = sessionSet<string>('jjdlp_web_expanded_files');
+</script>
+
 <script lang="ts">
   import { onMount } from 'svelte';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -83,7 +90,6 @@
   let files = $state.raw<FileItem[]>([]);
   let loading = $state(true);
   let error = $state('');
-  let expanded = $state.raw<Set<string>>(new Set());
   let playing = $state.raw<FileItem | null>(null);
   let jobs = $state.raw<FileJob[]>([]);
   let selected = $state.raw<FileItem | null>(null);
@@ -197,13 +203,20 @@
 
   const groups = $derived(groupFiles(files));
 
+  // Every site and streamer header.
+  const groupKeys = $derived(groups.flatMap((site) => [site.key, ...site.streamers.map((s) => s.key)]));
+  const anyCollapsed = $derived(groupKeys.some((key) => !expanded.value.has(key)));
+  const anyExpanded = $derived(groupKeys.some((key) => expanded.value.has(key)));
+
   function toggle(key: string) {
-    const next = new Set(expanded);
+    const next = new Set(expanded.value);
     if (next.has(key)) next.delete(key);
     else next.add(key);
-    expanded = next;
+    expanded.value = next;
   }
 
+  const groupBtn =
+    'min-h-[44px] flex-1 rounded-lg border border-[var(--jj-border)] bg-[var(--jj-surface)] px-3 text-xs font-medium text-[var(--jj-text)] transition-colors hover:border-[var(--jj-accent)] disabled:opacity-50';
   const errorBox = 'rounded-xl border border-[var(--jj-danger)]/40 bg-[var(--jj-danger)]/10 px-4 py-3 text-sm text-[var(--jj-danger)]';
 </script>
 
@@ -270,9 +283,20 @@
     </p>
   {/if}
 
+  {#if groups.length > 0}
+    <div class="flex gap-2">
+      <button type="button" onclick={() => (expanded.value = new Set(groupKeys))} disabled={!anyCollapsed} class={groupBtn}>
+        Expand all
+      </button>
+      <button type="button" onclick={() => (expanded.value = new Set())} disabled={!anyExpanded} class={groupBtn}>
+        Collapse all
+      </button>
+    </div>
+  {/if}
+
   <div class="space-y-3">
     {#each groups as site (site.key)}
-      {const siteOpen = $derived(expanded.has(site.key))}
+      {const siteOpen = $derived(expanded.value.has(site.key))}
       <section class="overflow-hidden rounded-xl border border-[var(--jj-border)] bg-[var(--jj-surface)]">
         <button
           type="button"
@@ -287,7 +311,7 @@
 
         {#if siteOpen}
           {#each site.streamers as streamer (streamer.key)}
-            {const open = $derived(expanded.has(streamer.key))}
+            {const open = $derived(expanded.value.has(streamer.key))}
             <div class="border-t border-[var(--jj-border)]">
               <button
                 type="button"

@@ -1,25 +1,8 @@
 <script module lang="ts">
-  const COLLAPSED_KEY = 'jjdlp_web_collapsed_sites';
+  import { sessionSet } from '../lib/jjdlp-session.svelte';
 
-  function readCollapsed(): Set<number> {
-    try {
-      return new Set<number>(JSON.parse(window.sessionStorage.getItem(COLLAPSED_KEY) ?? '[]'));
-    } catch {
-      return new Set();
-    }
-  }
-
-  // Kept while the browser tab is open, so it outlives this panel and a reload. A new session starts expanded.
-  let collapsed = $state.raw(readCollapsed());
-
-  function setCollapsed(next: Set<number>) {
-    collapsed = next;
-    try {
-      window.sessionStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
-    } catch {
-      // Storage can be unavailable; the state then lasts until the page is closed.
-    }
-  }
+  // Every site starts expanded in a new session.
+  const collapsed = sessionSet<number>('jjdlp_web_collapsed_sites');
 </script>
 
 <script lang="ts">
@@ -87,13 +70,13 @@
     return map;
   });
 
-  const anyCollapsed = $derived(status.sites.some((s) => collapsed.has(s.id)));
-  const anyExpanded = $derived(status.sites.some((s) => !collapsed.has(s.id)));
+  const anyCollapsed = $derived(status.sites.some((s) => collapsed.value.has(s.id)));
+  const anyExpanded = $derived(status.sites.some((s) => !collapsed.value.has(s.id)));
 
   function toggleSite(id: number) {
-    const next = new Set(collapsed);
+    const next = new Set(collapsed.value);
     if (!next.delete(id)) next.add(id);
-    setCollapsed(next);
+    collapsed.value = next;
   }
 
   const dismissedCount = $derived((status.dismissed ?? []).reduce((n, d) => n + d.count, 0));
@@ -184,10 +167,10 @@
 
   <!-- Global Controls -->
   <div class="flex flex-wrap items-center gap-2">
-    <button type="button" onclick={() => setCollapsed(new Set())} disabled={!anyCollapsed} class={[globalBtn, 'disabled:opacity-50']}>
+    <button type="button" onclick={() => (collapsed.value = new Set())} disabled={!anyCollapsed} class={[globalBtn, 'disabled:opacity-50']}>
       Expand all
     </button>
-    <button type="button" onclick={() => setCollapsed(new Set(status.sites.map((s) => s.id)))} disabled={!anyExpanded} class={[globalBtn, 'disabled:opacity-50']}>
+    <button type="button" onclick={() => (collapsed.value = new Set(status.sites.map((s) => s.id)))} disabled={!anyExpanded} class={[globalBtn, 'disabled:opacity-50']}>
       Collapse all
     </button>
     <button type="button" onclick={() => onAction({ action: 'set_paused', paused: !status.all_paused })} class={globalBtn}>
@@ -217,7 +200,8 @@
 
     {#each status.sites as site (site.id)}
       <div class="border-t border-[var(--jj-border)]">
-        {const siteOpen = $derived(!collapsed.has(site.id))}
+        {const siteOpen = $derived(!collapsed.value.has(site.id))}
+        {const hiddenError = $derived(!siteOpen && site.accounts.some((a) => a.error))}
         <button
           type="button"
           onclick={() => toggleSite(site.id)}
@@ -225,6 +209,9 @@
           class="flex min-h-[44px] w-full items-center gap-2 bg-[var(--jj-bg)]/40 px-3.5 text-left text-xs text-[var(--jj-muted)] hover:bg-[var(--jj-surface-hi)]"
         >
           {#if siteOpen}<Minus class="h-4 w-4 shrink-0" />{:else}<Plus class="h-4 w-4 shrink-0" />{/if}
+          {#if hiddenError}
+            <AlertTriangle class="h-3.5 w-3.5 shrink-0 text-[var(--jj-danger)]" aria-label="An account has an error" />
+          {/if}
           <span class="min-w-0 flex-1 truncate font-medium text-[var(--jj-text)]">{site.name}</span>
           <span class="font-mono tabular-nums">{formatCountdown(site.next_check_at, site.paused, site.checking, secondClock.now)}</span>
         </button>
