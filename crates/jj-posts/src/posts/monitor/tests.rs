@@ -51,7 +51,6 @@ fn a_checked_report_stores_the_latest_post_id_and_keeps_it_when_absent() {
     let site_id = m.cfg.sites[0].id;
     m.handle(PostsCommand::AddAccount { site_id, input: "alice".into() });
     let report = |latest: Option<&str>| CycleReport {
-        site_ids: vec![site_id],
         accounts: vec![runner::AccountReport {
             site_id,
             name: "alice".into(),
@@ -82,7 +81,6 @@ fn an_account_stays_unbaselined_until_its_backlog_is_added() {
     let site_id = m.cfg.sites[0].id;
     m.handle(PostsCommand::AddAccount { site_id, input: "alice".into() });
     let report = |backlog: usize| CycleReport {
-        site_ids: vec![site_id],
         accounts: vec![runner::AccountReport {
             site_id,
             name: "alice".into(),
@@ -540,7 +538,7 @@ fn a_scheduled_report_clears_in_flight_and_reschedules_without_touching_a_manual
     m.in_flight.insert(key.clone());
     m.account_running.insert(site_id, "bob".into());
     m.next_check.insert(key.clone(), Instant::now());
-    let report = CycleReport { site_ids: Vec::new(), accounts: vec![runner::AccountReport::blank(&site, &acct)] };
+    let report = CycleReport { accounts: vec![runner::AccountReport::blank(&site, &acct)] };
     m.on_checked(report);
     assert!(!m.in_flight.contains(&key));
     assert!(m.next_check[&key] > Instant::now() + Duration::from_secs(800));
@@ -560,15 +558,15 @@ fn a_manual_account_check_runs_even_on_a_paused_site() {
 }
 
 #[test]
-fn a_manual_account_check_is_ignored_while_its_site_is_checking_or_the_account_is_off() {
+fn a_manual_account_check_is_ignored_while_the_account_is_checking_or_off() {
     let _sb = Sandbox::new("posts-manual-ignored");
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let _guard = rt.enter();
     let (mut m, _rx, site_id) = monitor_with_account();
-    m.checking.insert(site_id);
+    m.checking_accounts.insert((site_id, "alice".to_string()));
     m.handle(PostsCommand::CheckAccount { site_id, name: "alice".into() });
     assert!(m.account_running.is_empty() && m.account_queue.is_empty() && m.manual.is_empty());
-    m.checking.clear();
+    m.checking_accounts.clear();
     m.cfg.site_mut(site_id).unwrap().accounts[0].enabled = false;
     m.handle(PostsCommand::CheckAccount { site_id, name: "alice".into() });
     assert!(m.account_running.is_empty() && m.account_queue.is_empty() && m.manual.is_empty());

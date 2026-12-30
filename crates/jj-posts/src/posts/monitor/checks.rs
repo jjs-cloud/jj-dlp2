@@ -20,7 +20,7 @@ impl PostsMonitor {
         let mut errors: Vec<AccountError> =
             self.errors.iter().map(|((site_id, name), message)| AccountError { site_id: *site_id, name: name.clone(), message: message.clone() }).collect();
         errors.sort_by(|a, b| (a.site_id, &a.name).cmp(&(b.site_id, &b.name)));
-        let mut checking: Vec<SiteId> = self.checking.iter().copied().chain(self.checking_accounts.iter().map(|(sid, _)| *sid)).collect();
+        let mut checking: Vec<SiteId> = self.checking_accounts.iter().map(|(sid, _)| *sid).collect();
         checking.sort();
         checking.dedup();
         let mut checking_accounts: Vec<AccountKey> = self.checking_accounts.iter().cloned().collect();
@@ -98,18 +98,6 @@ impl PostsMonitor {
         self.emit_changed(&ids);
     }
 
-    /// Checks every enabled account of the site once, in turn, outside the website's queue.
-    pub(super) fn start_check(&mut self, site: PostSite) {
-        self.checking.insert(site.id);
-        let known: HashSet<String> = self.posts.iter().map(|p| p.id.clone()).collect();
-        let (no_video, tx) = (self.no_video.clone(), self.tx.clone());
-        tokio::spawn(async move {
-            let report = runner::check_cycle(vec![site], known, no_video, &tx).await;
-            let _ = tx.send(PostsMsg::Checked(report));
-        });
-        self.emit_status();
-    }
-
     /// Starts the account's scheduled check, which waits for its website's turn before it runs.
     pub(super) fn start_scheduled_check(&mut self, site_id: SiteId, name: &str) {
         let Some(mut site) = self.cfg.site(site_id).cloned() else { return };
@@ -126,8 +114,7 @@ impl PostsMonitor {
         let (no_video, tx) = (self.no_video.clone(), self.tx.clone());
         tokio::spawn(async move {
             let turn = crate::checkqueue::acquire(&queue_key, priority, interval, group, on_wait).await;
-            let mut report = runner::check_cycle(vec![site], known, no_video, &tx).await;
-            report.site_ids.clear();
+            let report = runner::check_cycle(vec![site], known, no_video, &tx).await;
             let _ = tx.send(PostsMsg::Checked(report));
             drop(turn);
         });
@@ -145,7 +132,7 @@ impl PostsMonitor {
     pub(super) fn check_account_now(&mut self, site_id: SiteId, name: &str) {
         let key = (site_id, name.to_string());
         let eligible = self.cfg.site(site_id).is_some_and(|s| !s.is_disabled() && s.accounts.iter().any(|a| a.enabled && a.name == name));
-        if !eligible || self.checking.contains(&site_id) || self.checking_accounts.contains(&key) {
+        if !eligible || self.checking_accounts.contains(&key) {
             return;
         }
         self.manual.insert(key);
@@ -183,8 +170,7 @@ impl PostsMonitor {
         let known: HashSet<String> = self.posts.iter().map(|p| p.id.clone()).collect();
         let (no_video, tx) = (self.no_video.clone(), self.tx.clone());
         tokio::spawn(async move {
-            let mut report = runner::check_cycle(vec![site], known, no_video, &tx).await;
-            report.site_ids.clear();
+            let report = runner::check_cycle(vec![site], known, no_video, &tx).await;
             let _ = tx.send(PostsMsg::Checked(report));
         });
         true
@@ -195,21 +181,15 @@ impl PostsMonitor {
         let now = Instant::now();
         let mut changed: Vec<String> = Vec::new();
         self.checking_accounts.retain(|(sid, n)| !report.accounts.iter().any(|a| a.site_id == *sid && a.name == *n));
-        let round = !report.site_ids.is_empty();
-        for sid in &report.site_ids {
-            self.checking.remove(sid);
-        }
         for a in &report.accounts {
             let key = (a.site_id, a.name.clone());
             self.waiting.remove(&key);
             let scheduled = self.in_flight.remove(&key);
             if scheduled {
                 self.started.insert(key.clone());
-            }
-            if scheduled || round {
                 self.reschedule(&key, now);
             }
-            if !round && self.account_running.get(&a.site_id) == Some(&a.name) {
+            if self.account_running.get(&a.site_id) == Some(&a.name) {
                 self.account_running.remove(&a.site_id);
             }
         }

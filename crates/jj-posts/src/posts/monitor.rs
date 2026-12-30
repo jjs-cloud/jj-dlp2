@@ -38,8 +38,6 @@ pub struct PostsMonitor {
     global_players: Players,
     /// New accounts start with stdout and stderr logging on.
     log_new: bool,
-    /// Sites whose check-all-now round is running.
-    checking: HashSet<SiteId>,
     /// When each account is next due; a missing account is due at once.
     next_check: HashMap<AccountKey, Instant>,
     /// Accounts whose scheduled check is waiting for its website's turn or running.
@@ -93,7 +91,6 @@ impl PostsMonitor {
             global_notify: GlobalNotify::default(),
             global_players: Players::default(),
             log_new: false,
-            checking: HashSet::new(),
             errors: HashMap::new(),
             no_video: HashSet::new(),
             plugin_states: Default::default(),
@@ -243,7 +240,7 @@ impl PostsMonitor {
             .cfg
             .sites
             .iter()
-            .filter(|s| Self::active(s) && !self.checking.contains(&s.id))
+            .filter(|s| Self::active(s))
             .flat_map(|s| s.accounts.iter().filter(|a| a.enabled).map(move |a| (s.id, a.name.clone())))
             .filter(|key| !self.in_flight.contains(key) && !self.checking_accounts.contains(key) && self.next_check.get(key).is_none_or(|t| now >= *t))
             .collect();

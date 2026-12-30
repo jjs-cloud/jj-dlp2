@@ -105,7 +105,6 @@ impl AccountReport {
 
 #[derive(Debug, Clone)]
 pub struct CycleReport {
-    pub site_ids: Vec<SiteId>,
     pub accounts: Vec<AccountReport>,
 }
 
@@ -231,7 +230,7 @@ pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_vi
             accounts.push(report);
         }
     }
-    CycleReport { site_ids: sites.iter().map(|s| s.id).collect(), accounts }
+    CycleReport { accounts }
 }
 
 /// A plugin's state from a run's stderr; `Absent` only when `absent_counts` says the run should have used it.
