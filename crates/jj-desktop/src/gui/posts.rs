@@ -9,7 +9,7 @@ use crate::policy::PolicyCommand;
 use iced::widget::scrollable::AbsoluteOffset;
 use iced::widget::text_editor::{Action, Content, Edit};
 use iced::Task;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 /// Cards shown before "Show more" is pressed, and added by each press.
@@ -335,6 +335,8 @@ pub struct PostsState {
     pub board: PostsBoard,
     pub section: Section,
     pub account: Option<AccountKey>,
+    /// Sites collapsed in the sidebar; not saved, so every launch starts expanded.
+    pub collapsed: HashSet<SiteId>,
     pub search: String,
     pub shown: usize,
     pub drafts: HashMap<SiteId, SiteDraft>,
@@ -361,6 +363,7 @@ impl PostsState {
             board: PostsBoard::default(),
             section: Section::Unviewed,
             account: None,
+            collapsed: HashSet::new(),
             search: String::new(),
             shown: PAGE,
             drafts: HashMap::new(),
@@ -472,6 +475,21 @@ impl PostsState {
         picked.or_else(|| opts.iter().find(|o| matches!(o.target, AddTarget::Site(_)))).cloned()
     }
 
+    /// The sites listed in the sidebar: those with accounts.
+    fn listed_sites(&self) -> impl Iterator<Item = &PostSite> {
+        self.board.cfg.sites.iter().filter(|s| !s.accounts.is_empty())
+    }
+
+    /// True when some listed site is collapsed.
+    pub fn any_collapsed(&self) -> bool {
+        self.listed_sites().any(|s| self.collapsed.contains(&s.id))
+    }
+
+    /// True when some listed site is expanded.
+    pub fn any_expanded(&self) -> bool {
+        self.listed_sites().any(|s| !self.collapsed.contains(&s.id))
+    }
+
     /// The site's check countdown for the sidebar: paused, checking or seconds left.
     pub fn site_countdown(&self, site: &PostSite) -> Option<String> {
         if site.paused {
@@ -539,6 +557,7 @@ impl PostsState {
             self.drafts.entry(site.id).or_insert_with(|| SiteDraft::from_site(site));
         }
         self.drafts.retain(|id, _| *id == NEW_SITE || cfg.site(*id).is_some());
+        self.collapsed.retain(|id| cfg.site(*id).is_some());
         self.account_drafts.retain(|(sid, name), _| cfg.site(*sid).is_some_and(|s| s.accounts.iter().any(|a| a.name == *name)));
     }
 }
@@ -595,7 +614,10 @@ pub enum PostsMsg {
     FilterFromCard(AccountKey),
     Search(String),
     ShowMore,
-    CheckNow,
+    /// Expands or collapses a site in the sidebar.
+    ToggleSite(SiteId),
+    ExpandAll,
+    CollapseAll,
     Paused(bool),
     Play(String),
     OpenPage(String),
@@ -681,7 +703,16 @@ impl PostsState {
                 self.reset_view();
             }
             PostsMsg::ShowMore => self.shown += PAGE,
-            PostsMsg::CheckNow => send(PostsCommand::CheckNow),
+            PostsMsg::ToggleSite(id) => {
+                if !self.collapsed.remove(&id) {
+                    self.collapsed.insert(id);
+                }
+            }
+            PostsMsg::ExpandAll => self.collapsed.clear(),
+            PostsMsg::CollapseAll => {
+                let ids: Vec<SiteId> = self.listed_sites().map(|s| s.id).collect();
+                self.collapsed.extend(ids);
+            }
             PostsMsg::Paused(v) => {
                 for d in self.drafts.values_mut() {
                     d.paused = v;
@@ -1026,6 +1057,21 @@ mod tests {
         let mut st = PostsState::new();
         let reply = st.update(PostsMsg::AddAccount, &settings);
         assert!(reply.commands.is_empty());
+    }
+
+    #[test]
+    fn sites_collapse_and_expand() {
+        let settings = crate::settings::default_settings();
+        let mut st = PostsState::new();
+        let account = Account { name: "a".into(), url: String::new(), enabled: true, baselined: false, log_stdout: false, log_stderr: false, channel_id: None, latest_id: None, priority: CheckPriority::Normal, tikwm: None };
+        st.board.cfg.sites = vec![PostSite { id: 1, accounts: vec![account], ..Default::default() }, PostSite { id: 2, ..Default::default() }];
+        assert!(st.any_expanded() && !st.any_collapsed());
+        let _ = st.update(PostsMsg::ToggleSite(1), &settings);
+        assert!(st.any_collapsed() && !st.any_expanded());
+        let _ = st.update(PostsMsg::ExpandAll, &settings);
+        assert!(st.collapsed.is_empty());
+        let _ = st.update(PostsMsg::CollapseAll, &settings);
+        assert!(st.collapsed.contains(&1) && !st.collapsed.contains(&2));
     }
 
     #[test]

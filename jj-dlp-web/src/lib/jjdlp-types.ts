@@ -107,7 +107,6 @@ export interface ConnectionSettings {
 }
 
 export type PostsActionPayload =
-  | { action: 'check_now' }
   | { action: 'set_paused'; paused: boolean }
   | { action: 'check_account'; site_id: number; name: string }
   | { action: 'add_account'; site_id?: number; preset?: string; input: string }

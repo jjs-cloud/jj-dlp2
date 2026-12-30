@@ -212,10 +212,6 @@ pub(super) fn posts_action(ctx: &Ctx, payload: &Value, ip: &str) -> Result<Strin
         ctx.shared.lock().posts.posts.iter().find(|p| p.id == id).map_or_else(|| id.clone(), Post::log_label)
     });
     let message = match action {
-        "check_now" => {
-            ctx.client.send(PolicyCommand::Posts(PostsCommand::CheckNow));
-            "Checking all active accounts".to_string()
-        }
         "set_paused" => {
             let paused = payload.get("paused").and_then(Value::as_bool).ok_or_else(|| bad(400, "missing paused flag"))?;
             ctx.client.send(PolicyCommand::Posts(PostsCommand::SetPaused(paused)));

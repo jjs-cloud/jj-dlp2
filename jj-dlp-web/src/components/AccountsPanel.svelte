@@ -1,5 +1,30 @@
+<script module lang="ts">
+  const COLLAPSED_KEY = 'jjdlp_web_collapsed_sites';
+
+  function readCollapsed(): Set<number> {
+    try {
+      return new Set<number>(JSON.parse(window.sessionStorage.getItem(COLLAPSED_KEY) ?? '[]'));
+    } catch {
+      return new Set();
+    }
+  }
+
+  // Kept while the browser tab is open, so it outlives this panel and a reload. A new session starts expanded.
+  let collapsed = $state.raw(readCollapsed());
+
+  function setCollapsed(next: Set<number>) {
+    collapsed = next;
+    try {
+      window.sessionStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
+    } catch {
+      // Storage can be unavailable; the state then lasts until the page is closed.
+    }
+  }
+</script>
+
 <script lang="ts">
   import AlertTriangle from '@lucide/svelte/icons/triangle-alert';
+  import Minus from '@lucide/svelte/icons/minus';
   import Pause from '@lucide/svelte/icons/pause';
   import Play from '@lucide/svelte/icons/play';
   import Plus from '@lucide/svelte/icons/plus';
@@ -61,6 +86,15 @@
     }
     return map;
   });
+
+  const anyCollapsed = $derived(status.sites.some((s) => collapsed.has(s.id)));
+  const anyExpanded = $derived(status.sites.some((s) => !collapsed.has(s.id)));
+
+  function toggleSite(id: number) {
+    const next = new Set(collapsed);
+    if (!next.delete(id)) next.add(id);
+    setCollapsed(next);
+  }
 
   const dismissedCount = $derived((status.dismissed ?? []).reduce((n, d) => n + d.count, 0));
   const totalCount = $derived(status.posts.filter((p) => inSection(p, counted)).length);
@@ -150,9 +184,11 @@
 
   <!-- Global Controls -->
   <div class="flex flex-wrap items-center gap-2">
-    <button type="button" onclick={() => onAction({ action: 'check_now' })} disabled={busyKey === 'check_now'} class={[globalBtn, 'disabled:opacity-50']}>
-      <RefreshCw class={['h-4 w-4', busyKey === 'check_now' && 'animate-spin']} />
-      Check all now
+    <button type="button" onclick={() => setCollapsed(new Set())} disabled={!anyCollapsed} class={[globalBtn, 'disabled:opacity-50']}>
+      Expand all
+    </button>
+    <button type="button" onclick={() => setCollapsed(new Set(status.sites.map((s) => s.id)))} disabled={!anyExpanded} class={[globalBtn, 'disabled:opacity-50']}>
+      Collapse all
     </button>
     <button type="button" onclick={() => onAction({ action: 'set_paused', paused: !status.all_paused })} class={globalBtn}>
       {#if status.all_paused}<Play class="h-4 w-4 text-[var(--jj-live)]" />{:else}<Pause class="h-4 w-4 text-[var(--jj-warn)]" />{/if}
@@ -181,12 +217,21 @@
 
     {#each status.sites as site (site.id)}
       <div class="border-t border-[var(--jj-border)]">
-        <div class="flex items-center justify-between bg-[var(--jj-bg)]/40 px-3.5 py-2 text-xs text-[var(--jj-muted)]">
-          <span class="font-medium text-[var(--jj-text)]">{site.name}</span>
+        {const siteOpen = $derived(!collapsed.has(site.id))}
+        <button
+          type="button"
+          onclick={() => toggleSite(site.id)}
+          aria-expanded={siteOpen}
+          class="flex min-h-[44px] w-full items-center gap-2 bg-[var(--jj-bg)]/40 px-3.5 text-left text-xs text-[var(--jj-muted)] hover:bg-[var(--jj-surface-hi)]"
+        >
+          {#if siteOpen}<Minus class="h-4 w-4 shrink-0" />{:else}<Plus class="h-4 w-4 shrink-0" />{/if}
+          <span class="min-w-0 flex-1 truncate font-medium text-[var(--jj-text)]">{site.name}</span>
           <span class="font-mono tabular-nums">{formatCountdown(site.next_check_at, site.paused, site.checking, secondClock.now)}</span>
-        </div>
+        </button>
 
-        {#if site.accounts.length === 0}
+        {#if !siteOpen}
+          <!-- Collapsed: only the heading shows. -->
+        {:else if site.accounts.length === 0}
           <p class="px-3.5 py-3 text-xs text-[var(--jj-muted)]">No accounts on {site.name}.</p>
         {:else}
           <div class="divide-y divide-[var(--jj-border)]/70">

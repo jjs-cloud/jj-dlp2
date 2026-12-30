@@ -295,13 +295,6 @@ impl PostsMonitor {
     /// Applies a command from a front end.
     pub fn handle(&mut self, cmd: PostsCommand) {
         match cmd {
-            PostsCommand::CheckNow => {
-                let sites: Vec<PostSite> = self.cfg.sites.iter().filter(|s| Self::active(s) && !self.checking.contains(&s.id)).cloned().collect();
-                for site in sites {
-                    self.start_check(site);
-                }
-                self.emit_status();
-            }
             PostsCommand::SetAccountSettings { site_id, name, priority, tikwm } => self.set_account_settings(site_id, &name, priority, tikwm),
             PostsCommand::SetPaused(paused) => {
                 for site in &mut self.cfg.sites {

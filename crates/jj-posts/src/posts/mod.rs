@@ -26,8 +26,6 @@ use runner::{CycleReport, DownloadOutcome};
 /// What a front end can ask the Posts monitor to do.
 #[derive(Debug, Clone)]
 pub enum PostsCommand {
-    /// Checks every active site now, outside the check queue.
-    CheckNow,
     /// Pauses or resumes every site.
     SetPaused(bool),
     /// Opens the downloaded file, else the stream or the post page.

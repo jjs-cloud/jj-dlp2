@@ -160,9 +160,34 @@ fn refresh_btn<'a>(s: Skin, key: AccountKey, enabled: bool) -> Element<'a, Msg> 
         .into()
 }
 
-fn card_btn<'a>(s: Skin, label: &'static str, msg: PostsMsg, kind: BtnKind) -> Element<'a, Msg> {
+/// A site's heading in the sidebar; clicking anywhere on it expands or collapses the site.
+fn site_header<'a>(s: Skin, title: String, collapsed: bool, msg: PostsMsg) -> Element<'a, Msg> {
+    button(
+        row![
+            container(muted(&s, if collapsed { "+" } else { "−" }).size(13)).width(10.0),
+            muted(&s, title).size(11).width(Length::Fill),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center),
+    )
+    .on_press(send(msg))
+    .padding([3.0, 4.0])
+    .width(Length::Fill)
+    .style(move |_, status| {
+        let hot = matches!(status, button::Status::Hovered | button::Status::Pressed);
+        button::Style {
+            background: hot.then(|| Background::Color(Color { a: 0.08, ..s.text })),
+            text_color: s.muted,
+            border: Border { radius: 6.0.into(), ..Default::default() },
+            ..Default::default()
+        }
+    })
+    .into()
+}
+
+fn card_btn<'a>(s: Skin, label: &'static str, msg: impl Into<Option<PostsMsg>>, kind: BtnKind) -> Element<'a, Msg> {
     button(btn_label(&s, label).size(11).width(Length::Fill).align_x(Alignment::Center))
-        .on_press(send(msg))
+        .on_press_maybe(msg.into().map(send))
         .padding([4.0, 2.0])
         .width(Length::Fill)
         .style(skin::btn(s, kind))
@@ -197,13 +222,20 @@ impl App {
         nav = nav.push(Space::new().height(8)).push(self.section_title(s, "ACCOUNTS"));
         nav = nav.push(nav_item(s, "All accounts".into(), p.count(counted, None), acct.is_none(), None, None, PostsMsg::SetAccount(None)));
         for site in &p.board.cfg.sites {
+            let collapsed = p.collapsed.contains(&site.id);
             if !site.accounts.is_empty() {
                 let name = clip(&site.name, 16);
                 let title = match p.site_countdown(site) {
                     Some(c) => format!("{name} • {c}"),
                     None => name,
                 };
-                nav = nav.push(muted(&s, title).size(11));
+                // A collapsed site shows the warning its hidden accounts would show.
+                let hidden_error = collapsed && site.accounts.iter().any(|a| p.board.errors.contains_key(&(site.id, a.name.clone())));
+                let title = if hidden_error { format!("⚠ {title}") } else { title };
+                nav = nav.push(site_header(s, title, collapsed, PostsMsg::ToggleSite(site.id)));
+            }
+            if collapsed {
+                continue;
             }
             for a in &site.accounts {
                 let key = (site.id, a.name.clone());
@@ -221,12 +253,13 @@ impl App {
         }
         let controls = column![
             row![
-                card_btn(s, "Check all now", PostsMsg::CheckNow, BtnKind::Ghost),
-                card_btn(s, if p.all_paused() { "Resume all" } else { "Pause all" }, PostsMsg::Paused(!p.all_paused()), BtnKind::Ghost),
+                card_btn(s, "Expand all", p.any_collapsed().then_some(PostsMsg::ExpandAll), BtnKind::Ghost),
+                card_btn(s, "Collapse all", p.any_expanded().then_some(PostsMsg::CollapseAll), BtnKind::Ghost),
             ]
             .spacing(6),
+            card_btn(s, if p.all_paused() { "Resume all" } else { "Pause all" }, PostsMsg::Paused(!p.all_paused()), BtnKind::Ghost),
         ]
-        .spacing(4);
+        .spacing(6);
         let mut bottom = Column::new().spacing(10);
         if let Some((sid, name)) = &p.account {
             bottom = bottom.push(
