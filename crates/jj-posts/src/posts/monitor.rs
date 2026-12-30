@@ -287,6 +287,7 @@ impl PostsMonitor {
                 self.log(format!("Posts: stream link failed: {e}"));
             }
             PostsMsg::Notified(lines) => lines.into_iter().for_each(|l| self.log(l)),
+            PostsMsg::NotificationClicked => (self.out)(PostsOutput::NotificationClicked),
             PostsMsg::ChannelResolved { site_id, user, profile, result } => self.on_channel_resolved(site_id, &user, &profile, result),
         }
         self.tick();

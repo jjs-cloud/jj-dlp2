@@ -166,6 +166,15 @@ pub enum PolicyEvent {
     Posts(posts::PostsEvent),
     /// What the web UI server is doing; sent when it changes.
     Web(WebStatus),
+    /// A desktop notification was clicked; `None` for one that points to no page.
+    NotificationClicked(Option<NotificationPage>),
+}
+
+/// The page a desktop notification is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotificationPage {
+    Livestreams,
+    Posts,
 }
 
 /// Updater state changes reported to front ends.
@@ -293,6 +302,7 @@ impl Policy {
             let _ = out.send(match o {
                 posts::PostsOutput::Event(e) => PolicyEvent::Posts(e),
                 posts::PostsOutput::Log(line) => PolicyEvent::Log(line),
+                posts::PostsOutput::NotificationClicked => PolicyEvent::NotificationClicked(Some(NotificationPage::Posts)),
             });
         });
         let mut posts = posts::PostsMonitor::new(sink, posts_tx, settings.default_output_dir.clone());

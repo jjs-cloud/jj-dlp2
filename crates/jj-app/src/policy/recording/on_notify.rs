@@ -53,11 +53,11 @@ impl Recording {
         self.notifier.gate.mark_sent(st.id, kind, now);
         let msg = notifier::message(kind, st, site, restarts, live, evicted);
         let folder = self.recording_dir(st.id);
-        self.dispatch_notification(msg, targets, false, Some(folder));
+        self.dispatch_notification(msg, targets, false, Some(folder), Some(NotificationPage::Livestreams));
     }
 
-    /// Delivers a notification on a blocking thread, adding the free space of `folder`, and logs any failure.
-    pub(in crate::policy) fn dispatch_notification(&self, msg: Message, targets: Targets, test: bool, folder: Option<PathBuf>) {
+    /// Delivers a notification on a blocking thread, adding the free space of `folder`, and logs any failure. Clicking it on the desktop reports `page`.
+    pub(in crate::policy) fn dispatch_notification(&self, msg: Message, targets: Targets, test: bool, folder: Option<PathBuf>, page: Option<NotificationPage>) {
         if cfg!(test) {
             return;
         }
@@ -67,7 +67,11 @@ impl Recording {
                 Some(folder) => notify::with_disk_space(msg, &folder),
                 None => msg,
             };
-            for line in notify::deliver(&msg, &targets, test) {
+            let clicks = events.clone();
+            let on_click = move || {
+                let _ = clicks.send(PolicyEvent::NotificationClicked(page));
+            };
+            for line in notify::deliver(&msg, &targets, test, on_click) {
                 uilog::append(&line);
                 let _ = events.send(PolicyEvent::Log(line));
             }

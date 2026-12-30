@@ -62,8 +62,26 @@ impl App {
             | PolicyEvent::Resolution(..)
             | PolicyEvent::Restarts(_)
             | PolicyEvent::Stalls(_)
-            | PolicyEvent::Warnings(_) => {}
+            | PolicyEvent::Warnings(_)
+            // Returns a task, so `update` handles it.
+            | PolicyEvent::NotificationClicked(_) => {}
         }
+    }
+
+    /// Brings the window to the front, on the page the clicked notification is about.
+    pub(super) fn on_notification_click(&mut self, page: Option<NotificationPage>) -> Task<Msg> {
+        let tab = page.map(|page| match page {
+            NotificationPage::Livestreams => Tab::Livestreams,
+            NotificationPage::Posts => Tab::Posts,
+        });
+        // Going through `SetTab` does the usual cleanup; the tab already shown is left as it is.
+        let switch = match tab {
+            Some(tab) if tab != self.tab => self.update_inner(Msg::SetTab(tab)),
+            _ => Task::none(),
+        };
+        // Restored first, as a minimized window cannot take focus.
+        let show = window::latest().and_then(|id| window::minimize(id, false).chain(window::gain_focus(id)));
+        Task::batch([switch, show])
     }
 
     pub(super) fn on_update_event(&mut self, ev: UpdateEvent) {

@@ -314,8 +314,12 @@ impl PostsMonitor {
         let msg = crate::posts::new_posts_message(account, added);
         let folder = site.output_folder(&self.global_dir);
         let tx = self.tx.clone();
+        let clicks = self.tx.clone();
+        let on_click = move || {
+            let _ = clicks.send(PostsMsg::NotificationClicked);
+        };
         tokio::spawn(async move {
-            let _ = tx.send(PostsMsg::Notified(runner::send_notification(msg, targets, folder).await));
+            let _ = tx.send(PostsMsg::Notified(runner::send_notification(msg, targets, folder, on_click).await));
         });
     }
 }

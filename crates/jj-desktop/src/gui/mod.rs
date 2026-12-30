@@ -51,7 +51,7 @@ use chrono::{Local, NaiveDate, NaiveDateTime, NaiveTime};
 use crate::disks;
 use crate::notify::{self, Targets};
 use crate::policy::update::UpdateConfig;
-use crate::policy::{Board, PolicyClient, PolicyCommand, PolicyEvent, RecordingFile, UpdateEvent, WarningChip};
+use crate::policy::{Board, NotificationPage, PolicyClient, PolicyCommand, PolicyEvent, RecordingFile, UpdateEvent, WarningChip};
 use crate::sites::{new_site, preset_for_name, Preset, DEFAULT_SITE_COLOR};
 use iced::futures::{SinkExt, Stream};
 use iced::{window, Point, Size, Subscription, Task, Theme};

@@ -16,6 +16,8 @@ JSON files in the config folder.
 | `recorders.json` | `engine::pidfile` | Running recorder processes |
 | `changelog_seen.json`, `session.json`, `web_next_sessions.json` | `changelog`, `crash`, `web` | Small runtime records |
 
+Outside these, Windows toasts use `toast_icon.png` in the config folder and the registry key `HKCU\Software\Classes\AppUserModelId\jj-dlp`, both written by `notify`.
+
 ## Changing stored data
 
 - A new field takes `#[serde(default)]`.

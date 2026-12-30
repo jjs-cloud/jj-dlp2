@@ -376,8 +376,8 @@ pub fn play_stream(player: &str, url: &str, id: &str) -> Result<(), String> {
 }
 
 /// Sends a notification with the free space of `folder` off the async threads and returns the log lines for failures.
-pub async fn send_notification(msg: notify::Message, targets: notify::Targets, folder: PathBuf) -> Vec<String> {
-    tokio::task::spawn_blocking(move || notify::deliver(&notify::with_disk_space(msg, &folder), &targets, false))
+pub async fn send_notification(msg: notify::Message, targets: notify::Targets, folder: PathBuf, on_click: impl Fn() + Send + 'static) -> Vec<String> {
+    tokio::task::spawn_blocking(move || notify::deliver(&notify::with_disk_space(msg, &folder), &targets, false, on_click))
         .await
         .unwrap_or_default()
 }

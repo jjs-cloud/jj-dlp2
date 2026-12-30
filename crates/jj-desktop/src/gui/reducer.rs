@@ -35,11 +35,19 @@ impl App {
                 for _ in &events {
                     crate::perf::count("gui.policy_events");
                 }
+                let mut clicked = None;
                 for ev in events {
                     if matches!(ev, PolicyEvent::Update(UpdateEvent::Restarting)) {
                         return iced::exit();
                     }
+                    if let PolicyEvent::NotificationClicked(page) = ev {
+                        clicked = Some(page);
+                    }
                     self.on_event(ev);
+                }
+                // Acted on after the batch, so the page shows what arrived with the click.
+                if let Some(page) = clicked {
+                    return self.on_notification_click(page);
                 }
             }
             Msg::Anim(_) => {

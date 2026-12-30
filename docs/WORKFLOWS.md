@@ -10,6 +10,8 @@
 6. The front ends take in the events through `policy::Board`.
 7. Shutdown: `policy` stops preparing recordings and the engine stops recorders gracefully.
 
+A clicked desktop notification (Windows) comes back as `PolicyEvent::NotificationClicked`, and the GUI focuses its window and opens the page. Posts clicks travel through `PostsMsg` and the `PostsSink`.
+
 ## Posts download
 
 1. `posts::monitor` schedules account checks through `checkqueue`, which shares each website's turn with livestream checks.

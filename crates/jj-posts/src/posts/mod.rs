@@ -130,6 +130,8 @@ pub enum PostsOutput {
     Event(PostsEvent),
     /// A line for the application log; it is already saved to the UI log.
     Log(String),
+    /// A desktop notification about new posts was clicked.
+    NotificationClicked,
 }
 
 /// Where the Posts monitor sends its output.
@@ -147,6 +149,7 @@ pub enum PostsMsg {
     FilesSynced(Vec<(String, String)>),
     Stream { id: String, result: Result<String, String> },
     Notified(Vec<String>),
+    NotificationClicked,
     ChannelResolved { site_id: SiteId, user: String, profile: String, result: Result<String, String> },
 }
 

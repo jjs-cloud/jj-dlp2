@@ -171,7 +171,7 @@ impl Policy {
                     click: None,
                 };
                 self.log(format!("sending test notification for {site_name}"));
-                self.rec.dispatch_notification(msg, targets, true, Some(folder));
+                self.rec.dispatch_notification(msg, targets, true, Some(folder), None);
             }
             PolicyCommand::Recheck => self.rec.engine.send(Command::Recheck),
             PolicyCommand::ClearWarnings => {

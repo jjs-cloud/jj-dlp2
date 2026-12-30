@@ -210,6 +210,7 @@ Where a lower layer needs something from a higher one, the higher one supplies i
 | Need | Supplied as | By |
 | --- | --- | --- |
 | Tools the Posts sites need, for the engine's setup checks | `api::ToolNeedsSource`, `Command::ToolNeedsChanged` | `posts::tool_needs_from_disk`, `posts::tool_needs` |
+| What a click on a desktop notification does | argument of `notify::deliver` | `policy`, `posts` |
 | Somewhere for the Posts monitor to report | `posts::PostsSink` | `policy` |
 | A web server for the policy layer to drive | `policy::WebHost` | `web::host`, from `main.rs` |
 | Log lines from the startup config resets | argument of `policy::start` | `main.rs` |
@@ -231,5 +232,6 @@ State that belongs to a component is a field of it. A `static` is used only wher
 | `experimental`, `disks`, `notify` | Launch flag, space limits, log-once flag | Read from anywhere |
 | `checkqueue`, `engine/rates.rs` | Per-website turns and request counts | Livestreams and Posts must share them |
 | `filemgr/owners.rs` | Cache of `file_owners.json` | Two caches would overwrite each other |
+| `notify.rs` | The registered toast app id (Windows) | The registry entry is written once per process |
 | `posts/runner.rs` | Log notes from background downloads | A mailbox the monitor empties |
 | `watcher.rs`, `gui` image handles | Signal flag, decoded image cache | Reached from a signal handler or the view functions |

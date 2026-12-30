@@ -135,10 +135,11 @@ pub fn with_disk_space(mut msg: Message, folder: &std::path::Path) -> Message {
 }
 
 /// Sends a message to every target and returns the log lines for failures; blocks, so call it off the async threads.
-pub fn deliver(msg: &Message, targets: &Targets, always_log_missing: bool) -> Vec<String> {
+/// `on_click` runs, on a system thread, when the desktop notification is clicked (Windows only).
+pub fn deliver(msg: &Message, targets: &Targets, always_log_missing: bool, on_click: impl Fn() + Send + 'static) -> Vec<String> {
     let mut logs = Vec::new();
     if let Some(secs) = targets.desktop_timeout_secs {
-        if let Err(e) = desktop(msg, secs, always_log_missing) {
+        if let Err(e) = desktop(msg, secs, always_log_missing, on_click) {
             logs.extend(e);
         }
     }
@@ -159,22 +160,81 @@ fn ntfy(msg: &Message, topic: &str) -> Result<(), String> {
     ureq::post(NTFY_URL).timeout(NTFY_TIMEOUT).send_json(body).map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// The id toasts are sent under, which gives them the app's own name and icon.
+#[cfg(windows)]
+const APP_ID: &str = "jj-dlp";
+
+/// The toast icon, written to the config folder because Windows reads it from a file.
+#[cfg(windows)]
+const TOAST_ICON: &[u8] = include_bytes!("../../../assets/icon_128.png");
+
 /// Shows a Windows toast; the timeout picks the nearer of the short and long toast durations.
 #[cfg(windows)]
-fn desktop(msg: &Message, timeout_secs: u64, _always_log_missing: bool) -> Result<(), Vec<String>> {
+fn desktop(msg: &Message, timeout_secs: u64, _always_log_missing: bool, on_click: impl Fn() + Send + 'static) -> Result<(), Vec<String>> {
     use tauri_winrt_notification::{Duration as ToastDuration, Toast};
     let duration = if timeout_secs < 16 { ToastDuration::Short } else { ToastDuration::Long };
-    Toast::new(Toast::POWERSHELL_APP_ID)
+    let mut logs = Vec::new();
+    let shown = Toast::new(app_id(&mut logs))
         .title(&msg.title)
         .text1(&msg.body)
         .duration(duration)
-        .show()
-        .map_err(|e| vec![format!("desktop notification failed: {e}")])
+        .on_activated(move |_| {
+            on_click();
+            Ok(())
+        })
+        .show();
+    if let Err(e) = shown {
+        logs.push(format!("desktop notification failed: {e}"));
+    }
+    if logs.is_empty() { Ok(()) } else { Err(logs) }
+}
+
+/// Registers `APP_ID` on first use; PowerShell's id stands in when that fails, so toasts still show.
+#[cfg(windows)]
+fn app_id(logs: &mut Vec<String>) -> &'static str {
+    static ID: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
+    ID.get_or_init(|| match register_app_id() {
+        Ok(()) => APP_ID,
+        Err(e) => {
+            logs.push(format!("could not register jj-dlp for notifications, showing them as PowerShell: {e}"));
+            tauri_winrt_notification::Toast::POWERSHELL_APP_ID
+        }
+    })
+}
+
+/// Writes the display name and icon of `APP_ID` under the current user's registry classes.
+#[cfg(windows)]
+fn register_app_id() -> std::io::Result<()> {
+    use windows_sys::Win32::System::Registry::{RegSetKeyValueW, HKEY_CURRENT_USER, REG_SZ};
+
+    let dir = super::settings::config_dir();
+    std::fs::create_dir_all(&dir)?;
+    let icon = std::path::absolute(dir.join("toast_icon.png"))?;
+    if std::fs::read(&icon).ok().as_deref() != Some(TOAST_ICON) {
+        std::fs::write(&icon, TOAST_ICON)?;
+    }
+
+    let wide = |s: &std::ffi::OsStr| {
+        use std::os::windows::ffi::OsStrExt;
+        s.encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>()
+    };
+    let key = wide(format!("Software\\Classes\\AppUserModelId\\{APP_ID}").as_ref());
+    for (name, value) in [("DisplayName", std::ffi::OsStr::new("jj-dlp")), ("IconUri", icon.as_os_str())] {
+        let (name, value) = (wide(name.as_ref()), wide(value));
+        // SAFETY: every string is nul-terminated and outlives the call, and the length is that of `value` in bytes.
+        let status = unsafe {
+            RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), REG_SZ, value.as_ptr().cast(), (value.len() * 2) as u32)
+        };
+        if status != 0 {
+            return Err(std::io::Error::from_raw_os_error(status as i32));
+        }
+    }
+    Ok(())
 }
 
 /// Runs `notify-send`; a missing program is logged once per session unless `always_log_missing`.
 #[cfg(target_os = "linux")]
-fn desktop(msg: &Message, timeout_secs: u64, always_log_missing: bool) -> Result<(), Vec<String>> {
+fn desktop(msg: &Message, timeout_secs: u64, always_log_missing: bool, _on_click: impl Fn() + Send + 'static) -> Result<(), Vec<String>> {
     use std::sync::atomic::{AtomicBool, Ordering};
     static MISSING_LOGGED: AtomicBool = AtomicBool::new(false);
     let result = std::process::Command::new("notify-send")
@@ -201,7 +261,7 @@ fn desktop(msg: &Message, timeout_secs: u64, always_log_missing: bool) -> Result
 
 /// Desktop notifications are only available on Windows and Linux.
 #[cfg(not(any(windows, target_os = "linux")))]
-fn desktop(_msg: &Message, _timeout_secs: u64, _always_log_missing: bool) -> Result<(), Vec<String>> {
+fn desktop(_msg: &Message, _timeout_secs: u64, _always_log_missing: bool, _on_click: impl Fn() + Send + 'static) -> Result<(), Vec<String>> {
     Ok(())
 }
 

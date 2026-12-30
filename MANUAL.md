@@ -644,6 +644,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - Each streamer can follow the site's **Enable Notifications** switch, or turn notifications on or off for itself (see [Streamer settings](#streamer-settings))
     - Channels - **Desktop Notifications** and **Mobile Notifications (ntfy)** are turned on separately. They can only be changed while the site's **Enable Notifications** switch is on, and are shown off while it is off
         - Desktop Notifications - A native toast on Windows, and `notify-send` on Linux. macOS has no desktop notifications, so only ntfy is used there
+        - Clicking a toast (Windows only) - Restores the window if it is minimized and brings it to the front. A notification about a streamer opens the **Livestreams** tab, one about new posts opens the **Posts** tab, and a test notification leaves the tab as it is
+            - Nothing happens once jj-dlp has been closed
+            - Windows may only flash the taskbar button instead of bringing the window to the front
+        - Windows toasts are shown under the name and icon of jj-dlp. jj-dlp registers these for the current user in the registry, under `HKEY_CURRENT_USER\Software\Classes\AppUserModelId\jj-dlp`, the first time it shows a toast. If that fails, toasts are shown as Windows PowerShell and a line is written to the Log tab
         - Mobile Notifications (ntfy) - Sends the notification to the topic in **ntfy topic (example: j73hd92xl)**, so it reaches the ntfy app on your phone. The notification is sent through `ntfy.sh`. A site with a blank topic uses the global ntfy topic (see below)
         - Tapping an ntfy notification opens the streamer's stream URL
         - Nothing is sent when both channels are off, and the **Notify** switches of the site's notifications and warnings list are greyed out (see [Settings tab](#settings-tab))
@@ -2414,6 +2418,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - `*.bad` files - Copies of files that could not be loaded, such as `sites.json.bad` (see [Config problems](#config-problems))
     - `ui.log.txt` - Holds the saved history of the Log tab (see [Log tab](#log-tab))
     - `instance.lock` - Used to stop a second jj-dlp from running (see [Single instance](#single-instance))
+    - `toast_icon.png` - Windows only. The icon shown on desktop notifications, written when the first one is shown (see [Notifications](#notifications))
     - `watcher.lock` - Used to stop a second watcher from running (see [Watcher](#watcher))
     - `recorders.json` - Holds the processes of the running recorders, so recorders left running by a crash can be stopped (see [Recorder cleanup](#recorder-cleanup))
     - `crash.log` - Holds the panics that were recorded, reports of previous sessions that did not exit cleanly, and how the watcher saw jj-dlp exit (see [Crash log](#crash-log))
