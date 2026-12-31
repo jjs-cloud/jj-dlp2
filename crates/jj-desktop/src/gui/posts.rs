@@ -405,6 +405,44 @@ impl PostsState {
         v
     }
 
+    /// Whether the search box holds text.
+    pub fn searching(&self) -> bool {
+        !self.search.trim().is_empty()
+    }
+
+    /// The sidebar's sites and accounts. While searching, these are the accounts whose name matches, those with a
+    /// matching post in the current section, and the selected one; sites left without any are dropped.
+    pub fn sidebar_accounts(&self) -> Vec<(&PostSite, Vec<&Account>)> {
+        let q = self.search.trim().to_lowercase();
+        let hits: HashSet<(SiteId, String)> = self
+            .board
+            .posts
+            .iter()
+            .filter(|p| !q.is_empty() && in_section(p, self.section) && matches_query(p, &q))
+            .map(|p| (p.site_id, p.account.to_ascii_lowercase()))
+            .collect();
+        let selected = |sid: SiteId, name: &str| self.account.as_ref().is_some_and(|(s, n)| *s == sid && n.eq_ignore_ascii_case(name));
+        self.board
+            .cfg
+            .sites
+            .iter()
+            .map(|site| {
+                let accounts: Vec<&Account> = site
+                    .accounts
+                    .iter()
+                    .filter(|a| {
+                        q.is_empty()
+                            || a.name.to_lowercase().contains(&q)
+                            || hits.contains(&(site.id, a.name.to_ascii_lowercase()))
+                            || selected(site.id, &a.name)
+                    })
+                    .collect();
+                (site, accounts)
+            })
+            .filter(|(_, accounts)| !accounts.is_empty())
+            .collect()
+    }
+
     /// Posts in `section`, for the account when one is given.
     pub fn count(&self, section: Section, account: Option<(SiteId, &str)>) -> usize {
         self.board.posts
@@ -482,12 +520,12 @@ impl PostsState {
 
     /// True when some listed site is collapsed.
     pub fn any_collapsed(&self) -> bool {
-        self.listed_sites().any(|s| self.collapsed.contains(&s.id))
+        !self.searching() && self.listed_sites().any(|s| self.collapsed.contains(&s.id))
     }
 
     /// True when some listed site is expanded.
     pub fn any_expanded(&self) -> bool {
-        self.listed_sites().any(|s| !self.collapsed.contains(&s.id))
+        !self.searching() && self.listed_sites().any(|s| !self.collapsed.contains(&s.id))
     }
 
     /// The site's check countdown for the sidebar: paused, checking or seconds left.
@@ -511,10 +549,11 @@ impl PostsState {
         content.perform(action);
     }
 
-    /// Back to the Unviewed section with all accounts.
+    /// Back to the Unviewed section with all accounts and an empty search box.
     pub fn reset_filters(&mut self) {
         self.section = Section::Unviewed;
         self.account = None;
+        self.search.clear();
         self.reset_view();
     }
 
@@ -703,6 +742,8 @@ impl PostsState {
                 self.reset_view();
             }
             PostsMsg::ShowMore => self.shown += PAGE,
+            // Sites stay open during a search, so a click on a heading must not change what is collapsed.
+            PostsMsg::ToggleSite(_) if self.searching() => {}
             PostsMsg::ToggleSite(id) => {
                 if !self.collapsed.remove(&id) {
                     self.collapsed.insert(id);
@@ -1037,6 +1078,25 @@ mod tests {
     fn search_matches_title_or_account() {
         let p = Post { title: "Funny Cat".into(), account: "Emiru".into(), ..Default::default() };
         assert!(matches_query(&p, "") && matches_query(&p, "cat") && matches_query(&p, "emi") && !matches_query(&p, "dog"));
+    }
+
+    #[test]
+    fn search_narrows_the_sidebar() {
+        let account = |name: &str| Account { name: name.into(), url: String::new(), enabled: true, baselined: false, log_stdout: false, log_stderr: false, channel_id: None, latest_id: None, priority: CheckPriority::Normal, tikwm: None };
+        let mut st = PostsState::new();
+        st.board.cfg.sites = vec![PostSite { id: 1, accounts: vec![account("Emiru"), account("Other"), account("Third")], ..Default::default() }];
+        st.board.posts = vec![Post { site_id: 1, account: "other".into(), title: "Funny Cat".into(), ..Default::default() }];
+        let names = |st: &PostsState| st.sidebar_accounts().iter().flat_map(|(_, a)| a.iter().map(|a| a.name.clone())).collect::<Vec<_>>();
+        st.search = "emi".into();
+        assert_eq!(names(&st), ["Emiru"]);
+        st.search = "cat".into();
+        assert_eq!(names(&st), ["Other"]);
+        st.account = Some((1, "Third".into()));
+        assert_eq!(names(&st), ["Other", "Third"]);
+        st.section = Section::Viewed;
+        assert_eq!(names(&st), ["Third"]);
+        st.reset_filters();
+        assert_eq!(names(&st).len(), 3);
     }
 
     #[test]

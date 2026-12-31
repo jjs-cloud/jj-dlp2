@@ -12,6 +12,7 @@
   import Play from '@lucide/svelte/icons/play';
   import Plus from '@lucide/svelte/icons/plus';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import Search from '@lucide/svelte/icons/search';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import X from '@lucide/svelte/icons/x';
@@ -35,7 +36,8 @@
     section: PostSection;
     onSectionChange: (section: PostSection) => void;
     selectedAccount: { siteId: number; name: string } | null;
-    onSelectAccount: (acc: { siteId: number; name: string } | null) => void;
+    /** `search` is set when the account was listed for a post title, so Feed keeps the text. */
+    onSelectAccount: (acc: { siteId: number; name: string } | null, search?: string) => void;
     onAction: (payload: PostsActionPayload) => Promise<void>;
     busyKey: string | null;
   }
@@ -70,8 +72,46 @@
     return map;
   });
 
-  const anyCollapsed = $derived(status.sites.some((s) => collapsed.value.has(s.id)));
-  const anyExpanded = $derived(status.sites.some((s) => !collapsed.value.has(s.id)));
+  let search = $state('');
+  const query = $derived(search.trim().toLowerCase());
+
+  // Accounts with a post in this section whose title or account matches the search.
+  const postHits = $derived.by(() => {
+    const hits = new Set<string>();
+    if (!query) return hits;
+    for (const p of status.posts) {
+      if (inSection(p, section) && (p.title.toLowerCase().includes(query) || p.account.toLowerCase().includes(query))) {
+        hits.add(`${p.site_id}:${p.account.toLowerCase()}`);
+      }
+    }
+    return hits;
+  });
+
+  const nameMatches = (name: string) => name.toLowerCase().includes(query);
+
+  // While searching: the matching accounts and the selected one, without the sites left empty.
+  const listedSites = $derived.by(() => {
+    if (!query) return status.sites;
+    return status.sites
+      .map((site) => ({
+        ...site,
+        accounts: site.accounts.filter(
+          (a) =>
+            nameMatches(a.name) ||
+            postHits.has(`${site.id}:${a.name.toLowerCase()}`) ||
+            (selectedAccount?.siteId === site.id && selectedAccount.name.toLowerCase() === a.name.toLowerCase()),
+        ),
+      }))
+      .filter((site) => site.accounts.length > 0);
+  });
+
+  const anyCollapsed = $derived(!query && status.sites.some((s) => collapsed.value.has(s.id)));
+  const anyExpanded = $derived(!query && status.sites.some((s) => !collapsed.value.has(s.id)));
+
+  function chooseAccount(siteId: number, name: string, isSelected: boolean) {
+    const byTitle = query && !nameMatches(name) && postHits.has(`${siteId}:${name.toLowerCase()}`);
+    onSelectAccount(isSelected ? null : { siteId, name }, byTitle ? search : undefined);
+  }
 
   function toggleSite(id: number) {
     const next = new Set(collapsed.value);
@@ -182,6 +222,28 @@
   <!-- Library section filter -->
   <PostSectionTabs posts={status.posts} {section} account={null} onChange={onSectionChange} {dismissedCount} />
 
+  <!-- Account search -->
+  <div class="relative">
+    <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--jj-muted)]" />
+    <input
+      type="text"
+      bind:value={search}
+      placeholder="Search title or account…"
+      aria-label="Search accounts"
+      class="min-h-[44px] w-full rounded-lg border border-[var(--jj-border)] bg-[var(--jj-surface)] pl-9 {search ? 'pr-9' : 'pr-3'} text-base text-[var(--jj-text)] placeholder:text-[var(--jj-muted)]/60 focus:border-[var(--jj-accent)] focus:outline-none sm:text-sm"
+    />
+    {#if search}
+      <button
+        type="button"
+        onclick={() => (search = '')}
+        aria-label="Clear search"
+        class="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-[var(--jj-muted)] hover:text-[var(--jj-text)]"
+      >
+        <X class="h-4 w-4" />
+      </button>
+    {/if}
+  </div>
+
   <!-- All accounts filter row -->
   <div class="overflow-hidden rounded-xl border border-[var(--jj-border)] bg-[var(--jj-surface)]">
     <button
@@ -198,13 +260,14 @@
       <span class="font-mono text-xs text-[var(--jj-muted)] tabular-nums">{totalCount}</span>
     </button>
 
-    {#each status.sites as site (site.id)}
+    {#each listedSites as site (site.id)}
       <div class="border-t border-[var(--jj-border)]">
-        {const siteOpen = $derived(!collapsed.value.has(site.id))}
+        {const siteOpen = $derived(!!query || !collapsed.value.has(site.id))}
         {const hiddenError = $derived(!siteOpen && site.accounts.some((a) => a.error))}
         <button
           type="button"
           onclick={() => toggleSite(site.id)}
+          disabled={!!query}
           aria-expanded={siteOpen}
           class="flex min-h-[44px] w-full items-center gap-2 bg-[var(--jj-bg)]/40 px-3.5 text-left text-xs text-[var(--jj-muted)] hover:bg-[var(--jj-surface-hi)]"
         >
@@ -230,7 +293,7 @@
               <div class="flex items-center gap-1 px-2 py-1.5">
                 <button
                   type="button"
-                  onclick={() => onSelectAccount(isSelected ? null : { siteId: site.id, name: acct.name })}
+                  onclick={() => chooseAccount(site.id, acct.name, isSelected)}
                   class={[
                     'flex min-h-[44px] min-w-0 flex-1 items-center justify-between gap-2 rounded-lg px-2.5 text-left transition-colors',
                     isSelected ? 'bg-[var(--jj-accent)]/15 text-[var(--jj-text)]' : 'text-[var(--jj-text)] hover:bg-[var(--jj-surface-hi)]',

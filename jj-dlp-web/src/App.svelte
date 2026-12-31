@@ -60,6 +60,8 @@
   let section = $state<PostSection>('unviewed');
   let selectedAccount = $state.raw<{ siteId: number; name: string } | null>(null);
   let busyKey = $state<string | null>(null);
+  // The text Feed's search box starts with. Only an account found by a post title sets it.
+  let feedSearch = $state('');
 
   let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -95,6 +97,7 @@
   // Coming to Posts from another tab starts on Feed with the Unviewed list.
   function openTab(key: NavTab) {
     if (key === 'posts' && navActive !== 'posts') section = 'unviewed';
+    feedSearch = '';
     activeTab = key;
   }
 
@@ -324,7 +327,10 @@
                 <button
                   type="button"
                   aria-pressed={active}
-                  onclick={() => (activeTab = item.key)}
+                  onclick={() => {
+                    feedSearch = '';
+                    activeTab = item.key;
+                  }}
                   class={[
                     'min-h-[40px] rounded-lg border px-3 text-sm transition-colors whitespace-nowrap',
                     active
@@ -381,6 +387,7 @@
               onSectionChange={(s) => (section = s)}
               {selectedAccount}
               onSelectAccount={(acc) => (selectedAccount = acc)}
+              initialSearch={feedSearch}
               onAction={handleAction}
             />
           </div>
@@ -391,8 +398,9 @@
               {section}
               onSectionChange={(s) => (section = s)}
               {selectedAccount}
-              onSelectAccount={(acc) => {
+              onSelectAccount={(acc, search = '') => {
                 selectedAccount = acc;
+                feedSearch = search;
                 activeTab = 'posts';
               }}
               onAction={handleAction}

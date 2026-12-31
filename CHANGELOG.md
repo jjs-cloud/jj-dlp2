@@ -4,6 +4,8 @@ Major changes:
 Minor changes:
 - In the Files tab, added a "Sync posts" button. This allows the app to "find" your posts again if you move your Posts folder.
 - Added the "Check Frequency" tab in Settings. This tab allows you to more easily adjust the check frequency of all streamers and accounts.
+- On the Posts tab, the search box now also filters the accounts list.
+- On the Posts tab, in the left sidebar, each site is now collapsable.
 
 ## v2.0.5
 Major changes:

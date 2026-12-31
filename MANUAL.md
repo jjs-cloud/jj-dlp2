@@ -1120,7 +1120,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 																																																		 
     - Toolbar - Shown above the posts
         - Title - The name of the selected list and the number of posts in it
-        - Search - Shows only the posts whose caption or account contains the text
+        - Search - Shows only the posts whose caption or account contains the text. The sidebar is narrowed too: it lists the accounts whose name contains the text, the accounts with a matching post in the chosen list, and the selected account. Sites with none of these are hidden, collapsed sites are shown open, and **Expand all** and **Collapse all** are greyed out until the box is emptied. The counts are not affected
         - **Newest first** - Switches between the newest and the oldest posts first. It is saved
         - Size slider - Sets how wide the post cards are. It is saved when you release the slider
         - **Mark all viewed** - Shown on the **Unviewed** list while it has posts. Marks every post that is shown as viewed, after the account and the search have been applied
@@ -1164,7 +1164,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
             - **Delete** also removes the folder the file was in when it is left empty. The download folder itself is never removed
             - **Delete** on one photo of a post does not affect the other photos of the post
             - The status message names the file that was sent to the recycle bin. When the saved file cannot be found, the post's id is looked for in the download folder. When there is no file, the message says so, and the post is still put back to `Not saved`
-    - Leaving the tab - Switching to another tab sets the list back to **Unviewed** and the account back to **All accounts**, so the tab is in that state the next time it is opened. The search and the sort are not changed. Posts that were opened are moved to the viewed posts at that moment
+    - Leaving the tab - Switching to another tab sets the list back to **Unviewed** and the account back to **All accounts**, so the tab is in that state the next time it is opened. The search box is emptied, and the sort is not changed. Posts that were opened are moved to the viewed posts at that moment
 - Opening a post - A post that is opened is dimmed at once and stays in the **Unviewed** list until the list is switched, either to **Viewed**, **Starred** or **Failed** in the sidebar or to another tab. Then every opened post is moved to the viewed posts
     - Only applies while **Mark a post viewed when it is opened** is on for the site
     - A post that is played from its stream link is dimmed once the player has started
@@ -2272,6 +2272,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
         - Instant update - A card changes as soon as **✕** or **Delete?** is tapped, without waiting for the PC running jj-dlp. A dismissed or deleted post disappears. If the request fails, the card comes back at once, and if the change has not happened after about 15 seconds, the card shows the post as it is
         - Empty Feed - While no account has been added, the page says `No accounts added yet` and `Add an account from the Accounts tab to start monitoring for new posts.`. With accounts added, only the first line is shown, and it says why the list is empty
     - Accounts - The account list, **Expand all**, **Collapse all**, **Pause all** and **Add Account**. Tap anywhere on a site's row to hide or show its accounts; a minus sign marks an expanded site and a plus sign a collapsed one. Sites start expanded, and the choice is kept while the browser tab stays open. A collapsed site shows a warning icon before its name while the last check of one of its accounts has failed. Choosing an account shows its posts on Feed
+        - Search - The box above **All accounts** narrows the list to the accounts whose name contains the text, the accounts with a post in the chosen section whose caption contains it, and the selected account. Matching sites are shown open. Choosing an account that is listed only because of a caption keeps the text in Feed's search box; otherwise Feed's box starts empty. The box on Accounts is emptied when you leave the page
 - Posts viewer - Tapping a post card on the Posts page opens a full-screen feed
     - Full-screen feed - Starts on the post that was tapped and holds the posts of the list as it was when the card was tapped, in the same order, so the order does not change while posts are opened
         - Tap left or right - A tap on the left side of the screen goes to the previous post, and a tap on the right side goes to the next one. Arrow Left and Arrow Right, and the arrow buttons shown on a wide screen, move between posts too. A tap on the right side of the last post closes the feed, whether **Auto-advance** is on or off

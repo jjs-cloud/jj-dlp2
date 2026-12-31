@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import AlertTriangle from '@lucide/svelte/icons/triangle-alert';
   import ArrowDownUp from '@lucide/svelte/icons/arrow-down-up';
   import CheckCheck from '@lucide/svelte/icons/check-check';
@@ -14,6 +14,7 @@
 
   interface Props {
     status: PostsStatusPayload;
+    initialSearch: string;
     newestFirst: boolean;
     onToggleSort: () => void;
     section: PostSection;
@@ -23,13 +24,13 @@
     onAction: (payload: PostsActionPayload) => Promise<void>;
   }
 
-  let { status, newestFirst, onToggleSort, section, onSectionChange, selectedAccount, onSelectAccount, onAction }: Props = $props();
+  let { status, initialSearch, newestFirst, onToggleSort, section, onSectionChange, selectedAccount, onSelectAccount, onAction }: Props = $props();
 
   const PAGE = 40;
   // The host's DISMISSED_KEEP_DAYS.
   const DISMISSED_KEEP_DAYS = 30;
 
-  let search = $state('');
+  let search = $state(untrack(() => initialSearch));
   let limit = $state(PAGE);
   let viewerPostId = $state<string | null>(null);
   let feedIds = $state.raw<string[]>([]);

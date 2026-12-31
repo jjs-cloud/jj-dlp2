@@ -221,23 +221,22 @@ impl App {
         let counted = if matches!(p.section, Section::Viewed | Section::Starred) { p.section } else { Section::Unviewed };
         nav = nav.push(Space::new().height(8)).push(self.section_title(s, "ACCOUNTS"));
         nav = nav.push(nav_item(s, "All accounts".into(), p.count(counted, None), acct.is_none(), None, None, PostsMsg::SetAccount(None)));
-        for site in &p.board.cfg.sites {
-            let collapsed = p.collapsed.contains(&site.id);
-            if !site.accounts.is_empty() {
-                let name = clip(&site.name, 16);
-                let title = match p.site_countdown(site) {
-                    Some(c) => format!("{name} • {c}"),
-                    None => name,
-                };
-                // A collapsed site shows the warning its hidden accounts would show.
-                let hidden_error = collapsed && site.accounts.iter().any(|a| p.board.errors.contains_key(&(site.id, a.name.clone())));
-                let title = if hidden_error { format!("⚠ {title}") } else { title };
-                nav = nav.push(site_header(s, title, collapsed, PostsMsg::ToggleSite(site.id)));
-            }
+        for (site, accounts) in p.sidebar_accounts() {
+            // A search opens every listed site without changing which ones are collapsed.
+            let collapsed = !p.searching() && p.collapsed.contains(&site.id);
+            let name = clip(&site.name, 16);
+            let title = match p.site_countdown(site) {
+                Some(c) => format!("{name} • {c}"),
+                None => name,
+            };
+            // A collapsed site shows the warning its hidden accounts would show.
+            let hidden_error = collapsed && site.accounts.iter().any(|a| p.board.errors.contains_key(&(site.id, a.name.clone())));
+            let title = if hidden_error { format!("⚠ {title}") } else { title };
+            nav = nav.push(site_header(s, title, collapsed, PostsMsg::ToggleSite(site.id)));
             if collapsed {
                 continue;
             }
-            for a in &site.accounts {
+            for a in accounts {
                 let key = (site.id, a.name.clone());
                 let caution = if p.board.errors.contains_key(&key) { "⚠ " } else { "" };
                 let mark = format!("{caution}{}", if site.paused { "⏸" } else { "" });
