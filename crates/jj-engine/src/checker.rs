@@ -363,6 +363,8 @@ async fn exec_ytdlp(
             return Err(format!("failed to start '{}': {e}", exe.exe));
         }
     };
+    let subject = crate::procs::Subject { site: Some(snap.site.name.clone()), urls: shown.to_vec(), ..Default::default() };
+    let running = crate::procs::register(child.id(), cmd.as_std(), crate::procs::Tool::YtDlp, "CHECKING", subject);
     let (tx, mut rx) = tokio::sync::mpsc::channel::<(bool, Vec<u8>)>(OUTPUT_QUEUE_LINES);
     if let Some(pipe) = child.stdout.take() {
         tokio::spawn(pump(pipe, false, tx.clone()));
@@ -418,6 +420,7 @@ async fn exec_ytdlp(
             return Err(format!("checker did not exit within {}s", STALL_TIMEOUT.as_secs()));
         }
     };
+    running.exited(status.code());
     let output = Output { status, stdout: out, stderr: err };
     if stalled {
         log.failure(&exe.exe, &args, &format!("no output for {}s; stopped", STALL_TIMEOUT.as_secs()));
@@ -449,7 +452,9 @@ async fn list_broadcasts(snap: &SiteSnapshot, checks: &Checks, slot: Slot, strea
     hide_window(&mut cmd);
     let log = checker_log(&snap.site);
     let started = Instant::now();
-    let output = match tokio::time::timeout(GALLERY_TIMEOUT, cmd.output()).await {
+    let subject = crate::procs::Subject { site: Some(snap.site.name.clone()), urls: vec![streamer_url.to_string()], ..Default::default() };
+    let run = crate::procs::output(&mut cmd, crate::procs::Tool::Other, "CHECKING", subject);
+    let output = match tokio::time::timeout(GALLERY_TIMEOUT, run).await {
         Ok(Ok(output)) => output,
         Ok(Err(e)) => {
             log.failure(&exe.exe, &args, &format!("failed to start: {e}"));

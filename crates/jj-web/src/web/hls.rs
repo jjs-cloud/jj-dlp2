@@ -103,6 +103,8 @@ struct Run {
 struct Session {
     dir: PathBuf,
     child: Child,
+    /// Lists `child` in the Processes tab while held.
+    _listed: crate::procs::Running,
     last_used: Instant,
     transcode: bool,
     input: PathBuf,
@@ -474,13 +476,13 @@ fn ffmpeg_args(input: &Path, dir: &Path, sid: u64, plan: &Plan, span: Span) -> V
 
 fn probe(path: &Path) -> Result<Probe, HlsError> {
     let mut cmd = Command::new("ffprobe");
-    cmd.args(["-v", "error", "-print_format", "json", "-show_streams", "-show_format"]).arg(path).stdin(Stdio::null()).stderr(Stdio::null());
+    cmd.args(["-v", "error", "-print_format", "json", "-show_streams", "-show_format"]).arg(path).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000);
     }
-    let out = cmd.output().map_err(|e| {
+    let out = crate::procs::output_blocking(&mut cmd, crate::procs::Tool::Other, "PROBING", crate::procs::Subject::file(path)).map_err(|e| {
         if e.kind() == ErrorKind::NotFound {
             err(500, "ffprobe not found in PATH")
         } else {
@@ -520,13 +522,17 @@ fn spawn_message(e: std::io::Error) -> String {
     }
 }
 
-fn spawn_ffmpeg(args: &[OsString], dir: &Path, low_priority: bool) -> Result<Child, String> {
-    let launch = |nice: bool| -> std::io::Result<Child> {
+fn spawn_ffmpeg(args: &[OsString], dir: &Path, low_priority: bool, input: &Path) -> Result<(Child, crate::procs::Running), String> {
+    let launch = |nice: bool| -> std::io::Result<(Child, crate::procs::Running)> {
         let log = File::create(dir.join("ffmpeg.log"))?;
-        command(nice).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::from(log)).spawn()
+        let mut cmd = command(nice);
+        cmd.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::from(log));
+        let child = cmd.spawn()?;
+        let running = crate::procs::register(Some(child.id()), &cmd, crate::procs::Tool::Ffmpeg, "STREAMING", crate::procs::Subject::file(input));
+        Ok((child, running))
     };
     match launch(low_priority) {
-        Ok(child) => Ok(child),
+        Ok(started) => Ok(started),
         Err(e) if low_priority && e.kind() == ErrorKind::NotFound => launch(false).map_err(spawn_message),
         Err(e) => Err(spawn_message(e)),
     }
@@ -676,7 +682,7 @@ fn restart_at(s: &mut Session, n: u64) -> Result<(), String> {
     let _ = s.child.kill();
     let _ = s.child.wait();
     let args = ffmpeg_args(&s.input, &s.dir, s.sid, &s.plan, span);
-    s.child = spawn_ffmpeg(&args, &s.dir, s.transcode)?;
+    (s.child, s._listed) = spawn_ffmpeg(&args, &s.dir, s.transcode, &s.input)?;
     s.run = Run { span, frontier: n };
     Ok(())
 }
@@ -764,8 +770,8 @@ impl Player {
         let dir = base_dir().join(format!("s{sid}"));
         std::fs::create_dir_all(&dir).map_err(|e| err(500, format!("could not create the playback folder ({e})")))?;
         let args = ffmpeg_args(path, &dir, sid, &plan, WHOLE);
-        let child = match spawn_ffmpeg(&args, &dir, transcode) {
-            Ok(child) => child,
+        let (child, running) = match spawn_ffmpeg(&args, &dir, transcode, path) {
+            Ok(started) => started,
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&dir);
                 return Err(err(500, e));
@@ -776,6 +782,7 @@ impl Player {
         let session = Session {
             dir,
             child,
+            _listed: running,
             last_used: Instant::now(),
             transcode,
             input: path.to_path_buf(),

@@ -81,6 +81,8 @@ pub enum Event {
     Preflight(Vec<Notice>),
     ProcessUpdate(ProcessInfo),
     ProcessRemoved(RecorderId),
+    /// Every listed process other than the recorders; sent only while the list is watched.
+    TaskProcesses(Vec<TaskProcess>),
     /// Recorder output is waiting to be taken from the tail.
     Output(OutputTail),
     /// Lines of a recorder's output matched its site's interrupt or error patterns.

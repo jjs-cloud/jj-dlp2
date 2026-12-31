@@ -1,5 +1,7 @@
 //! Samples each recorder's process tree once a second and confirms when it is fully gone.
 
+mod tasks;
+
 use super::pidfile::PidFile;
 use super::recorder::SharedTracked;
 use super::Internal;
@@ -77,18 +79,33 @@ fn sampler_loop(tracked: SharedTracked, events: UnboundedSender<Event>, internal
     let mut stuck_logged: HashSet<RecorderId> = HashSet::new();
     // Processes of recorders that were given up on, kept on the list for cleanup at the next launch while they run.
     let mut leftovers: HashMap<RecorderId, Vec<(u32, u64)>> = HashMap::new();
+    let mut others = tasks::TaskSampler::default();
     loop {
         std::thread::sleep(Duration::from_secs(1));
         if events.is_closed() {
             return;
         }
         tick += 1;
-        if !any_tracked(&tracked) && leftovers.is_empty() {
+        let watched = crate::procs::watched();
+        let recording = any_tracked(&tracked) || !leftovers.is_empty();
+        if !watched {
+            others.reset();
+        }
+        if !recording {
             pid_file.update(std::iter::empty());
-            primed = false;
-            continue;
+            if !watched {
+                primed = false;
+                continue;
+            }
         }
         sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_cpu().with_memory());
+        // The other processes are listed only, never written to the pid file: a player must outlive a crash.
+        if watched {
+            // Listed before the snapshot is read, so each listed process is in it unless it has ended.
+            let listed = crate::procs::snapshot();
+            let fresh = fresh_system();
+            let _ = events.send(Event::TaskProcesses(others.sample(listed, &fresh, &children_map(&fresh), &sys)));
+        }
         // The first refresh after idling only seeds CPU readings.
         if !primed {
             primed = true;

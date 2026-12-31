@@ -59,7 +59,7 @@ pub(super) async fn check_gallery(site: &PostSite, acct: &Account, source: &Sour
     let fail = |report: AccountReport, e: String| AccountReport { error: Some(e), ..report };
     let log = checker_log(site, acct);
     if let (Some(cmd), Some(stored)) = (gallery_fast_cmd(site, &acct.url), acct.latest_id.as_deref()) {
-        let out = match run_as(Some((crate::engine::rates::Check::FastListing, crate::engine::rates::Tool::GalleryDl)), site.gallery_dl_exe_or_default(), &cmd, LIST_TIMEOUT, &log).await {
+        let out = match run_as(Some((crate::engine::rates::Check::FastListing, crate::engine::rates::Tool::GalleryDl)), procs::Tool::Other, site.gallery_dl_exe_or_default(), &cmd, LIST_TIMEOUT, &log).await {
             Ok(o) => o,
             Err(e) => return fail(report, e.replacen(TIMEOUT_PREFIX, "gallery-dl timed out", 1)),
         };
@@ -79,7 +79,7 @@ pub(super) async fn check_gallery(site: &PostSite, acct: &Account, source: &Sour
             }
         }
     }
-    let out = match run_as(Some((crate::engine::rates::Check::Full, crate::engine::rates::Tool::GalleryDl)), site.gallery_dl_exe_or_default(), &gallery_cmd(site, &acct.url), LIST_TIMEOUT, &log).await {
+    let out = match run_as(Some((crate::engine::rates::Check::Full, crate::engine::rates::Tool::GalleryDl)), procs::Tool::Other, site.gallery_dl_exe_or_default(), &gallery_cmd(site, &acct.url), LIST_TIMEOUT, &log).await {
         Ok(o) => o,
         Err(e) => return fail(report, e.replacen(TIMEOUT_PREFIX, "gallery-dl timed out", 1)),
     };

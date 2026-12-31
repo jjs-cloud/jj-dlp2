@@ -1,7 +1,7 @@
 //! The engine: runs per-site checker workers and recorder processes for the settings it is handed.
 
 // The names the modules below use for what comes from the lower crates.
-use jj_core::{checkqueue, delay};
+use jj_core::{checkqueue, delay, procs};
 use jj_foundation::{disabled, logfile, persist, settings, template};
 #[cfg(test)]
 use jj_foundation::sites;

@@ -2,6 +2,7 @@
 //! It also supplies the engine with the Livestreams site rules.
 
 // Kept under these names so that `crate::settings` and the others resolve.
+use jj_core::procs;
 use jj_model as api;
 use jj_foundation::notify;
 use jj_foundation::outpath;

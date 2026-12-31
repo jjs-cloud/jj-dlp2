@@ -98,6 +98,21 @@ pub struct ProcessInfo {
     pub cmdline: String,
 }
 
+/// A listed process other than a recorder, with the samples of its tree; see `jj_core::procs`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TaskProcess {
+    pub task: jj_core::procs::Task,
+    pub uptime_secs: u64,
+    /// The real yt-dlp process of a yt-dlp task.
+    pub ytdlp: Option<ProcSample>,
+    /// The PyInstaller bootloader above `ytdlp`, when there is one.
+    pub bootloader: Option<ProcSample>,
+    pub ffmpeg: Vec<ProcSample>,
+    pub other: Vec<ProcSample>,
+    /// Pids whose CPU use is not known yet, as it takes two samples to measure.
+    pub unmeasured: Vec<u32>,
+}
+
 pub fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

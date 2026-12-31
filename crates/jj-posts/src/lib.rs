@@ -3,6 +3,7 @@
 // Kept under these names so that `crate::settings` and the others resolve.
 use jj_core::checkqueue;
 use jj_core::delay;
+use jj_core::procs;
 use jj_model as api;
 use jj_model::reset_rules;
 use jj_foundation::disabled;

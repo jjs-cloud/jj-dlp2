@@ -133,6 +133,12 @@ pub fn spawn_recorder(spec: RecorderSpec, tracked: &SharedTracked) -> Result<Rec
         tokio::spawn(read_lines(err, spec.id, tracked.clone(), log_stderr.clone(), notes));
     }
 
+    // What the helper processes that stop this recorder are listed as working on.
+    let subject = {
+        let map = tracked.lock().unwrap();
+        let of = map.get(&spec.id);
+        crate::procs::Subject { name: of.map(|t| t.streamer_name.clone()), site: of.map(|t| t.site_name.clone()), ..Default::default() }
+    };
     let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
     let tracked = tracked.clone();
     let id = spec.id;
@@ -141,7 +147,7 @@ pub fn spawn_recorder(spec: RecorderSpec, tracked: &SharedTracked) -> Result<Rec
     tokio::spawn(async move {
         let status = tokio::select! {
             s = child.wait() => s,
-            _ = &mut stop_rx => stop_child(&mut child, pid).await,
+            _ = &mut stop_rx => stop_child(&mut child, pid, subject).await,
         };
         let code = status.ok().and_then(|s| s.code());
         if let Some(t) = tracked.lock().unwrap().get_mut(&id) {
@@ -162,7 +168,7 @@ pub fn spawn_recorder(spec: RecorderSpec, tracked: &SharedTracked) -> Result<Rec
 
 /// Sends SIGINT to the process group, then SIGKILL if it is still running after the timeout.
 #[cfg(unix)]
-async fn stop_child(child: &mut tokio::process::Child, pid: u32) -> std::io::Result<std::process::ExitStatus> {
+async fn stop_child(child: &mut tokio::process::Child, pid: u32, _subject: crate::procs::Subject) -> std::io::Result<std::process::ExitStatus> {
     interrupt(pid);
     match tokio::time::timeout(GRACEFUL_STOP_TIMEOUT, child.wait()).await {
         Ok(s) => s,
@@ -175,13 +181,14 @@ async fn stop_child(child: &mut tokio::process::Child, pid: u32) -> std::io::Res
 
 /// Sends Ctrl+C to the recorder's console, then kills the process tree if it is still running after the timeout.
 #[cfg(windows)]
-async fn stop_child(child: &mut tokio::process::Child, pid: u32) -> std::io::Result<std::process::ExitStatus> {
-    if tokio::task::spawn_blocking(move || interrupt(pid)).await.unwrap_or(false) {
+async fn stop_child(child: &mut tokio::process::Child, pid: u32, subject: crate::procs::Subject) -> std::io::Result<std::process::ExitStatus> {
+    let helper = subject.clone();
+    if tokio::task::spawn_blocking(move || interrupt(pid, helper)).await.unwrap_or(false) {
         if let Ok(status) = tokio::time::timeout(GRACEFUL_STOP_TIMEOUT, child.wait()).await {
             return status;
         }
     }
-    let _ = tokio::task::spawn_blocking(move || force_kill(pid)).await;
+    let _ = tokio::task::spawn_blocking(move || force_kill(pid, subject)).await;
     child.wait().await
 }
 
@@ -299,17 +306,16 @@ fn force_kill(pid: u32) {
 
 /// Runs this exe as a helper that sends Ctrl+C to the console of `pid`; true if it succeeded.
 #[cfg(windows)]
-fn interrupt(pid: u32) -> bool {
+fn interrupt(pid: u32, subject: crate::procs::Subject) -> bool {
     use std::os::windows::process::CommandExt;
     let Ok(exe) = std::env::current_exe() else { return false };
-    std::process::Command::new(exe)
-        .args(["--send-ctrl-c", &pid.to_string()])
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(["--send-ctrl-c", &pid.to_string()])
         .creation_flags(0x0800_0000)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success())
+        .stderr(Stdio::null());
+    crate::procs::status_blocking(&mut cmd, crate::procs::Tool::Other, "STOPPING", subject).is_ok_and(|s| s.success())
 }
 
 /// Helper-process entry point: attaches to the console of `pid` and sends it Ctrl+C; returns the exit code.
@@ -330,12 +336,11 @@ pub fn send_ctrl_c(pid: u32) -> i32 {
 }
 
 #[cfg(windows)]
-fn force_kill(pid: u32) {
+fn force_kill(pid: u32, subject: crate::procs::Subject) {
     use std::os::windows::process::CommandExt;
-    let _ = std::process::Command::new("taskkill")
-        .args(["/PID", &pid.to_string(), "/T", "/F"])
-        .creation_flags(0x0800_0000)
-        .status();
+    let mut cmd = std::process::Command::new("taskkill");
+    cmd.args(["/PID", &pid.to_string(), "/T", "/F"]).creation_flags(0x0800_0000);
+    let _ = crate::procs::status_blocking(&mut cmd, crate::procs::Tool::Other, "STOPPING", subject);
 }
 
 #[cfg(test)]

@@ -148,6 +148,10 @@ async fn run_ffmpeg(args: Vec<OsString>, token: &Token) -> Ran {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ran::Failed(NO_FFMPEG.to_string()),
         Err(e) => return Ran::Failed(format!("could not run ffmpeg ({e})")),
     };
+    let input = args.iter().skip_while(|a| a.as_os_str() != "-i").nth(1);
+    let subject = input.map(|p| crate::procs::Subject::file(Path::new(p))).unwrap_or_default();
+    // Listed until this function returns, which covers a cancelled run.
+    let _running = crate::procs::register(child.id(), cmd.as_std(), crate::procs::Tool::Ffmpeg, "CONVERTING", subject);
     let stderr = child.stderr.take();
     let reader = tokio::spawn(async move {
         let mut tail: Vec<u8> = Vec::new();

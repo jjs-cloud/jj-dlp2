@@ -179,6 +179,7 @@ const PW_OPEN: u32 = 56;
 const PW_UP: u32 = 80;
 const PW_YT: u32 = 140;
 const PW_FF: u32 = 140;
+const PW_OTHER: u32 = 140;
 
 /// Sizes of one compact row, interpolated from its height; the site column fits the longest site chip and the name column takes the remaining width.
 #[derive(Clone, Copy)]

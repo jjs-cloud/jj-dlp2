@@ -17,7 +17,7 @@ model and basics   jj-model (api), jj-core
 
 | Crate | Holds | May use, of the crates here |
 |---|---|---|
-| `jj-core` | `check_priority`, `checkqueue`, `delay`, `disks`, `experimental`, `logwords`, `netinfo`, `partname`, `password` | none |
+| `jj-core` | `check_priority`, `checkqueue`, `delay`, `disks`, `experimental`, `logwords`, `netinfo`, `partname`, `password`, `procs` | none |
 | `jj-model` | The shared model (imported as `api`) and `reset_rules` | `jj-core` |
 | `jj-foundation` | `settings`, `prefs`, `persist`, `perf`, `logfile`, `uilog`, `template`, `layout`, `outpath`, `notify`, `instance`, `crash`, `sites/`, `disabled`, `testutil` | the two above |
 | `jj-engine` | The engine (imported as `engine`) | foundation and below |
@@ -219,6 +219,10 @@ Where a lower layer needs something from a higher one, the higher one supplies i
 | Whether the web UI's files are there | `gui::Launch::web_bundle_ready` | `web::static_ready`, from `main.rs` |
 | Policy events and whether to show the changelog | `gui::Launch` | `main.rs` |
 
+## Processes
+
+A new place that starts a process lists it through `procs` (`register`, or the `output` and `status` helpers), so that the Processes tab shows it. Recorders are tracked by the engine instead. `engine/sampler/tasks.rs` measures the listed processes while the list is watched; they are never written to the pid file.
+
 ## Static variables
 
 State that belongs to a component is a field of it. A `static` is used only where one instance per process is the point:
@@ -234,4 +238,5 @@ State that belongs to a component is a field of it. A `static` is used only wher
 | `filemgr/owners.rs` | Cache of `file_owners.json` | Two caches would overwrite each other |
 | `notify.rs` | The registered toast app id (Windows) | The registry entry is written once per process |
 | `posts/runner.rs` | Log notes from background downloads | A mailbox the monitor empties |
+| `jj-core` `procs.rs` | The processes started other than recorders, and whether they are being shown | Every layer starts processes, and one list has them all |
 | `watcher.rs`, `gui` image handles | Signal flag, decoded image cache | Reached from a signal handler or the view functions |

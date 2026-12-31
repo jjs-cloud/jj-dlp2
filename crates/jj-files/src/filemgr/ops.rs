@@ -19,13 +19,21 @@ pub fn open_detached(target: impl AsRef<std::ffi::OsStr> + Send + 'static) {
     });
 }
 
+/// Starts the file manager on `path` and lists it until it exits, without waiting here.
+fn list_until_exit(cmd: &mut Command, path: &Path) -> std::io::Result<()> {
+    let mut child = cmd.spawn()?;
+    let running = crate::procs::register(Some(child.id()), cmd, crate::procs::Tool::Other, "REVEALING", crate::procs::Subject::file(path));
+    std::thread::Builder::new().name("reveal".into()).spawn(move || running.exited(child.wait().ok().and_then(|s| s.code())))?;
+    Ok(())
+}
+
 /// Shows the path in the system file manager, selecting it where the platform supports that.
 pub fn reveal(path: &Path) -> Result<(), String> {
     let abs = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let spawned = if cfg!(windows) {
-        Command::new("explorer").arg("/select,").arg(&abs).spawn().map(|_| ())
+        list_until_exit(Command::new("explorer").arg("/select,").arg(&abs), &abs)
     } else if cfg!(target_os = "macos") {
-        Command::new("open").arg("-R").arg(&abs).spawn().map(|_| ())
+        list_until_exit(Command::new("open").arg("-R").arg(&abs), &abs)
     } else {
         open::that_detached(abs.parent().unwrap_or(&abs))
     };

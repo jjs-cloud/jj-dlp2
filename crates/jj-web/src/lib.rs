@@ -3,6 +3,7 @@
 // Kept under these names so that `crate::settings` and the others resolve.
 use jj_core::logwords;
 use jj_core::password;
+use jj_core::procs;
 use jj_model as api;
 use jj_foundation::logfile;
 use jj_foundation::prefs;

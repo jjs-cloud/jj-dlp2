@@ -291,7 +291,7 @@ impl PostsMonitor {
         if targets.is_empty() {
             return;
         }
-        let msg = crate::posts::new_posts_message(account, added);
+        let msg = crate::posts::new_posts_message(account, &site.name, added);
         let folder = site.output_folder(&self.global_dir);
         let tx = self.tx.clone();
         let clicks = self.tx.clone();

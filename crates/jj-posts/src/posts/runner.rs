@@ -14,6 +14,7 @@ use crate::api::Plugin;
 use crate::engine::plugins::{self, Seen};
 use crate::sites::plugins::{SNAPCHAT_RSC, TIKTOK_FEED};
 use crate::notify;
+use crate::procs;
 use std::path::{Path, PathBuf};
 use std::collections::{HashMap, HashSet};
 use std::process::Stdio;
@@ -52,6 +53,25 @@ struct RateCtx {
 
 tokio::task_local! {
     static RATE_CTX: RateCtx;
+}
+
+/// What the processes started inside a task are listed as doing, and for whom.
+#[derive(Clone)]
+struct ProcCtx {
+    action: &'static str,
+    site: Option<String>,
+    account: Option<String>,
+}
+
+tokio::task_local! {
+    static PROC_CTX: ProcCtx;
+}
+
+/// The label and subject of a process started now.
+fn proc_ctx() -> (&'static str, procs::Subject) {
+    PROC_CTX
+        .try_with(|c| (c.action, procs::Subject { name: c.account.clone(), site: c.site.clone(), ..Default::default() }))
+        .unwrap_or_else(|_| ("RESOLVING", procs::Subject::default()))
 }
 const THUMB_BOX: (u32, u32) = (360, 640);
 /// Referer sent when downloading the images of TikTok photo posts.
@@ -164,11 +184,11 @@ fn download_log(site: &PostSite) -> CmdLog {
 }
 
 async fn run(exe: &str, args: &[String], limit: Duration, log: &CmdLog) -> Result<std::process::Output, String> {
-    run_as(None, exe, args, limit, log).await
+    run_as(None, procs::Tool::YtDlp, exe, args, limit, log).await
 }
 
 /// Runs a command; inside a check, a `Some` row kind also counts the requests the run made.
-async fn run_as(row: Option<(crate::engine::rates::Check, crate::engine::rates::Tool)>, exe: &str, args: &[String], limit: Duration, log: &CmdLog) -> Result<std::process::Output, String> {
+async fn run_as(row: Option<(crate::engine::rates::Check, crate::engine::rates::Tool)>, kind: procs::Tool, exe: &str, args: &[String], limit: Duration, log: &CmdLog) -> Result<std::process::Output, String> {
     let track = RATE_CTX.try_with(|c| c.site_id).ok().zip(row).map(|(site_id, (check, tool))| crate::engine::rates::begin(crate::engine::rates::Key { area: crate::engine::rates::Area::Posts, site_id, check, tool }, 1));
     let tool = row.map_or(crate::engine::rates::Tool::YtDlp, |r| r.1);
     let resolved = resolve_and_note(exe);
@@ -176,7 +196,8 @@ async fn run_as(row: Option<(crate::engine::rates::Check, crate::engine::rates::
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     crate::engine::hide_window(&mut cmd);
     let started = Instant::now();
-    match tokio::time::timeout(limit, cmd.output()).await {
+    let (action, subject) = proc_ctx();
+    match tokio::time::timeout(limit, procs::output(&mut cmd, kind, action, subject)).await {
         Ok(Ok(out)) => {
             let tidy = crate::engine::verbose::tidy(tool, out);
             log.output(&resolved, args, &tidy.raw, started.elapsed());
@@ -197,7 +218,7 @@ async fn run_as(row: Option<(crate::engine::rates::Check, crate::engine::rates::
 }
 
 /// Looks up the channel ID of the TikTok account that posted the video at `url`.
-pub async fn resolve_channel_id(exe: String, user_agent: Option<String>, device_id: String, url: String) -> Result<String, String> {
+pub async fn resolve_channel_id(exe: String, user_agent: Option<String>, device_id: String, url: String, site: String, account: String) -> Result<String, String> {
     let mut args = vec!["--no-warnings".to_string()];
     args.extend(user_agent.into_iter().flat_map(|ua| ["--user-agent".to_string(), ua]));
     if device_id_ok(&device_id) {
@@ -206,7 +227,8 @@ pub async fn resolve_channel_id(exe: String, user_agent: Option<String>, device_
     args.extend(["--no-playlist", "--print", "channel_id"].map(String::from));
     args.push(url);
     let log = CmdLog::new(false, false, |_| PathBuf::new());
-    let out = run(&exe, &args, INFO_TIMEOUT, &log).await?;
+    let ctx = ProcCtx { action: "RESOLVING", site: Some(site), account: Some(account) };
+    let out = PROC_CTX.scope(ctx, run(&exe, &args, INFO_TIMEOUT, &log)).await?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     match stdout.lines().map(str::trim).find(|l| !l.is_empty() && *l != "NA") {
         Some(id) => Ok(id.to_string()),
@@ -224,7 +246,8 @@ pub async fn check_cycle(sites: Vec<PostSite>, mut known: HashSet<String>, no_vi
             };
             signal(true);
             let ctx = RateCtx { site_id: site.id };
-            let report = RATE_CTX.scope(ctx, check_account(site, acct, &known, &no_video)).await;
+            let listed = ProcCtx { action: "CHECKING", site: Some(site.name.clone()), account: Some(acct.name.clone()) };
+            let report = PROC_CTX.scope(listed, RATE_CTX.scope(ctx, check_account(site, acct, &known, &no_video))).await;
             signal(false);
             known.extend(report.new_posts.iter().map(|p| p.id.clone()));
             accounts.push(report);
@@ -263,7 +286,7 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
         PostLister::Off => {}
     }
     let log = checker_log(site, acct);
-    let mut out = match run_as(Some((crate::engine::rates::Check::Normal, crate::engine::rates::Tool::YtDlp)), site.exe_or_default(), &account_checker_cmd(site, acct), LIST_TIMEOUT, &log).await {
+    let mut out = match run_as(Some((crate::engine::rates::Check::Normal, crate::engine::rates::Tool::YtDlp)), procs::Tool::YtDlp, site.exe_or_default(), &account_checker_cmd(site, acct), LIST_TIMEOUT, &log).await {
         Ok(o) => o,
         Err(e) => return fail(e),
     };
@@ -274,7 +297,7 @@ async fn check_account(site: &PostSite, acct: &Account, known: &HashSet<String>,
     }
     if entries.is_empty() && String::from_utf8_lossy(&out.stderr).contains(ID_ERROR_MARKER) {
         let Some(id) = acct.channel_id.as_deref() else { return fail(ID_RESOLUTION_FAILED.into()) };
-        out = match run_as(Some((crate::engine::rates::Check::Normal, crate::engine::rates::Tool::YtDlp)), site.exe_or_default(), &checker_cmd(site, &format!("tiktokuser:{id}")), LIST_TIMEOUT, &log).await {
+        out = match run_as(Some((crate::engine::rates::Check::Normal, crate::engine::rates::Tool::YtDlp)), procs::Tool::YtDlp, site.exe_or_default(), &checker_cmd(site, &format!("tiktokuser:{id}")), LIST_TIMEOUT, &log).await {
             Ok(o) => o,
             Err(e) => return fail(e),
         };
@@ -340,7 +363,9 @@ async fn frame_thumbnail(video: &Path, id: &str) -> bool {
         .stderr(Stdio::null())
         .kill_on_drop(true);
     crate::engine::hide_window(&mut cmd);
-    let ok = matches!(tokio::time::timeout(Duration::from_secs(30), cmd.status()).await, Ok(Ok(s)) if s.success());
+    let subject = procs::Subject { file: Some(video.to_path_buf()), ..proc_ctx().1 };
+    let run = procs::status(&mut cmd, procs::Tool::Ffmpeg, "THUMBNAIL", subject);
+    let ok = matches!(tokio::time::timeout(Duration::from_secs(30), run).await, Ok(Ok(s)) if s.success());
     ok && tokio::task::spawn_blocking(move || out.is_file()).await.unwrap_or(false)
 }
 
@@ -353,7 +378,8 @@ pub(super) fn note(line: String) {
 
 /// The stream playlist URL yt-dlp reports for a post.
 pub async fn resolve_m3u8(site: PostSite, url: String) -> Result<String, String> {
-    let out = run(site.exe_or_default(), &m3u8_cmd(&site, &url), M3U8_TIMEOUT, &download_log(&site)).await?;
+    let ctx = ProcCtx { action: "RESOLVING", site: Some(site.name.clone()), account: None };
+    let out = PROC_CTX.scope(ctx, run(site.exe_or_default(), &m3u8_cmd(&site, &url), M3U8_TIMEOUT, &download_log(&site))).await?;
     let stdout = String::from_utf8_lossy(&out.stdout);
     if let Some(line) = stdout.lines().map(str::trim).find(|l| l.starts_with("http")) {
         return Ok(line.to_string());

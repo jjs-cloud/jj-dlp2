@@ -4,6 +4,7 @@
 use jj_core::disks;
 use jj_core::logwords;
 use jj_core::netinfo;
+use jj_core::procs;
 use jj_model as api;
 use jj_foundation::disabled;
 use jj_foundation::layout;

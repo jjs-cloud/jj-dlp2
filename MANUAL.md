@@ -43,6 +43,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - Clickable `RECORDING` chip - Glows and opens the file that is being recorded, once its file is confirmed, from the Livestreams tab and from Compact view (see [Livestreams tab](#livestreams-tab))
 - Clickable warning chips - `STALLED N×`, `RESTARTED N×`, `INTERRUPT N×` and `ERROR N×` glow and dismiss their own warning for one streamer when clicked, from the Livestreams tab and from Compact view (see [Livestreams tab](#livestreams-tab))
 - Clickable stream URL - Opens the stream URL of a streamer in your default browser, from the stream URL in the Livestreams tab and from the site tag in Compact view (see [Livestreams tab](#livestreams-tab) and [Compact view](#compact-view))
+- Show all processes - Lists every process jj-dlp has started on the Processes tab, with its CPU and memory use (see [Processes tab](#processes-tab))
 - Command output panel - Shows the recorder's full output in the expanded recorder card on the Processes tab, with **Wrap** and **Copy** controls (see [Process panel](#process-panel-1))
 - Watcher - Starts jj-dlp again automatically if it crashes or is killed, so recording carries on without anyone reopening it (see [Watcher](#watcher))
 - Recorder cleanup - Stops recorder processes that a crash left running when jj-dlp starts again, so the same stream is not recorded twice (see [Recorder cleanup](#recorder-cleanup))
@@ -1196,7 +1197,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
     - The thumbnail of a video is a frame of the video, saved with ffmpeg once it has been downloaded (see [Requirements](#requirements))
     - The thumbnail of a photo is made from the photo itself once it has been downloaded
     - A thumbnail is removed when its account is removed. Deleting a post's file keeps it, except for a photo, whose card is removed
-- Notifications - One notification is sent for each account that has new posts after a check, with the number of new posts and the first caption (see [Settings tab](#settings-tab))
+- Notifications - One notification is sent for each account that has new posts after a check, with the number of new posts, the first caption and the site (see [Settings tab](#settings-tab))
     - Needs the site's **Enable Notifications** switch, and at least one of **Desktop Notifications** and **Mobile Notifications (ntfy)**, set on the **Posts** sub-page of the Notifications page
     - None are sent while all notifications are disabled globally. A site with a blank ntfy topic uses the global topic (see [Notifications](#notifications))
     - Tapping an ntfy notification opens the first new post
@@ -1525,13 +1526,21 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 
 ## Processes tab
 
-- Header - Shows how many are recording
+- Header - Shows how many are recording, and, with **Show all** on, how many other processes are listed. The CPU and memory totals cover the processes that are listed
     - A streamer has two recorder cards for a short time while a split starts the next part (see [Split recordings](#split-recordings))
 - Recorder card - One per running recorder, with the site shown as a rounded tag in its site color (see [Site color](#site-color) and [Process panel](#process-panel-1))
     - State - A red `STALLED N×` chip is shown next to the state when the recording file is missing or has stopped growing, and the status dot turns red too (see [Recording file checks](#recording-file-checks))
         - Clicking the `STALLED N×` chip clears it for that streamer, in the same way as on the Livestreams tab (see [Livestreams tab](#livestreams-tab))
     - Open button - Opens the file the recorder is writing, in the site's **Video player**, else the global one, else your default app (see [Player commands](#player-commands)). Disabled until the file is verified and exists
     - Expanded card - Shows the recorder's full output in an **Output** panel above the **Last line** panel (see [Process panel](#process-panel-1))
+- Columns - **Streamer/Account**, **Site**, **State**, **Uptime**, **yt-dlp CPU · MEM**, **ffmpeg CPU · MEM**, **Other CPU · MEM** and **Last output**. A dash stands for anything that does not apply or is not known
+- **Show all** - A switch at the top right, off at every launch. Also lists every other process jj-dlp has started, below the recordings, with the oldest first
+    - Listed - Livestream and post account checks, post downloads, thumbnails, file conversions, web playback, ffprobe runs, the ffmpeg check at startup, your video or image player, the file manager, `notify-send` on Linux, and the helpers that stop a recorder on Windows
+    - Not listed - Files, folders and links opened in your default app, the relaunch after an update, and the [Watcher](#watcher). Post downloads that jj-dlp fetches itself, without yt-dlp or gallery-dl, start no process
+    - State - What the process is doing, such as `CHECKING`, `DOWNLOADING` or `CONVERTING`. An ended process stays for about 3 seconds as `EXITED` with its exit code, or `?` when there is none
+    - Streamer/Account and Site - A check of several streamers at once shows how many. A file is matched in the same way as on the Files tab, and a post's file also by the post library. A file name is shown when no streamer or account is known
+    - CPU and memory - Measured once a second, only while this switch is on and the tab is shown. CPU needs two measurements, and a process that ends before being measured shows dashes
+    - Expanded card - Shows the PIDs and the command line. There is no output panel
 - Leaving the tab - Every expanded card is collapsed when you switch to another tab, so the output of the recorders is not drawn while the tab is not shown
 
 ## Files tab

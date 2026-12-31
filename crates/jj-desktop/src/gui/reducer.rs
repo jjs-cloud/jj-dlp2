@@ -63,6 +63,7 @@ impl App {
                     crate::perf::set_context(self.perf_context());
                 }
                 self.now = now_secs();
+                self.sync_watched();
                 if !self.animating() {
                     self.phase = 0.25;
                 }
@@ -82,6 +83,7 @@ impl App {
                 // Collapse all processes when leaving the Processes tab.
                 if self.tab == Tab::Processes && t != Tab::Processes {
                     self.expanded_procs.clear();
+                    self.expanded_tasks.clear();
                 }
                 if self.tab == Tab::Posts && t != Tab::Posts {
                     if let Some(command) = self.posts.mark_opened_viewed() {
@@ -90,6 +92,7 @@ impl App {
                     self.posts.reset_filters();
                 }
                 self.tab = t;
+                self.sync_watched();
                 self.streamer_form.streamer_settings = None;
                 self.streamer_form.priority_menu = None;
                 if t == Tab::Livestreams {
@@ -181,6 +184,15 @@ impl App {
                 if !self.expanded_procs.remove(&id) {
                     self.expanded_procs.insert(id);
                 }
+            }
+            Msg::ToggleTask(id) => {
+                if !self.expanded_tasks.remove(&id) {
+                    self.expanded_tasks.insert(id);
+                }
+            }
+            Msg::SetShowAllProcs(on) => {
+                self.show_all_procs = on;
+                self.sync_watched();
             }
             Msg::Updater(msg) => {
                 if let Some(command) = self.updates.update(msg) {

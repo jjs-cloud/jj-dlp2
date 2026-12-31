@@ -1,6 +1,8 @@
 //! Applies what the policy layer reports to the application state.
 
 use super::*;
+use crate::filemgr::{owners, scan};
+use std::path::Path;
 
 impl App {
     pub(super) fn on_event(&mut self, ev: PolicyEvent) {
@@ -36,6 +38,7 @@ impl App {
                     self.expanded_procs.remove(&id);
                     self.output.remove(&id);
                 }
+                Event::TaskProcesses(tasks) => self.on_tasks(tasks),
                 Event::Log(line) => self.push_log(line),
                 Event::Output(tail) => {
                     for (id, lines) in tail.take() {
@@ -84,6 +87,56 @@ impl App {
         Task::batch([switch, show])
     }
 
+    /// Tells the engine whether the other processes are on screen, so they are only measured then.
+    pub(super) fn sync_watched(&mut self) {
+        let watched = self.show_all_procs && self.tab == Tab::Processes && !self.minimized;
+        crate::procs::set_watched(watched);
+        if !watched {
+            self.tasks.clear();
+        }
+    }
+
+    /// Takes the latest list of other processes, filling in the streamer or account and the site.
+    fn on_tasks(&mut self, mut tasks: Vec<TaskProcess>) {
+        // A list sent just before the toggle went off is dropped.
+        if !crate::procs::watched() {
+            return;
+        }
+        let mut lookup = None;
+        for t in &mut tasks {
+            let subject = &mut t.task.subject;
+            match subject.urls.as_slice() {
+                [] => {}
+                [url] => {
+                    let found = self.settings.streamers.iter().find(|s| s.url == *url);
+                    subject.name = found.map(|s| s.name.clone());
+                }
+                many => subject.name = Some(format!("{} streamers", many.len())),
+            }
+            let Some(file) = subject.file.clone() else { continue };
+            if subject.name.is_some() && subject.site.is_some() {
+                continue;
+            }
+            let key = owners::key(&file);
+            let post = self.posts.board.posts.iter().find(|p| p.file.as_deref().is_some_and(|f| owners::key(Path::new(f)) == key));
+            let (name, site) = match post {
+                Some(p) => (Some(p.account.clone()), self.posts.board.cfg.site(p.site_id).map(|s| s.name.clone())),
+                None => {
+                    let (stored, known, roots) = lookup.get_or_insert_with(|| {
+                        (owners::snapshot(), owners::known_streamers(&self.settings), scan::settings_roots(&self.settings))
+                    });
+                    let absolute = std::path::absolute(&file).unwrap_or_else(|_| file.clone());
+                    let root = roots.iter().find(|r| absolute.starts_with(&r.dir)).map_or(Path::new(""), |r| r.dir.as_path());
+                    let who = owners::resolve(&absolute, root, stored, known);
+                    (who.streamer, who.site)
+                }
+            };
+            subject.name = subject.name.take().or(name);
+            subject.site = subject.site.take().or(site);
+        }
+        self.tasks = tasks;
+    }
+
     pub(super) fn on_update_event(&mut self, ev: UpdateEvent) {
         self.updates.on_event(ev);
     }
@@ -118,9 +171,10 @@ impl App {
     }
 }
 
-/// Keeps only the newest process update for each recorder in a batch of events.
+/// Keeps only the newest process update for each recorder, and the newest list of other processes, in a batch of events.
 pub(super) fn coalesce(batch: Vec<PolicyEvent>) -> Vec<PolicyEvent> {
     let mut last: HashMap<RecorderId, usize> = HashMap::new();
+    let last_tasks = batch.iter().rposition(|ev| matches!(ev, PolicyEvent::Engine(Event::TaskProcesses(_))));
     for (i, ev) in batch.iter().enumerate() {
         if let PolicyEvent::Engine(Event::ProcessUpdate(p)) = ev {
             last.insert(p.id, i);
@@ -131,6 +185,7 @@ pub(super) fn coalesce(batch: Vec<PolicyEvent>) -> Vec<PolicyEvent> {
         .enumerate()
         .filter(|(i, ev)| match ev {
             PolicyEvent::Engine(Event::ProcessUpdate(p)) => last.get(&p.id) == Some(i),
+            PolicyEvent::Engine(Event::TaskProcesses(_)) => last_tasks == Some(*i),
             _ => true,
         })
         .map(|(_, ev)| ev)

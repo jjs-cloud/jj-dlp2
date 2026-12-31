@@ -197,7 +197,7 @@ pub(super) async fn download_gallery(site: &PostSite, post: &Post, folder: &Path
         })
         .await;
     };
-    let out = match run(site.gallery_dl_exe_or_default(), &args, limit, &download_log(site)).await {
+    let out = match run_as(None, procs::Tool::Other, site.gallery_dl_exe_or_default(), &args, limit, &download_log(site)).await {
         Ok(o) => o,
         Err(e) => {
             cleanup(folder.to_path_buf(), stem).await;
@@ -236,7 +236,8 @@ pub(super) async fn download_gallery(site: &PostSite, post: &Post, folder: &Path
 
 /// Downloads one post, then makes sure it has a thumbnail.
 pub async fn download(site: PostSite, post: Post, global_dir: String, max_mb: Option<u64>, max_secs: Option<u64>) -> DownloadOutcome {
-    download_post(site, post, global_dir, max_mb, max_secs).await
+    let ctx = ProcCtx { action: "DOWNLOADING", site: Some(site.name.clone()), account: Some(post.account.clone()) };
+    PROC_CTX.scope(ctx, download_post(site, post, global_dir, max_mb, max_secs)).await
 }
 
 /// True when gallery-dl downloads this card: its site lists with gallery-dl and the card has no direct link.

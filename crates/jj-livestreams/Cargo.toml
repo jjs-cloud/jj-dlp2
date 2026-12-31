@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+jj-core.workspace = true
 jj-model.workspace = true
 jj-foundation.workspace = true
 jj-engine.workspace = true

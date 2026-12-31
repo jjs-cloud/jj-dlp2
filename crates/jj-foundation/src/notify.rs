@@ -237,11 +237,14 @@ fn register_app_id() -> std::io::Result<()> {
 fn desktop(msg: &Message, timeout_secs: u64, always_log_missing: bool, _on_click: impl Fn() + Send + 'static) -> Result<(), Vec<String>> {
     use std::sync::atomic::{AtomicBool, Ordering};
     static MISSING_LOGGED: AtomicBool = AtomicBool::new(false);
-    let result = std::process::Command::new("notify-send")
-        .args(["-a", "jj-dlp", "-t", &timeout_secs.saturating_mul(1000).to_string(), "--"])
+    let mut cmd = std::process::Command::new("notify-send");
+    cmd.args(["-a", "jj-dlp", "-t", &timeout_secs.saturating_mul(1000).to_string(), "--"])
         .arg(&msg.title)
         .arg(&msg.body)
-        .output();
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let result = jj_core::procs::output_blocking(&mut cmd, jj_core::procs::Tool::Other, "NOTIFYING", Default::default());
     match result {
         Ok(out) if out.status.success() => Ok(()),
         Ok(out) => Err(vec![format!(

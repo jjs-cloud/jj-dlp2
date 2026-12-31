@@ -915,9 +915,10 @@ pub struct Entry {
 }
 
 /// The notification for new posts of one account.
-pub fn new_posts_message(account: &str, posts: &[Post]) -> notify::Message {
+pub fn new_posts_message(account: &str, site: &str, posts: &[Post]) -> notify::Message {
     let first = posts.first().map(|p| p.title.as_str()).filter(|t| !t.is_empty()).unwrap_or("New post");
     let body = if posts.len() > 1 { format!("{first}\n+{} more", posts.len() - 1) } else { first.to_string() };
+    let body = format!("{body}\nSite: {site}");
     let title = if posts.len() > 1 { format!("{} new posts from @{account}", posts.len()) } else { format!("New post from @{account}") };
     notify::Message { title, body, click: posts.first().map(|p| p.url.clone()) }
 }

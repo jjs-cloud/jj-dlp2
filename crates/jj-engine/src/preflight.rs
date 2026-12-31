@@ -209,7 +209,7 @@ async fn ffmpeg_available(sites: &[Site]) -> bool {
     let mut cmd = Command::new("ffmpeg");
     cmd.arg("-version").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
     hide_window(&mut cmd);
-    matches!(tokio::time::timeout(Duration::from_secs(10), cmd.status()).await, Ok(Ok(s)) if s.success())
+    matches!(tokio::time::timeout(Duration::from_secs(10), crate::procs::status(&mut cmd, crate::procs::Tool::Ffmpeg, "PREFLIGHT", Default::default())).await, Ok(Ok(s)) if s.success())
 }
 
 fn ffmpeg_beside_ytdlp(exe_path: &str) -> bool {

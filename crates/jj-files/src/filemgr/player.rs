@@ -94,10 +94,10 @@ fn run(command: &str, target: &str) {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000 | 0x0000_0200);
         }
-        match cmd.spawn() {
-            Ok(mut child) => {
-                let _ = child.wait();
-            }
+        let target = args.iter().map(Path::new).find(|p| p.is_file());
+        let subject = target.map(crate::procs::Subject::file).unwrap_or_default();
+        match crate::procs::status_blocking(&mut cmd, crate::procs::Tool::Other, "PLAYING", subject) {
+            Ok(_) => {}
             Err(e) => crate::uilog::append(&format!("Could not start the player '{}': {e}", resolved.exe)),
         }
     });

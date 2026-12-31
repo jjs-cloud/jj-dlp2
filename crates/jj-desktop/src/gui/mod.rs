@@ -218,6 +218,10 @@ pub enum Msg {
     CopyText(String),
     Web(WebMsg),
     ToggleProc(RecorderId),
+    /// Opens or closes the details of a process that is not a recorder.
+    ToggleTask(u64),
+    /// Lists every process of the app in the Processes tab, or only the recordings.
+    SetShowAllProcs(bool),
     SetWrapOutput(bool),
     CopyOutput(RecorderId),
     SetCompact(bool),
@@ -360,6 +364,11 @@ pub struct App {
     minimized: bool,
     now: u64,
     expanded_procs: HashSet<RecorderId>,
+    /// Not saved, so every launch starts with the recordings only.
+    show_all_procs: bool,
+    /// The other processes, while they are shown.
+    tasks: Vec<TaskProcess>,
+    expanded_tasks: HashSet<u64>,
     output: HashMap<RecorderId, OutputLog>,
     wrap_output: bool,
     compact: bool,
@@ -438,6 +447,9 @@ impl App {
             minimized: false,
             now: now_secs(),
             expanded_procs: HashSet::new(),
+            show_all_procs: false,
+            tasks: Vec::new(),
+            expanded_tasks: HashSet::new(),
             output: HashMap::new(),
             wrap_output: prefs::load_wrap_output(),
             compact: prefs::load_compact(),

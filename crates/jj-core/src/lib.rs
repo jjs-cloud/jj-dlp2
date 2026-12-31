@@ -9,3 +9,4 @@ pub mod logwords;
 pub mod netinfo;
 pub mod partname;
 pub mod password;
+pub mod procs;

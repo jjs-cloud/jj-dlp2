@@ -32,7 +32,8 @@ pub async fn quality(path: &Path) -> Result<Quality, ProbeError> {
     .stderr(Stdio::piped())
     .kill_on_drop(true);
     crate::engine::hide_window(&mut cmd);
-    let out = match tokio::time::timeout(Duration::from_secs(20), cmd.output()).await {
+    let run = crate::procs::output(&mut cmd, crate::procs::Tool::Other, "PROBING", crate::procs::Subject::file(path));
+    let out = match tokio::time::timeout(Duration::from_secs(20), run).await {
         Err(_) => return Err(ProbeError::Failed("timed out".into())),
         Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => return Err(ProbeError::NotFound),
         Ok(Err(e)) => return Err(ProbeError::Failed(e.to_string())),

@@ -83,11 +83,12 @@ impl PostsMonitor {
 
     pub(super) fn add_account(&mut self, site_id: SiteId, input: &str) {
         if let Some((user, profile)) = crate::posts::model::tiktok_video_owner(input) {
-            let Some((exe, ua, device)) = self.cfg.site(site_id).map(|s| (s.exe_or_default().to_string(), crate::posts::model::checker_user_agent(s), s.device_id.clone())) else { return };
+            let Some((exe, ua, device, site_name)) = self.cfg.site(site_id).map(|s| (s.exe_or_default().to_string(), crate::posts::model::checker_user_agent(s), s.device_id.clone(), s.name.clone())) else { return };
             self.notice(format!("Resolving @{user}…"));
             let (tx, video) = (self.tx.clone(), input.trim().to_string());
+            let account = user.clone();
             tokio::spawn(async move {
-                let result = runner::resolve_channel_id(exe, ua, device, video).await;
+                let result = runner::resolve_channel_id(exe, ua, device, video, site_name, account).await;
                 let _ = tx.send(PostsMsg::ChannelResolved { site_id, user, profile, result });
             });
             return;

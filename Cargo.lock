@@ -2160,6 +2160,7 @@ name = "jj-files"
 version = "2.0.6-rc2"
 dependencies = [
  "chrono",
+ "jj-core",
  "jj-engine",
  "jj-foundation",
  "jj-model",
@@ -2192,6 +2193,7 @@ name = "jj-livestreams"
 version = "2.0.6-rc2"
 dependencies = [
  "chrono",
+ "jj-core",
  "jj-engine",
  "jj-foundation",
  "jj-model",
