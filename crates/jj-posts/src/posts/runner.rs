@@ -20,12 +20,13 @@ use std::collections::{HashMap, HashSet};
 use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio::sync::mpsc::UnboundedSender;
 mod files;
 pub(super) use files::{find_by_id, find_files_by_id};
-use files::remove_partials;
-pub use files::discard_partials;
+use files::{remove_partials, size_of_files};
+pub use files::{discard_kept, discard_partials};
 mod listing;
 #[cfg(test)]
 use listing::file_entries;
@@ -39,7 +40,10 @@ pub use download::download;
 const LIST_TIMEOUT: Duration = Duration::from_secs(180);
 const INFO_TIMEOUT: Duration = Duration::from_secs(90);
 const M3U8_TIMEOUT: Duration = Duration::from_secs(60);
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(1800);
+/// A download without a time limit is stopped after this long with no output and no file growth.
+const STALL_LIMIT: Duration = Duration::from_secs(300);
+/// How often a download's files are measured for the stall limit.
+const STALL_POLL: Duration = Duration::from_secs(10);
 /// Start of the error `run` returns when a command exceeds its time limit.
 const TIMEOUT_PREFIX: &str = "yt-dlp timed out";
 /// Log notes from resolving executables and tikwm, waiting for the monitor to log them.
@@ -183,12 +187,12 @@ fn download_log(site: &PostSite) -> CmdLog {
     CmdLog::new(site.log_download_stdout, site.log_download_stderr, |k| logfile::posts_download_path(&site.name, k))
 }
 
-async fn run(exe: &str, args: &[String], limit: Duration, log: &CmdLog) -> Result<std::process::Output, String> {
+async fn run(exe: &str, args: &[String], limit: impl Into<Limit>, log: &CmdLog) -> Result<std::process::Output, String> {
     run_as(None, procs::Tool::YtDlp, exe, args, limit, log).await
 }
 
 /// Runs a command; inside a check, a `Some` row kind also counts the requests the run made.
-async fn run_as(row: Option<(crate::engine::rates::Check, crate::engine::rates::Tool)>, kind: procs::Tool, exe: &str, args: &[String], limit: Duration, log: &CmdLog) -> Result<std::process::Output, String> {
+async fn run_as(row: Option<(crate::engine::rates::Check, crate::engine::rates::Tool)>, kind: procs::Tool, exe: &str, args: &[String], limit: impl Into<Limit>, log: &CmdLog) -> Result<std::process::Output, String> {
     let track = RATE_CTX.try_with(|c| c.site_id).ok().zip(row).map(|(site_id, (check, tool))| crate::engine::rates::begin(crate::engine::rates::Key { area: crate::engine::rates::Area::Posts, site_id, check, tool }, 1));
     let tool = row.map_or(crate::engine::rates::Tool::YtDlp, |r| r.1);
     let resolved = resolve_and_note(exe);
@@ -197,7 +201,8 @@ async fn run_as(row: Option<(crate::engine::rates::Check, crate::engine::rates::
     crate::engine::hide_window(&mut cmd);
     let started = Instant::now();
     let (action, subject) = proc_ctx();
-    match tokio::time::timeout(limit, procs::output(&mut cmd, kind, action, subject)).await {
+    let limit = limit.into();
+    match run_limited(&mut cmd, kind, action, subject, &limit).await {
         Ok(Ok(out)) => {
             let tidy = crate::engine::verbose::tidy(tool, out);
             log.output(&resolved, args, &tidy.raw, started.elapsed());
@@ -210,11 +215,98 @@ async fn run_as(row: Option<(crate::engine::rates::Check, crate::engine::rates::
             log.failure(&resolved, args, &format!("failed to start: {e}"));
             Err(format!("failed to start '{exe}': {e}"))
         }
-        Err(_) => {
-            log.failure(&resolved, args, &format!("timed out after {}s", limit.as_secs()));
-            Err(format!("{TIMEOUT_PREFIX} after {}s", limit.as_secs()))
+        Err(after) => {
+            let why = match limit {
+                Limit::Total(_) => format!("after {}s", after.as_secs()),
+                Limit::Stall { .. } => format!("with no output or file growth for {}s", after.as_secs()),
+            };
+            log.failure(&resolved, args, &format!("timed out {why}"));
+            Err(format!("{TIMEOUT_PREFIX} {why}"))
         }
     }
+}
+
+/// When a running command is given up on.
+enum Limit {
+    /// After this long in all.
+    Total(Duration),
+    /// After `STALL_LIMIT` with no output and no growth of the files in `folder` whose names hold `mark`.
+    Stall { folder: PathBuf, mark: String },
+}
+
+impl From<Duration> for Limit {
+    fn from(limit: Duration) -> Self {
+        Limit::Total(limit)
+    }
+}
+
+/// Kills the process tree when dropped, unless disarmed.
+struct KillTree(Option<u32>);
+
+impl Drop for KillTree {
+    fn drop(&mut self) {
+        if let Some(pid) = self.0 {
+            crate::engine::kill_tree(pid);
+        }
+    }
+}
+
+/// Reads a pipe to its end, noting when output last arrived.
+async fn drain(pipe: Option<impl AsyncRead + Unpin>, into: &mut Vec<u8>, active: &Mutex<Instant>) {
+    let Some(mut pipe) = pipe else { return };
+    let mut buf = [0u8; 4096];
+    while let Ok(n) = pipe.read(&mut buf).await {
+        if n == 0 {
+            break;
+        }
+        into.extend_from_slice(&buf[..n]);
+        *active.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+    }
+}
+
+/// Runs a command with piped output, listed in the Processes tab; `Err` holds the limit that stopped it.
+async fn run_limited(cmd: &mut Command, tool: procs::Tool, action: &'static str, subject: procs::Subject, limit: &Limit) -> Result<std::io::Result<std::process::Output>, Duration> {
+    let mut child = match cmd.spawn() {
+        Ok(child) => child,
+        Err(e) => return Ok(Err(e)),
+    };
+    let running = procs::register(child.id(), cmd.as_std(), tool, action, subject);
+    // Declared after `child`, so a cancelled run kills the tree while its root is still there to find it by.
+    let mut tree = KillTree(child.id());
+    let (stdout_pipe, stderr_pipe) = (child.stdout.take(), child.stderr.take());
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let active = Mutex::new(Instant::now());
+    let status = {
+        let all = async { tokio::join!(drain(stdout_pipe, &mut stdout, &active), drain(stderr_pipe, &mut stderr, &active), child.wait()).2 };
+        tokio::pin!(all);
+        match limit {
+            Limit::Total(total) => tokio::time::timeout(*total, &mut all).await.map_err(|_| *total)?,
+            Limit::Stall { folder, mark } => {
+                let mut size = 0;
+                loop {
+                    tokio::select! {
+                        status = &mut all => break status,
+                        _ = tokio::time::sleep(STALL_POLL) => {}
+                    }
+                    let (folder, mark) = (folder.clone(), mark.clone());
+                    let now = tokio::task::spawn_blocking(move || size_of_files(&folder, &mark, 3)).await.unwrap_or(size);
+                    let mut active = active.lock().unwrap_or_else(|e| e.into_inner());
+                    if now != size {
+                        (size, *active) = (now, Instant::now());
+                    } else if active.elapsed() >= STALL_LIMIT {
+                        return Err(STALL_LIMIT);
+                    }
+                }
+            }
+        }
+    };
+    let status = match status {
+        Ok(status) => status,
+        Err(e) => return Ok(Err(e)),
+    };
+    tree.0 = None;
+    running.exited(status.code());
+    Ok(Ok(std::process::Output { status, stdout, stderr }))
 }
 
 /// Looks up the channel ID of the TikTok account that posted the video at `url`.

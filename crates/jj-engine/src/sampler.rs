@@ -219,6 +219,23 @@ fn register(tracked: &SharedTracked, pid_file: &mut PidFile) {
     pid_file.update(map.values().filter(|t| !t.gone_sent).flat_map(|t| t.seen.iter().copied()));
 }
 
+/// Kills a process and everything below it: the packaged yt-dlp does its work in a child of the process that was started.
+pub fn kill_tree(root: u32) {
+    let sys = fresh_system();
+    let children = children_map(&sys);
+    let mut stack = vec![Pid::from_u32(root)];
+    let mut visited: HashSet<Pid> = HashSet::new();
+    while let Some(pid) = stack.pop() {
+        if !visited.insert(pid) {
+            continue;
+        }
+        stack.extend(children.get(&pid).into_iter().flatten().copied());
+        if let Some(p) = sys.process(pid) {
+            p.kill();
+        }
+    }
+}
+
 /// A new `System` read from scratch, so a reused pid never keeps the old process's start time or name.
 fn fresh_system() -> System {
     let mut sys = System::new();

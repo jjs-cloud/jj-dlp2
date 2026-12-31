@@ -23,6 +23,7 @@ mod sampler;
 pub mod verbose;
 
 pub use matcher::Matcher;
+pub use sampler::kill_tree;
 
 use crate::api::*;
 use crate::disabled::SettingsSwitch;

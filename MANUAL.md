@@ -1184,7 +1184,10 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - tikwm HQ downloads - TikTok videos can be downloaded in high quality from tikwm.com instead of by yt-dlp, per site, per account or with the **HQ** button of a card (see [tikwm HQ downloads](#tikwm-hq-downloads))
 - Downloads - Posts are downloaded in the background, a couple at a time, while **Download new posts automatically** is on for the site
     - A download that fails is shown as `Failed`, and is tried again automatically after later checks, until it has failed a few times. **Retry** tries again at once and starts the count over
-        - The unfinished files of the post, including a partly written video, are deleted from the download folder
+        - A download without a time limit (**Save**, **Retry**, and automatic downloads of a site whose time limit is blank) may run for any length of time. yt-dlp and gallery-dl are stopped only after 5 minutes with no output and no growth of the post's files
+        - When such a yt-dlp download fails or stalls, its unfinished files are kept so that **Retry** can resume. jj-dlp adds `--part` to the command, so an unfinished file ends in `.part` and is not taken for a finished video. **Cancel** and **Dismiss** delete them
+        - Otherwise the unfinished files of the post, including a partly written video, are deleted from the download folder
+        - Stopping a download also stops the processes that yt-dlp or gallery-dl started
     - A download that was interrupted when jj-dlp closed is queued again at the next launch
     - A download that is over the site's size limit or time limit is stopped, and the post stays `Not saved` (see [Auto-download limits](#auto-download-limits))
     - Finding the file - yt-dlp writes the path of the finished file to a small file in the `post_sidecars` folder inside the settings folder, so a file name can hold any character, such as an emoji (see [Settings](#settings))
@@ -1537,7 +1540,7 @@ A desktop app written in Rust that watches streamers with [yt-dlp](https://githu
 - **Show all** - A switch at the top right, off at every launch. Also lists every other process jj-dlp has started, below the recordings, with the oldest first
     - Listed - Livestream and post account checks, post downloads, thumbnails, file conversions, web playback, ffprobe runs, the ffmpeg check at startup, your video or image player, the file manager, `notify-send` on Linux, and the helpers that stop a recorder on Windows
     - Not listed - Files, folders and links opened in your default app, the relaunch after an update, and the [Watcher](#watcher). Post downloads that jj-dlp fetches itself, without yt-dlp or gallery-dl, start no process
-    - State - What the process is doing, such as `CHECKING`, `DOWNLOADING` or `CONVERTING`. An ended process stays for about 3 seconds as `EXITED` with its exit code, or `?` when there is none
+    - State - What the process is doing, such as `CHECKING`, `DOWNLOADING` or `CONVERTING`. An ended process stays for about 15 seconds as `EXITED` with its exit code, or `?` when there is none
     - Streamer/Account and Site - A check of several streamers at once shows how many. A file is matched in the same way as on the Files tab, and a post's file also by the post library. A file name is shown when no streamer or account is known
     - CPU and memory - Measured once a second, only while this switch is on and the tab is shown. CPU needs two measurements, and a process that ends before being measured shows dashes
     - Expanded card - Shows the PIDs and the command line. There is no output panel

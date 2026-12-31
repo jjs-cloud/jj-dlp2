@@ -11,6 +11,28 @@ pub(super) fn is_format_fragment(path: &Path) -> bool {
     id_like && seg.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '='))
 }
 
+/// True for the extension of an unfinished file, including a fragment's `part-Frag3`.
+fn is_part(ext: &str) -> bool {
+    ext.starts_with("part")
+}
+
+/// The total size of the files under `dir`, down to `depth` folder levels, whose names contain `mark`.
+pub(super) fn size_of_files(dir: &Path, mark: &str, depth: u32) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    let size = |entry: std::fs::DirEntry| {
+        let path = entry.path();
+        if path.is_dir() {
+            return if depth > 0 { size_of_files(&path, mark, depth - 1) } else { 0 };
+        }
+        if !entry.file_name().to_string_lossy().contains(mark) {
+            return 0;
+        }
+        // Read through the path: the size in a Windows folder listing lags behind a file being written.
+        std::fs::metadata(&path).map_or(0, |m| m.len())
+    };
+    entries.flatten().map(size).sum()
+}
+
 /// Looks for a finished download whose name contains the post id.
 pub(in crate::posts) fn find_by_id(dir: &Path, id: &str, depth: u32) -> Option<PathBuf> {
     const SKIP: [&str; 8] = ["part", "ytdl", "json", "jpg", "jpeg", "webp", "png", "temp"];
@@ -26,7 +48,7 @@ pub(in crate::posts) fn find_by_id(dir: &Path, id: &str, depth: u32) -> Option<P
         }
         let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        if !SKIP.contains(&ext.as_str()) && name.contains(id) && !is_format_fragment(&path) {
+        if !SKIP.contains(&ext.as_str()) && !is_part(&ext) && name.contains(id) && !is_format_fragment(&path) {
             return Some(path);
         }
     }
@@ -90,7 +112,7 @@ pub(in crate::posts) fn find_files_by_id(roots: &[PathBuf], posts: &[(String, bo
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let Some(id) = longest_id_in(&name, &ids).filter(|id| wanted.contains(id)) else { continue };
         let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-        let fits = if ids[id] { is_image_file(&path) } else { !SKIP.contains(&ext.as_str()) && !is_format_fragment(&path) };
+        let fits = if ids[id] { is_image_file(&path) } else { !SKIP.contains(&ext.as_str()) && !is_part(&ext) && !is_format_fragment(&path) };
         if !fits {
             continue;
         }
@@ -123,12 +145,35 @@ pub(super) fn remove_partials(dir: &Path, id: &str, depth: u32) {
         }
         let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let temp = ["part", "ytdl", "temp"].contains(&ext.as_str()) && name.contains(id);
+        let temp = (is_part(&ext) || ["ytdl", "temp"].contains(&ext.as_str())) && name.contains(id);
         let media = !["json", "jpg", "jpeg", "webp", "png"].contains(&ext.as_str()) && has_id_token(&name, id);
         if temp || media {
             let _ = std::fs::remove_file(path);
         }
     }
+}
+
+/// Deletes the unfinished files kept for a retry, leaving any media file alone.
+fn remove_kept(dir: &Path, id: &str, depth: u32) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for path in entries.flatten().map(|e| e.path()) {
+        if path.is_dir() {
+            if depth > 0 {
+                remove_kept(&path, id, depth - 1);
+            }
+            continue;
+        }
+        let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if (is_part(&ext) || ext == "ytdl") && has_id_token(&name, id) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Gives up on resuming a post that is no longer wanted.
+pub async fn discard_kept(folder: PathBuf, id: String) {
+    let _ = tokio::task::spawn_blocking(move || remove_kept(&folder, &id, 3)).await;
 }
 
 /// Removes the unfinished files of a cancelled download once its process has exited.

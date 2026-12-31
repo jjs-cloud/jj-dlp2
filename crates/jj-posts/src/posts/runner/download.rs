@@ -74,15 +74,20 @@ pub(super) async fn save_photo_post(site: &PostSite, post: &Post, folder: &Path,
     }
     let user_agent = site.user_agent();
     let fail = |msg: String, skipped: bool| DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped, posted_at: None, duration: None, photos: Vec::new(), hq: false };
-    let limit = max_secs.map_or(DOWNLOAD_TIMEOUT, Duration::from_secs);
+    let limit = max_secs.map(Duration::from_secs);
     let cap = max_mb.map_or(PHOTO_MAX_BYTES, |mb| mb.saturating_mul(1024 * 1024));
-    let images = match tokio::time::timeout(limit, fetch_images(urls, user_agent, referer, cap)).await {
+    // Without a time limit, the connection's read timeout ends a stalled transfer.
+    let fetch = fetch_images(urls, user_agent, referer, cap);
+    let fetched = match limit {
+        Some(limit) => tokio::time::timeout(limit, fetch).await.ok(),
+        None => Some(fetch.await),
+    };
+    let images = match fetched.ok_or(()) {
         Ok(Ok(images)) => images,
         Ok(Err(ImageError::TooLarge)) if max_mb.is_some() => return Some(fail("Over the size limit for auto-downloads".into(), true)),
         Ok(Err(ImageError::TooLarge)) => return Some(fail("The images are larger than 500 MB".into(), false)),
         Ok(Err(ImageError::Failed(e))) => return Some(fail(e, false)),
-        Err(_) if max_secs.is_some() => return Some(fail("Over the time limit for auto-downloads".into(), true)),
-        Err(_) => return Some(fail(format!("{TIMEOUT_PREFIX} after {}s", limit.as_secs()), false)),
+        Err(()) => return Some(fail("Over the time limit for auto-downloads".into(), true)),
     };
     let (dir, owned) = (folder.to_path_buf(), post.clone());
     let saved = tokio::task::spawn_blocking(move || save_photos(&dir, &owned, &images)).await;
@@ -145,20 +150,24 @@ pub(super) async fn save_video_post(site: &PostSite, post: &Post, folder: &Path,
 /// Downloads the video at `url` into `folder` as `account_date_id.mp4`.
 pub(super) async fn save_video(site: &PostSite, post: &Post, folder: &Path, url: String, max_mb: Option<u64>, max_secs: Option<u64>) -> DownloadOutcome {
     let fail = |msg: String, skipped: bool| DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped, posted_at: None, duration: None, photos: Vec::new(), hq: false };
-    let limit = max_secs.map_or(DOWNLOAD_TIMEOUT, Duration::from_secs);
+    let limit = max_secs.map(Duration::from_secs);
     let cap = max_mb.map_or(VIDEO_MAX_BYTES, |mb| mb.saturating_mul(1024 * 1024));
     let dest = folder.join(format!("{}_{}_{}.mp4", safe_name(&post.account), date_stamp(post.sort_time()), safe_name(&post.id)));
     let dir = folder.to_path_buf();
     if let Ok(Err(e)) = tokio::task::spawn_blocking(move || std::fs::create_dir_all(dir)).await {
         return fail(format!("could not create the download folder: {e}"), false);
     }
-    match tokio::time::timeout(limit, tiktokphoto::fetch_video(url, site.user_agent(), dest.clone(), cap, limit)).await {
+    let fetch = tiktokphoto::fetch_video(url, site.user_agent(), dest.clone(), cap, limit);
+    let fetched = match limit {
+        Some(limit) => tokio::time::timeout(limit, fetch).await.ok(),
+        None => Some(fetch.await),
+    };
+    match fetched.ok_or(()) {
         Ok(Ok(())) => {}
         Ok(Err(ImageError::TooLarge)) if max_mb.is_some() => return fail("Over the size limit for auto-downloads".into(), true),
         Ok(Err(ImageError::TooLarge)) => return fail("The video is larger than 2 GB".into(), false),
         Ok(Err(ImageError::Failed(e))) => return fail(e, false),
-        Err(_) if max_secs.is_some() => return fail("Over the time limit for auto-downloads".into(), true),
-        Err(_) => return fail(format!("{TIMEOUT_PREFIX} after {}s", limit.as_secs()), false),
+        Err(()) => return fail("Over the time limit for auto-downloads".into(), true),
     }
     let has_thumb = post.has_thumb || frame_thumbnail(&dest, &post.id).await;
     DownloadOutcome { file: Ok(dest.to_string_lossy().into_owned()), has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq: false }
@@ -188,7 +197,7 @@ pub(super) async fn download_gallery(site: &PostSite, post: &Post, folder: &Path
     if let Some(range) = gallerydl::file_range(post.num) {
         args.extend(["--range".to_string(), range]);
     }
-    let limit = max_secs.map_or(DOWNLOAD_TIMEOUT, Duration::from_secs);
+    let limit = max_secs.map_or_else(|| Limit::Stall { folder: folder.to_path_buf(), mark: stem.clone() }, |s| Limit::Total(Duration::from_secs(s)));
     let cleanup = |dir: PathBuf, stem: String| async move {
         let _ = tokio::task::spawn_blocking(move || {
             for file in gallery_files(&dir, &stem) {
@@ -287,8 +296,14 @@ pub(super) async fn download_post(site: PostSite, post: Post, global_dir: String
         let _ = std::fs::remove_file(&prep_sidecar);
     })
     .await;
-    let args = download_cmd(&site, &post.url, &folder.to_string_lossy(), &sidecar, max_mb);
-    let limit = max_secs.map_or(DOWNLOAD_TIMEOUT, Duration::from_secs);
+    let mut args = download_cmd(&site, &post.url, &folder.to_string_lossy(), &sidecar, max_mb);
+    // Without a time limit, a failed download is kept for Retry to resume. `--part` overrides `--no-part`,
+    // so that the unfinished file cannot be taken for a finished one.
+    let resumable = max_secs.is_none();
+    if resumable {
+        args.push("--part".to_string());
+    }
+    let limit = max_secs.map_or_else(|| Limit::Stall { folder: folder.clone(), mark: post.id.clone() }, |s| Limit::Total(Duration::from_secs(s)));
     let out = match run(site.exe_or_default(), &args, limit, &download_log(&site)).await {
         Ok(o) => o,
         Err(e) if max_secs.is_some() && e.starts_with(TIMEOUT_PREFIX) => {
@@ -298,8 +313,10 @@ pub(super) async fn download_post(site: PostSite, post: Post, global_dir: String
             return DownloadOutcome { file: Err(msg), has_thumb: post.has_thumb, skipped: true, posted_at: None, duration: None, photos: Vec::new(), hq: false };
         }
         Err(e) => {
-            let (dir, id) = (folder.clone(), post.id.clone());
-            let _ = tokio::task::spawn_blocking(move || remove_partials(&dir, &id, 3)).await;
+            if !resumable {
+                let (dir, id) = (folder.clone(), post.id.clone());
+                let _ = tokio::task::spawn_blocking(move || remove_partials(&dir, &id, 3)).await;
+            }
             return DownloadOutcome { file: Err(e), has_thumb: post.has_thumb, skipped: false, posted_at: None, duration: None, photos: Vec::new(), hq: false };
         }
     };
@@ -323,10 +340,12 @@ pub(super) async fn download_post(site: PostSite, post: Post, global_dir: String
     };
     let (posted_at, duration) = reported.as_deref().map_or((None, None), parse_meta);
     let Some(path) = path else {
-        let (dir, id) = (folder.clone(), post.id.clone());
-        let _ = tokio::task::spawn_blocking(move || remove_partials(&dir, &id, 3)).await;
         let stderr = String::from_utf8_lossy(&out.stderr);
         let skipped = max_mb.is_some() && (stdout.contains("larger than max-filesize") || stderr.contains("larger than max-filesize"));
+        if !resumable || skipped {
+            let (dir, id) = (folder.clone(), post.id.clone());
+            let _ = tokio::task::spawn_blocking(move || remove_partials(&dir, &id, 3)).await;
+        }
         let msg = if skipped {
             "Over the size limit for auto-downloads".to_string()
         } else {

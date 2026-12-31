@@ -3,6 +3,8 @@
 use serde_json::Value;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const DEFAULT_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0";
@@ -79,7 +81,7 @@ pub async fn fetch_image(url: String, user_agent: Option<String>, referer: Optio
 }
 
 /// Writes the response body to `part`, stopping when it is over `max_bytes` or `deadline` has passed.
-fn stream_to(resp: ureq::Response, part: &Path, max_bytes: u64, deadline: Instant) -> Result<(), ImageError> {
+fn stream_to(resp: ureq::Response, part: &Path, max_bytes: u64, deadline: Option<Instant>, stopped: &AtomicBool) -> Result<(), ImageError> {
     let mut file = std::fs::File::create(part).map_err(|e| ImageError::Failed(format!("could not save {}: {e}", part.display())))?;
     let (mut reader, mut buf, mut total) = (resp.into_reader(), vec![0u8; 64 * 1024], 0u64);
     loop {
@@ -91,7 +93,7 @@ fn stream_to(resp: ureq::Response, part: &Path, max_bytes: u64, deadline: Instan
         if total > max_bytes {
             return Err(ImageError::TooLarge);
         }
-        if Instant::now() > deadline {
+        if stopped.load(Ordering::Relaxed) || deadline.is_some_and(|d| Instant::now() > d) {
             return Err(ImageError::Failed("the video download took too long".into()));
         }
         file.write_all(&buf[..n]).map_err(|e| ImageError::Failed(format!("could not save {}: {e}", part.display())))?;
@@ -99,11 +101,20 @@ fn stream_to(resp: ureq::Response, part: &Path, max_bytes: u64, deadline: Instan
 }
 
 /// Streams one video into `dest` through a `.part` file; fails with `TooLarge` when it is over `max_bytes`.
-pub async fn fetch_video(url: String, user_agent: Option<String>, dest: PathBuf, max_bytes: u64, limit: Duration) -> Result<(), ImageError> {
+pub async fn fetch_video(url: String, user_agent: Option<String>, dest: PathBuf, max_bytes: u64, limit: Option<Duration>) -> Result<(), ImageError> {
+    // The transfer runs on its own thread, which dropping this future does not stop, so it is told to.
+    struct StopOnDrop(Arc<AtomicBool>);
+    impl Drop for StopOnDrop {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+    let stop = StopOnDrop(Arc::new(AtomicBool::new(false)));
+    let stopped = stop.0.clone();
     tokio::task::spawn_blocking(move || {
         let resp = agent().get(&url).set("User-Agent", agent_name(&user_agent)).call().map_err(|e| ImageError::Failed(format!("could not download a video: {e}")))?;
         let part = dest.with_extension("mp4.part");
-        let result = stream_to(resp, &part, max_bytes, Instant::now() + limit + Duration::from_secs(2));
+        let result = stream_to(resp, &part, max_bytes, limit.map(|l| Instant::now() + l + Duration::from_secs(2)), &stopped);
         match result.and_then(|()| std::fs::rename(&part, &dest).map_err(|e| ImageError::Failed(format!("could not save {}: {e}", dest.display())))) {
             Ok(()) => Ok(()),
             Err(e) => {

@@ -22,6 +22,9 @@ impl PostsMonitor {
             if let Some(site) = site.filter(|_| !replacing) {
                 tokio::spawn(runner::discard_partials(site.output_folder(&self.global_dir), id.to_string()));
             }
+        } else if let Some(site) = site.filter(|_| !replacing) {
+            // Waiting to retry: only what was kept for resuming goes, as a finished file may be unlinked there.
+            tokio::spawn(runner::discard_kept(site.output_folder(&self.global_dir), id.to_string()));
         }
         self.save_lib();
         self.emit_changed(&[id.to_string()]);

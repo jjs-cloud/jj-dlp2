@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// How long an ended process stays listed, so that even a very short one is seen.
-pub const LINGER: Duration = Duration::from_secs(3);
+pub const LINGER: Duration = Duration::from_secs(15);
 
 /// What was started, which decides the column its CPU and memory are shown in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

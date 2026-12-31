@@ -339,6 +339,10 @@ impl PostsMonitor {
                 Err(e) => self.notice(format!("Could not delete: {e}")),
             },
             PostsCommand::Dismiss(id) => {
+                let failed = self.post(&id).filter(|p| p.state == PostState::Failed).and_then(|p| self.cfg.site(p.site_id));
+                if let Some(folder) = failed.map(|s| s.output_folder(&self.global_dir)) {
+                    tokio::spawn(runner::discard_kept(folder, id.clone()));
+                }
                 if let Some(p) = self.post_mut(&id).filter(|p| matches!(p.state, PostState::Remote | PostState::Failed)) {
                     p.dismiss(now_secs());
                 }
